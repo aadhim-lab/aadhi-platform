@@ -6,13 +6,14 @@ from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage
+from . import identity, jobs, storage, plans
 
 ROOT = Path(__file__).resolve().parents[2]
 
 @asynccontextmanager
 async def lifespan(app):
     storage.initialize()
+    plans.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -85,5 +86,37 @@ def create_job(tenant_id:str,body:Draft,uid=Depends(current_user)):
         raise HTTPException(403,"Tenant access denied")
     except ValueError as exc:
         raise HTTPException(400,str(exc))
+
+class Review(BaseModel):
+    decision: str
+
+@app.post("/api/tenants/{tenant_id}/jobs/{job_id}/plans",status_code=201)
+def generate_plan(tenant_id:str,job_id:str,uid=Depends(current_user)):
+    try:
+        return plans.create(uid,tenant_id,job_id,agents())
+    except PermissionError:
+        raise HTTPException(403,"Tenant access denied")
+    except LookupError:
+        raise HTTPException(404,"Job not found")
+    except Exception:
+        raise HTTPException(502,"Planning unavailable or invalid model response")
+
+@app.get("/api/tenants/{tenant_id}/jobs/{job_id}/plans")
+def get_plans(tenant_id:str,job_id:str,uid=Depends(current_user)):
+    try:
+        return plans.list_plans(uid,tenant_id,job_id)
+    except PermissionError:
+        raise HTTPException(403,"Tenant access denied")
+
+@app.post("/api/tenants/{tenant_id}/plans/{plan_id}/review")
+def review_plan(tenant_id:str,plan_id:str,body:Review,uid=Depends(current_user)):
+    try:
+        return plans.review(uid,tenant_id,plan_id,body.decision)
+    except PermissionError:
+        raise HTTPException(403,"Review access denied")
+    except LookupError:
+        raise HTTPException(404,"Pending plan not found")
+    except ValueError:
+        raise HTTPException(400,"Invalid decision")
 
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
