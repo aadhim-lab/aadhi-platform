@@ -6,6 +6,11 @@ import os
 
 @contextmanager
 def connection(path=None):
+    if path is None and os.environ.get("AADHI_DATABASE_URL"):
+        from .postgres_storage import connect
+        with connect(os.environ["AADHI_DATABASE_URL"]) as db:
+            yield db
+        return
     target = Path(path or os.environ.get("AADHI_DB_PATH", "data/aadhi.db"))
     target.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(target, timeout=15)
