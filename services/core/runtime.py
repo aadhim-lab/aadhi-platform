@@ -1,0 +1,84 @@
+"""Single-worker preview queue; handlers must be side-effect-free."""
+import json
+import time
+import uuid
+from .storage import connection
+from .identity import require_membership
+from .agent_factory import AgentFactory, Capability
+from .ai_gateway import generate
+
+def analyze(task):
+    return {"analysis":generate([{"role":"system","content":"Analyze requirements. Return scope, constraints, acceptance criteria and open questions. Do not execute actions."},{"role":"user","content":task}])}
+
+def factory():
+    return AgentFactory([Capability("2",analyze)])
+
+def initialize():
+    with connection() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS execution_queue (
+        id TEXT PRIMARY KEY, plan_id TEXT NOT NULL UNIQUE REFERENCES plans(id),
+        tenant_id TEXT NOT NULL REFERENCES tenants(id), body TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued', step INTEGER NOT NULL DEFAULT 0,
+        attempts INTEGER NOT NULL DEFAULT 0, available_at REAL NOT NULL,
+        lease_until REAL, lease_token TEXT, results TEXT NOT NULL DEFAULT '[]',
+        error TEXT)""")
+
+def enqueue(uid,tenant,pid,registry=None):
+    registry=registry or factory()
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if require_membership(db,uid,tenant) not in ("owner","admin"):
+            raise PermissionError("Administrator required")
+        row=db.execute("SELECT body,status FROM plans WHERE id=? AND tenant_id=?",(pid,tenant)).fetchone()
+        if not row:
+            raise LookupError("Plan not found")
+        body={"status":row["status"],"steps":json.loads(row["body"])}
+        if registry.prepare(body)["status"]!="ready":
+            raise ValueError("Plan contains unavailable capabilities")
+        existing=db.execute("SELECT id,status FROM execution_queue WHERE plan_id=?",(pid,)).fetchone()
+        if existing:
+            return dict(existing)
+        rid=str(uuid.uuid4())
+        db.execute("INSERT INTO execution_queue(id,plan_id,tenant_id,body,available_at) VALUES (?,?,?,?,?)",(rid,pid,tenant,json.dumps(body),time.time()))
+        return {"id":rid,"status":"queued"}
+
+def claim():
+    now=time.time()
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("UPDATE execution_queue SET status='failed',error='Retry limit reached' WHERE status='running' AND lease_until<=? AND attempts>=3",(now,))
+        row=db.execute("""SELECT * FROM execution_queue WHERE attempts<3 AND
+        ((status='queued' AND available_at<=?) OR (status='running' AND lease_until<=?))
+        ORDER BY available_at,id LIMIT 1""",(now,now)).fetchone()
+        if not row:
+            return None
+        token=str(uuid.uuid4())
+        db.execute("UPDATE execution_queue SET status='running',attempts=attempts+1,lease_until=?,lease_token=? WHERE id=?",(now+180,token,row["id"]))
+        return {**dict(row),"lease_token":token,"attempts":row["attempts"]+1}
+
+def run_once(registry=None):
+    registry=registry or factory()
+    row=claim()
+    if not row:
+        return False
+    try:
+        body=json.loads(row["body"])
+        result=registry.execute_step(body,row["step"])
+        results=json.loads(row["results"])+[result]
+        encoded=json.dumps(results)
+        if len(encoded)>2_000_000:
+            raise ValueError("Result limit exceeded")
+        step=row["step"]+1
+        status="succeeded" if step==len(body["steps"]) else "queued"
+        with connection() as db:
+            db.execute("UPDATE execution_queue SET status=?,step=?,results=?,attempts=0,available_at=?,lease_until=NULL,lease_token=NULL,error=NULL WHERE id=? AND lease_token=?",(status,step,encoded,time.time(),row["id"],row["lease_token"]))
+    except Exception:
+        status="failed" if row["attempts"]>=3 else "queued"
+        with connection() as db:
+            db.execute("UPDATE execution_queue SET status=?,available_at=?,lease_until=NULL,lease_token=NULL,error='Capability execution failed' WHERE id=? AND lease_token=?",(status,time.time()+min(60,2**row["attempts"]),row["id"],row["lease_token"]))
+    return True
+
+def list_runs(uid,tenant):
+    with connection() as db:
+        require_membership(db,uid,tenant)
+        return [dict(r) for r in db.execute("SELECT id,plan_id,status,step,attempts,error,results FROM execution_queue WHERE tenant_id=? ORDER BY available_at DESC LIMIT 100",(tenant,))]
