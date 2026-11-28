@@ -1,0 +1,54 @@
+"""Local preview storage. Production PostgreSQL migration remains required."""
+import sqlite3
+from pathlib import Path
+from contextlib import contextmanager
+import os
+
+@contextmanager
+def connection(path=None):
+    target = Path(path or os.environ.get("AADHI_DB_PATH", "data/aadhi.db"))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(target, timeout=15)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
+
+def initialize(path=None):
+    with connection(path) as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS tenants (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS memberships (
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            user_id TEXT NOT NULL REFERENCES users(id),
+            role TEXT NOT NULL CHECK(role IN ('owner','admin','member')),
+            PRIMARY KEY(tenant_id,user_id)
+        );
+        CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id),
+            expires_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS jobs (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            created_by TEXT NOT NULL,
+            description TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+              CHECK(status IN ('draft','queued','running','succeeded','failed','cancelled')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(tenant_id,created_by) REFERENCES memberships(tenant_id,user_id)
+        );
+        CREATE INDEX IF NOT EXISTS jobs_tenant ON jobs(tenant_id,created_at);
+        """)
