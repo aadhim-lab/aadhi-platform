@@ -1,17 +1,89 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 import json
-from fastapi import FastAPI
+import sqlite3
+from fastapi import FastAPI, Depends, HTTPException, Response
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from . import identity, jobs, storage
 
 ROOT = Path(__file__).resolve().parents[2]
-app = FastAPI(title="AADHI Foundation", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app):
+    storage.initialize()
+    yield
+
+app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
+bearer = HTTPBearer(auto_error=False)
+
+class Credentials(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=1024)
+
+class Registration(Credentials):
+    tenant_name: str = Field(min_length=1, max_length=120)
+
+class Draft(BaseModel):
+    description: str = Field(min_length=1, max_length=10000)
+
+def current_user(auth: HTTPAuthorizationCredentials = Depends(bearer)):
+    uid = identity.authenticate(auth.credentials) if auth else None
+    if not uid:
+        raise HTTPException(401, "Authentication required", headers={"WWW-Authenticate":"Bearer"})
+    return uid
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "stage": "foundation"}
+    return {"status":"ok","stage":"identity-preview"}
 
 @app.get("/api/agents")
 def agents():
     return json.loads((ROOT / "agents/catalogue.json").read_text(encoding="utf-8"))
 
-app.mount("/", StaticFiles(directory=ROOT / "apps/workspace", html=True), name="workspace")
+@app.post("/api/register", status_code=201)
+def register(body: Registration):
+    try:
+        return identity.register(body.email,body.password,body.tenant_name)
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+    except sqlite3.IntegrityError:
+        raise HTTPException(409,"Registration unavailable")
+
+@app.post("/api/login")
+def login(body: Credentials, response: Response):
+    response.headers["Cache-Control"]="no-store"
+    token=identity.login(body.email,body.password)
+    if not token:
+        raise HTTPException(401,"Invalid credentials")
+    return {"access_token":token,"token_type":"bearer","expires_in":3600}
+
+@app.post("/api/logout",status_code=204)
+def logout(auth: HTTPAuthorizationCredentials = Depends(bearer), uid=Depends(current_user)):
+    identity.logout(auth.credentials)
+    return Response(status_code=204)
+
+@app.get("/api/me")
+def me(uid=Depends(current_user)):
+    with storage.connection() as db:
+        rows=db.execute("SELECT t.id,t.name,m.role FROM tenants t JOIN memberships m ON t.id=m.tenant_id WHERE m.user_id=?",(uid,))
+        return {"user_id":uid,"tenants":[dict(row) for row in rows]}
+
+@app.get("/api/tenants/{tenant_id}/jobs")
+def list_jobs(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return jobs.list_jobs(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Tenant access denied")
+
+@app.post("/api/tenants/{tenant_id}/jobs",status_code=201)
+def create_job(tenant_id:str,body:Draft,uid=Depends(current_user)):
+    try:
+        return {"id":jobs.create_draft(uid,tenant_id,body.description),"status":"draft"}
+    except PermissionError:
+        raise HTTPException(403,"Tenant access denied")
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+
+app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
