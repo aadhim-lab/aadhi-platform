@@ -10,3 +10,5 @@ node_modules/
 dist/
 coverage/
 inventory.local.*
+
+infra/postgres/db-password.txt
