@@ -1,0 +1,32 @@
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from services.core.main import app
+
+class ApiTests(unittest.TestCase):
+    def test_customer_flow(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {"AADHI_DB_PATH":directory+"/test.db"}):
+                with TestClient(app) as client:
+                    self.assertEqual(client.get("/api/me").status_code,401)
+                    accounts=[]
+                    for name in ("alice","bob"):
+                        credentials={"email":name+"@example.test","password":"long-password-"+name}
+                        registration=client.post("/api/register",json={**credentials,"tenant_name":name})
+                        self.assertEqual(registration.status_code,201)
+                        login=client.post("/api/login",json=credentials)
+                        self.assertEqual(login.status_code,200)
+                        headers={"Authorization":"Bearer "+login.json()["access_token"]}
+                        accounts.append((registration.json()["tenant_id"],headers))
+                    tenant,a=accounts[0]
+                    other,b=accounts[1]
+                    url="/api/tenants/"+tenant+"/jobs"
+                    self.assertEqual(client.post(url,json={"description":"Example"},headers=a).status_code,201)
+                    self.assertEqual(len(client.get(url,headers=a).json()),1)
+                    self.assertEqual(client.get(url,headers=b).status_code,403)
+                    self.assertEqual(client.post(url,json={"description":"Forbidden"},headers=b).status_code,403)
+                    self.assertEqual(client.get("/api/tenants/"+other+"/jobs",headers=b).json(),[])
+                    self.assertEqual(client.post("/api/logout",headers=a).status_code,204)
+                    self.assertEqual(client.get("/api/me",headers=a).status_code,401)
