@@ -1,0 +1,1274 @@
+[
+  {
+    "id": 1,
+    "name": "Aadhi Master Orchestrator Agent",
+    "category": "Core Orchestration",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 2,
+    "name": "Requirement Analysis Agent",
+    "category": "Core Orchestration",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 3,
+    "name": "Business Analyst Agent",
+    "category": "Core Orchestration",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 4,
+    "name": "Solution Architect Agent",
+    "category": "Core Orchestration",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 5,
+    "name": "Planning & Task Decomposition Agent",
+    "category": "Core Orchestration",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 6,
+    "name": "Agent Delegation Agent",
+    "category": "Core Orchestration",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 7,
+    "name": "Workflow Orchestration Agent",
+    "category": "Core Orchestration",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 8,
+    "name": "Context & Memory Management Agent",
+    "category": "Core Orchestration",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 9,
+    "name": "Execution Monitoring Agent",
+    "category": "Core Orchestration",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 10,
+    "name": "Website Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 11,
+    "name": "Frontend Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 12,
+    "name": "Backend Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 13,
+    "name": "Full-Stack Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 14,
+    "name": "Mobile App Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 15,
+    "name": "Android Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 16,
+    "name": "iOS Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 17,
+    "name": "Flutter Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 18,
+    "name": "UI/UX Design Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 19,
+    "name": "Coding Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 20,
+    "name": "Code Review Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 21,
+    "name": "Debugging Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 22,
+    "name": "Software Refactoring Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 23,
+    "name": "API Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 24,
+    "name": "Database Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 25,
+    "name": "Microservices Development Agent",
+    "category": "Software Development",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 26,
+    "name": "CRM Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 27,
+    "name": "ERP Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 28,
+    "name": "HR Management Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 29,
+    "name": "Finance & Accounting Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 30,
+    "name": "Inventory Management Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 31,
+    "name": "Procurement Management Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 32,
+    "name": "Project Management Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 33,
+    "name": "Sales Management Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 34,
+    "name": "Marketing Automation Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 35,
+    "name": "Customer Support Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 36,
+    "name": "Document Management Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 37,
+    "name": "Workflow Automation Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 38,
+    "name": "Business Intelligence Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 39,
+    "name": "Reporting Agent",
+    "category": "Business Applications",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 40,
+    "name": "Website Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 41,
+    "name": "Website Content Generation Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 42,
+    "name": "Website SEO Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 43,
+    "name": "Website Testing Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 44,
+    "name": "E-commerce Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 45,
+    "name": "Product Catalogue Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 46,
+    "name": "Order Management Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 47,
+    "name": "Payment Integration Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 48,
+    "name": "Shopping Cart Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 49,
+    "name": "Customer Experience Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 50,
+    "name": "Marketplace Integration Agent",
+    "category": "Website and E-commerce",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 51,
+    "name": "AI Model Management Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 52,
+    "name": "LLM Integration Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 53,
+    "name": "RAG Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 54,
+    "name": "Knowledge Base Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 55,
+    "name": "Data Engineering Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 56,
+    "name": "Data Analytics Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 57,
+    "name": "Predictive Analytics Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 58,
+    "name": "Data Science Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 59,
+    "name": "Machine Learning Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 60,
+    "name": "Computer Vision Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 61,
+    "name": "Natural Language Processing Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 62,
+    "name": "Recommendation Engine Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 63,
+    "name": "AI Training & Fine-Tuning Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 64,
+    "name": "AI Evaluation Agent",
+    "category": "AI Data and Intelligence",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 65,
+    "name": "API Integration Agent",
+    "category": "Integration and Automation",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 66,
+    "name": "MCP Server Development Agent",
+    "category": "Integration and Automation",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 67,
+    "name": "MCP Client Integration Agent",
+    "category": "Integration and Automation",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 68,
+    "name": "Third-Party Integration Agent",
+    "category": "Integration and Automation",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 69,
+    "name": "Azure Integration Agent",
+    "category": "Integration and Automation",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 70,
+    "name": "AWS Integration Agent",
+    "category": "Integration and Automation",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 71,
+    "name": "Google Cloud Integration Agent",
+    "category": "Integration and Automation",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 72,
+    "name": "Webhook Automation Agent",
+    "category": "Integration and Automation",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 73,
+    "name": "Data Synchronization Agent",
+    "category": "Integration and Automation",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 74,
+    "name": "Event-Driven Automation Agent",
+    "category": "Integration and Automation",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 75,
+    "name": "Cloud Architecture Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 76,
+    "name": "Infrastructure Provisioning Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 77,
+    "name": "Docker & Containerization Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 78,
+    "name": "Kubernetes Management Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 79,
+    "name": "CI/CD Pipeline Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 80,
+    "name": "DevOps Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 81,
+    "name": "Deployment Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 82,
+    "name": "Server Monitoring Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 83,
+    "name": "Performance Optimization Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 84,
+    "name": "Backup & Recovery Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 85,
+    "name": "Cost Optimization Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 86,
+    "name": "Domain & DNS Management Agent",
+    "category": "Cloud Infrastructure and DevOps",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 87,
+    "name": "Security Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 88,
+    "name": "Application Security Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 89,
+    "name": "Vulnerability Assessment Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 90,
+    "name": "Penetration Testing Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 91,
+    "name": "Identity & Access Management Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 92,
+    "name": "RBAC Management Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 93,
+    "name": "Data Privacy Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 94,
+    "name": "Compliance Monitoring Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 95,
+    "name": "Audit Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 96,
+    "name": "Security Incident Response Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 97,
+    "name": "AI Guardrails Agent",
+    "category": "Security and Governance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 98,
+    "name": "QA Orchestration Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 99,
+    "name": "Functional Testing Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 100,
+    "name": "API Testing Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 101,
+    "name": "UI Testing Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 102,
+    "name": "Automated Testing Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 103,
+    "name": "Regression Testing Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 104,
+    "name": "Integration Testing Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 105,
+    "name": "Performance Testing Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 106,
+    "name": "Load Testing Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 107,
+    "name": "Acceptance Testing Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 108,
+    "name": "Release Validation Agent",
+    "category": "Quality Assurance",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 109,
+    "name": "Education Management Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 110,
+    "name": "Learning Management System Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 111,
+    "name": "AI Tutor Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 112,
+    "name": "Student Management Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 113,
+    "name": "Teacher Assistant Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 114,
+    "name": "Examination & Assessment Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 115,
+    "name": "Learning Analytics Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 116,
+    "name": "Curriculum Development Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 117,
+    "name": "Personalized Learning Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 118,
+    "name": "School Administration Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 119,
+    "name": "Educational Content Generation Agent",
+    "category": "Education and EdTech",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 120,
+    "name": "Healthcare Management Agent",
+    "category": "Healthcare",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 121,
+    "name": "Patient Management Agent",
+    "category": "Healthcare",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 122,
+    "name": "Clinical Workflow Agent",
+    "category": "Healthcare",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 123,
+    "name": "Healthcare IoT Agent",
+    "category": "Healthcare",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 124,
+    "name": "Medical Image Analysis Agent",
+    "category": "Healthcare",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 125,
+    "name": "Healthcare Analytics Agent",
+    "category": "Healthcare",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 126,
+    "name": "Appointment Management Agent",
+    "category": "Healthcare",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 127,
+    "name": "Remote Patient Monitoring Agent",
+    "category": "Healthcare",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 128,
+    "name": "Healthcare Device Integration Agent",
+    "category": "Healthcare",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 129,
+    "name": "IoT Device Management Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 130,
+    "name": "IoT Data Processing Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 131,
+    "name": "Digital Twin Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 132,
+    "name": "Industrial Automation Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 133,
+    "name": "Asset Tracking Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 134,
+    "name": "Predictive Maintenance Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 135,
+    "name": "Sensor Analytics Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 136,
+    "name": "Fleet Management Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 137,
+    "name": "Trolley Tracking Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 138,
+    "name": "Smart Vending Machine Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 139,
+    "name": "Azure IoT Hub Integration Agent",
+    "category": "IoT and Industrial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 140,
+    "name": "Drone Operations Agent",
+    "category": "Drone and Geospatial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 141,
+    "name": "Drone Mission Planning Agent",
+    "category": "Drone and Geospatial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 142,
+    "name": "Drone Image Processing Agent",
+    "category": "Drone and Geospatial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 143,
+    "name": "Geospatial Analytics Agent",
+    "category": "Drone and Geospatial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 144,
+    "name": "Object Detection Agent",
+    "category": "Drone and Geospatial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 145,
+    "name": "Aerial Survey Analysis Agent",
+    "category": "Drone and Geospatial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 146,
+    "name": "Drone Data Intelligence Agent",
+    "category": "Drone and Geospatial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 147,
+    "name": "Field Monitoring Agent",
+    "category": "Drone and Geospatial",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 148,
+    "name": "Platform Administration Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 149,
+    "name": "Tenant Management Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 150,
+    "name": "Customer Onboarding Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 151,
+    "name": "Subscription & Billing Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 152,
+    "name": "Token Usage Management Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 153,
+    "name": "Storage Management Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 154,
+    "name": "License Management Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 155,
+    "name": "Notification Management Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 156,
+    "name": "Helpdesk & Technical Support Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 157,
+    "name": "Agent Marketplace Management Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 158,
+    "name": "Agent Performance Analytics Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  },
+  {
+    "id": 159,
+    "name": "Agent Lifecycle Management Agent",
+    "category": "Platform Operations",
+    "status": "planned",
+    "enabled": false,
+    "tools": []
+  }
+]
