@@ -17,7 +17,19 @@ async function refresh(){
  if(!tenant)return;
  const jobs=await api('tenants/'+encodeURIComponent(tenant)+'/jobs');
  if(g!==generation)return;
- for(const job of jobs){const el=document.createElement('article');el.className='agent';el.textContent=job.description+'\nStatus: '+job.status;$('jobs').append(el);}
+ for(const job of jobs){const el=document.createElement('article');el.className='agent';el.textContent=job.description+'\nStatus: '+job.status;const controls=document.createElement('div');
+ for(const [label,action] of [['Generate plan',async()=>{await api('tenants/'+encodeURIComponent(tenant)+'/jobs/'+encodeURIComponent(job.id)+'/plans','POST');await showPlans();}],['View plans',()=>showPlans()]]){
+ const b=document.createElement('button');b.textContent=label;b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await action();}catch(e){status.textContent=e.message;}finally{b.disabled=false;}});controls.append(b);}
+ const output=document.createElement('div');
+ async function showPlans(){
+ const plans=await api('tenants/'+encodeURIComponent(tenant)+'/jobs/'+encodeURIComponent(job.id)+'/plans');
+ if(g!==generation)return;
+ output.replaceChildren();
+ for(const p of plans){const section=document.createElement('section');const heading=document.createElement('h4');heading.textContent='Plan: '+p.status;section.append(heading);const list=document.createElement('ol');for(const step of p.steps){const li=document.createElement('li');li.textContent='Agent '+step.agent_id+': '+step.task;list.append(li);}section.append(list);
+ if(p.status==='requires_review'){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}output.append(section);}
+ if(!plans.length)output.textContent='No plans generated.';
+ }
+ el.append(controls,output);$('jobs').append(el);}
  if(!jobs.length)$('jobs').textContent='No task drafts yet.';
 }
 function form(id,action){
