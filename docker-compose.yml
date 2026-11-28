@@ -2,8 +2,24 @@ name: aadhi-fresh-preview
 services:
   workspace:
     build: .
+    environment:
+      AADHI_AI_PROVIDER: ${AADHI_AI_PROVIDER:-ollama}
+      AADHI_AI_BASE_URL: ${AADHI_AI_BASE_URL:-http://127.0.0.1:11434}
+      AADHI_AI_MODEL: ${AADHI_AI_MODEL:-qwen3:8b}
+      AADHI_AI_API_KEY: ${AADHI_AI_API_KEY:-}
     ports:
       - "127.0.0.1:18080:8000"
+    volumes:
+      - preview_data:/app/data
+    restart: unless-stopped
+  worker:
+    build: .
+    command: ["python","-m","services.core.worker"]
+    environment:
+      AADHI_AI_PROVIDER: ${AADHI_AI_PROVIDER:-ollama}
+      AADHI_AI_BASE_URL: ${AADHI_AI_BASE_URL:-http://127.0.0.1:11434}
+      AADHI_AI_MODEL: ${AADHI_AI_MODEL:-qwen3:8b}
+      AADHI_AI_API_KEY: ${AADHI_AI_API_KEY:-}
     volumes:
       - preview_data:/app/data
     restart: unless-stopped
