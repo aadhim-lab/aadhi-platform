@@ -1,0 +1,20 @@
+"""Planning only. Model output is untrusted and cannot invoke tools."""
+import json
+from .ai_gateway import generate
+
+def plan(description, catalogue, model_call=generate):
+    if not isinstance(description,str) or not 1<=len(description.strip())<=10000:
+        raise ValueError("Invalid requirement")
+    roles=catalogue if isinstance(catalogue,list) else catalogue["agents"]
+    allowed={str(a["id"]):a for a in roles}
+    prompt="Return only JSON with a steps array of 1 to 20 objects containing agent_id and task. Select IDs from the catalogue. Do not execute anything."
+    result=json.loads(model_call([{"role":"system","content":prompt},{"role":"user","content":json.dumps({"requirement":description,"catalogue":[{"id":str(a["id"]),"name":a["name"]} for a in roles]})}]))
+    steps=result.get("steps")
+    if not isinstance(steps,list) or not 1<=len(steps)<=20:
+        raise ValueError("Invalid plan")
+    validated=[]
+    for step in steps:
+        if not isinstance(step,dict) or str(step.get("agent_id")) not in allowed or not isinstance(step.get("task"),str) or not 1<=len(step["task"].strip())<=2000:
+            raise ValueError("Invalid plan step")
+        validated.append({"agent_id":str(step["agent_id"]),"task":step["task"],"status":"proposed"})
+    return {"status":"requires_review","steps":validated}
