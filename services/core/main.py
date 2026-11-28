@@ -6,7 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans
+from . import identity, jobs, storage, plans, runtime
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 async def lifespan(app):
     storage.initialize()
     plans.initialize()
+    runtime.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -118,5 +119,23 @@ def review_plan(tenant_id:str,plan_id:str,body:Review,uid=Depends(current_user))
         raise HTTPException(404,"Pending plan not found")
     except ValueError:
         raise HTTPException(400,"Invalid decision")
+
+@app.post("/api/tenants/{tenant_id}/plans/{plan_id}/execute",status_code=202)
+def execute_plan(tenant_id:str,plan_id:str,uid=Depends(current_user)):
+    try:
+        return runtime.enqueue(uid,tenant_id,plan_id)
+    except PermissionError:
+        raise HTTPException(403,"Execution requires approval and administrator access")
+    except LookupError:
+        raise HTTPException(404,"Plan not found")
+    except ValueError:
+        raise HTTPException(409,"Plan contains unavailable capabilities")
+
+@app.get("/api/tenants/{tenant_id}/runs")
+def execution_runs(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return runtime.list_runs(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Tenant access denied")
 
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
