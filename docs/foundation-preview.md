@@ -1,0 +1,2 @@
+# Foundation preview
+Run docker compose up --build -d from the repository root. Preview is bound to localhost:18080 only; use SSH port forwarding for remote access. No production DNS or existing services are changed. This is a read-only catalogue preview, not a production application. Original logo assets, authentication, tenant isolation, execution, billing and browser automation are not implemented yet. No runtime tests have been executed at commit time.
