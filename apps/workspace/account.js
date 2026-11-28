@@ -26,11 +26,17 @@ async function refresh(){
  if(g!==generation)return;
  output.replaceChildren();
  for(const p of plans){const section=document.createElement('section');const heading=document.createElement('h4');heading.textContent='Plan: '+p.status;section.append(heading);const list=document.createElement('ol');for(const step of p.steps){const li=document.createElement('li');li.textContent='Agent '+step.agent_id+': '+step.task;list.append(li);}section.append(list);
- if(p.status==='requires_review'){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}output.append(section);}
+ if(p.status==='requires_review'){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');status.textContent='Execution queued';}catch(e){status.textContent=e.message;}};section.append(b);}output.append(section);}
  if(!plans.length)output.textContent='No plans generated.';
  }
  el.append(controls,output);$('jobs').append(el);}
  if(!jobs.length)$('jobs').textContent='No task drafts yet.';
+ const monitor=document.createElement('section');monitor.className='agent';
+ const title=document.createElement('h3');title.textContent='Execution monitoring';monitor.append(title);
+ const results=document.createElement('div');
+ async function runs(){const rows=await api('tenants/'+encodeURIComponent(tenant)+'/runs');if(g!==generation)return;results.replaceChildren();for(const row of rows){const line=document.createElement('p');line.textContent=row.id+' — '+row.status+' · completed steps: '+row.step;results.append(line);if(['queued','running'].includes(row.status)){const b=document.createElement('button');b.textContent='Cancel run';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/runs/'+encodeURIComponent(row.id)+'/cancel','POST');await runs();}catch(e){status.textContent=e.message;}};results.append(b);}}}
+ for(const [label,action] of [['Refresh runs',runs],['Emergency stop',async()=>{if(confirm('Cancel active runs and stop new execution for this organization?')){await api('tenants/'+encodeURIComponent(tenant)+'/control/stop','POST');await runs();}}],['Resume automation',async()=>{await api('tenants/'+encodeURIComponent(tenant)+'/control/resume','POST');await runs();}]] ){const b=document.createElement('button');b.textContent=label;b.onclick=async()=>{try{await action();}catch(e){status.textContent=e.message;}};monitor.append(b);}
+ monitor.append(results);$('jobs').prepend(monitor);await runs();
 }
 function form(id,action){
  $(id).addEventListener('submit',async e=>{
