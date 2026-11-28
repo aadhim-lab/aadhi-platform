@@ -1,0 +1,38 @@
+(()=> {
+const $=id=>document.getElementById(id);
+let token=null, generation=0;
+const status=$('account-status');
+async function api(path,method='GET',body){
+ const headers={};
+ if(token)headers.Authorization='Bearer '+token;
+ if(body!==undefined)headers['Content-Type']='application/json';
+ const r=await fetch('/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
+ if(!r.ok){if(r.status===401&&token)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Account unavailable':'Request failed ('+r.status+')');}
+ return r.status===204?null:r.json();
+}
+function reset(){generation++;token=null;$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();$('jobs').replaceChildren();$('draft').reset();status.textContent='Sign in to manage task drafts.';}
+async function refresh(){
+ const g=++generation, tenant=$('tenant').value;
+ $('jobs').replaceChildren();
+ if(!tenant)return;
+ const jobs=await api('tenants/'+encodeURIComponent(tenant)+'/jobs');
+ if(g!==generation)return;
+ for(const job of jobs){const el=document.createElement('article');el.className='agent';el.textContent=job.description+'\nStatus: '+job.status;$('jobs').append(el);}
+ if(!jobs.length)$('jobs').textContent='No task drafts yet.';
+}
+function form(id,action){
+ $(id).addEventListener('submit',async e=>{
+ e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;
+ try{await action(Object.fromEntries(new FormData(f)));f.reset();}catch(err){status.textContent=err.message;}finally{b.disabled=false;}
+ });
+}
+form('register',async body=>{await api('register','POST',body);status.textContent='Account created. Sign in to continue.';});
+form('login',async body=>{
+ const result=await api('login','POST',body);token=result.access_token;
+ try{const me=await api('me');$('tenant').replaceChildren();for(const t of me.tenants){const o=document.createElement('option');o.value=t.id;o.textContent=t.name+' ('+t.role+')';$('tenant').append(o);}
+ $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;status.textContent='Signed in. Tasks are saved as drafts.';await refresh();}catch(err){reset();throw err;}
+});
+form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);await refresh();});
+$('tenant').addEventListener('change',()=>refresh().catch(e=>status.textContent=e.message));
+$('logout').addEventListener('click',async()=>{try{await api('logout','POST');reset();}catch(e){reset();status.textContent='Signed out locally; server session revocation could not be confirmed.';}});
+})();
