@@ -11,10 +11,11 @@ def analyze(task):
     return {"analysis":generate([{"role":"system","content":"Analyze requirements. Return scope, constraints, acceptance criteria and open questions. Do not execute actions."},{"role":"user","content":task}])}
 
 def factory():
-    return AgentFactory([Capability("2",analyze)])
+    return AgentFactory([Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(19,"UI UX design")]]])
 
 def initialize():
     with connection() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS tenant_stop (tenant_id TEXT PRIMARY KEY REFERENCES tenants(id))")
         db.execute("""CREATE TABLE IF NOT EXISTS execution_queue (
         id TEXT PRIMARY KEY, plan_id TEXT NOT NULL UNIQUE REFERENCES plans(id),
         tenant_id TEXT NOT NULL REFERENCES tenants(id), body TEXT NOT NULL,
@@ -29,6 +30,8 @@ def enqueue(uid,tenant,pid,registry=None):
         db.execute("BEGIN IMMEDIATE")
         if require_membership(db,uid,tenant) not in ("owner","admin"):
             raise PermissionError("Administrator required")
+        if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
+            raise PermissionError("Tenant stopped")
         row=db.execute("SELECT body,status FROM plans WHERE id=? AND tenant_id=?",(pid,tenant)).fetchone()
         if not row:
             raise LookupError("Plan not found")
@@ -47,7 +50,7 @@ def claim():
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("UPDATE execution_queue SET status='failed',error='Retry limit reached' WHERE status='running' AND lease_until<=? AND attempts>=3",(now,))
-        row=db.execute("""SELECT * FROM execution_queue WHERE attempts<3 AND
+        row=db.execute("""SELECT * FROM execution_queue WHERE attempts<3 AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop) AND
         ((status='queued' AND available_at<=?) OR (status='running' AND lease_until<=?))
         ORDER BY available_at,id LIMIT 1""",(now,now)).fetchone()
         if not row:
@@ -71,7 +74,7 @@ def run_once(registry=None):
         step=row["step"]+1
         status="succeeded" if step==len(body["steps"]) else "queued"
         with connection() as db:
-            db.execute("UPDATE execution_queue SET status=?,step=?,results=?,attempts=0,available_at=?,lease_until=NULL,lease_token=NULL,error=NULL WHERE id=? AND lease_token=?",(status,step,encoded,time.time(),row["id"],row["lease_token"]))
+            db.execute("UPDATE execution_queue SET status=?,step=?,results=?,attempts=0,available_at=?,lease_until=NULL,lease_token=NULL,error=NULL WHERE id=? AND lease_token=? AND status='running'",(status,step,encoded,time.time(),row["id"],row["lease_token"]))
     except Exception:
         status="failed" if row["attempts"]>=3 else "queued"
         with connection() as db:
@@ -82,3 +85,19 @@ def list_runs(uid,tenant):
     with connection() as db:
         require_membership(db,uid,tenant)
         return [dict(r) for r in db.execute("SELECT id,plan_id,status,step,attempts,error,results FROM execution_queue WHERE tenant_id=? ORDER BY available_at DESC LIMIT 100",(tenant,))]
+
+def control(uid,tenant,action,rid=None):
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if require_membership(db,uid,tenant) not in ("owner","admin"):
+            raise PermissionError("Administrator required")
+        if action=="stop":
+            db.execute("INSERT OR IGNORE INTO tenant_stop VALUES (?)",(tenant,))
+            db.execute("UPDATE execution_queue SET status='cancelled',lease_token=NULL WHERE tenant_id=? AND status IN ('queued','running')",(tenant,))
+        elif action=="resume":
+            db.execute("DELETE FROM tenant_stop WHERE tenant_id=?",(tenant,))
+        elif action=="cancel":
+            db.execute("UPDATE execution_queue SET status='cancelled',lease_token=NULL WHERE tenant_id=? AND id=? AND status IN ('queued','running')",(tenant,rid))
+        else:
+            raise ValueError("Invalid action")
+    return {"action":action}
