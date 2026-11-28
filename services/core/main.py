@@ -6,7 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime
+from . import identity, jobs, storage, plans, runtime, scheduling
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -15,6 +15,7 @@ async def lifespan(app):
     storage.initialize()
     plans.initialize()
     runtime.initialize()
+    scheduling.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -137,5 +138,37 @@ def execution_runs(tenant_id:str,uid=Depends(current_user)):
         return runtime.list_runs(uid,tenant_id)
     except PermissionError:
         raise HTTPException(403,"Tenant access denied")
+
+class ScheduleRequest(BaseModel):
+    interval_seconds: int = Field(ge=300,le=2592000)
+
+class EventRequest(BaseModel):
+    event_id: str = Field(min_length=1,max_length=200)
+
+def automation_call(fn,*args):
+    try:
+        return fn(*args)
+    except PermissionError:
+        raise HTTPException(403,"Automation access denied or stopped")
+    except ValueError:
+        raise HTTPException(409,"Invalid automation request")
+
+@app.post("/api/tenants/{tenant_id}/plans/{plan_id}/schedule")
+def schedule_plan(tenant_id:str,plan_id:str,body:ScheduleRequest,uid=Depends(current_user)):
+    return automation_call(scheduling.schedule,uid,tenant_id,plan_id,body.interval_seconds)
+
+@app.post("/api/tenants/{tenant_id}/plans/{plan_id}/event")
+def trigger_event(tenant_id:str,plan_id:str,body:EventRequest,uid=Depends(current_user)):
+    return automation_call(scheduling.event,uid,tenant_id,plan_id,body.event_id)
+
+@app.post("/api/tenants/{tenant_id}/control/{action}")
+def control(tenant_id:str,action:str,uid=Depends(current_user)):
+    if action not in ("stop","resume"):
+        raise HTTPException(400,"Invalid control")
+    return automation_call(runtime.control,uid,tenant_id,action)
+
+@app.post("/api/tenants/{tenant_id}/runs/{run_id}/cancel")
+def cancel_run(tenant_id:str,run_id:str,uid=Depends(current_user)):
+    return automation_call(runtime.control,uid,tenant_id,"cancel",run_id)
 
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
