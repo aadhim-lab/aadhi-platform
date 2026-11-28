@@ -64,3 +64,15 @@ def event(uid,tenant,pid,event_id):
         rid=spawn(db,tenant,pid,uid)
         db.execute("INSERT INTO events VALUES (?,?,?)",(tenant,event_id,rid))
         return {"id":rid}
+
+def list_schedules(uid,tenant):
+    with connection() as db:
+        require_membership(db,uid,tenant)
+        return [dict(r) for r in db.execute("SELECT id,plan_id,interval_seconds,next_at FROM schedules WHERE tenant_id=? ORDER BY next_at LIMIT 100",(tenant,))]
+
+def remove_schedule(uid,tenant,sid):
+    with connection() as db:
+        if require_membership(db,uid,tenant) not in ("owner","admin"):
+            raise PermissionError("Administrator required")
+        result=db.execute("DELETE FROM schedules WHERE tenant_id=? AND id=?",(tenant,sid))
+        return {"removed":result.rowcount==1}
