@@ -171,4 +171,12 @@ def control(tenant_id:str,action:str,uid=Depends(current_user)):
 def cancel_run(tenant_id:str,run_id:str,uid=Depends(current_user)):
     return automation_call(runtime.control,uid,tenant_id,"cancel",run_id)
 
+@app.get("/api/tenants/{tenant_id}/schedules")
+def list_schedules(tenant_id:str,uid=Depends(current_user)):
+    return automation_call(scheduling.list_schedules,uid,tenant_id)
+
+@app.delete("/api/tenants/{tenant_id}/schedules/{schedule_id}")
+def remove_schedule(tenant_id:str,schedule_id:str,uid=Depends(current_user)):
+    return automation_call(scheduling.remove_schedule,uid,tenant_id,schedule_id)
+
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
