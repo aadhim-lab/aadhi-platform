@@ -1,0 +1,2 @@
+# Identity foundation
+Local SQLite preview schema and service primitives for registration, hashed session tokens, membership checks and tenant-scoped job drafts. Run `python -m unittest discover -s tests` from the repository root. No public API integration yet. PostgreSQL, migrations, rate limiting, email verification, session cookie security, RBAC administration and worker execution remain pending. Tests added but not executed at commit time.
