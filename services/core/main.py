@@ -6,7 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -16,6 +16,7 @@ async def lifespan(app):
     plans.initialize()
     runtime.initialize()
     scheduling.initialize()
+    artifacts.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -178,5 +179,25 @@ def list_schedules(tenant_id:str,uid=Depends(current_user)):
 @app.delete("/api/tenants/{tenant_id}/schedules/{schedule_id}")
 def remove_schedule(tenant_id:str,schedule_id:str,uid=Depends(current_user)):
     return automation_call(scheduling.remove_schedule,uid,tenant_id,schedule_id)
+
+@app.post("/api/tenants/{tenant_id}/plans/{plan_id}/artifacts",status_code=201)
+def create_artifact(tenant_id:str,plan_id:str,uid=Depends(current_user)):
+    try:
+        return artifacts.create(uid,tenant_id,plan_id)
+    except PermissionError:
+        raise HTTPException(403,"Artifact generation denied")
+    except LookupError:
+        raise HTTPException(404,"Approved plan not found")
+    except Exception:
+        raise HTTPException(502,"Artifact generation failed")
+
+@app.get("/api/tenants/{tenant_id}/artifacts/{artifact_id}")
+def get_artifact(tenant_id:str,artifact_id:str,uid=Depends(current_user)):
+    try:
+        return artifacts.get(uid,tenant_id,artifact_id)
+    except PermissionError:
+        raise HTTPException(403,"Artifact access denied")
+    except LookupError:
+        raise HTTPException(404,"Artifact not found")
 
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
