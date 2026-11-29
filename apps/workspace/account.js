@@ -7,7 +7,7 @@ async function api(path,method='GET',body){
  if(token)headers.Authorization='Bearer '+token;
  if(body!==undefined)headers['Content-Type']='application/json';
  const r=await fetch('/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
- if(!r.ok){if(r.status===401&&token)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Account unavailable':'Request failed ('+r.status+')');}
+ if(!r.ok){if(r.status===401&&token)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
  return r.status===204?null:r.json();
 }
 function reset(){generation++;token=null;$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();$('jobs').replaceChildren();$('draft').reset();status.textContent='Sign in to manage task drafts.';}
@@ -45,6 +45,19 @@ async function browserPanel(tenant,g){
  const panel=document.createElement('section');panel.className='agent browser-panel';
  const heading=document.createElement('h3');heading.textContent='AI Browser — offline preview';
  const note=document.createElement('p');note.textContent='Reserve and manage browser sessions. Live navigation and customer-triggered execution are not enabled.';
+ const shell=document.createElement('div');shell.className='browser-shell';
+ const viewport=document.createElement('div');viewport.className='browser-viewport';
+ const toolbar=document.createElement('div');toolbar.className='browser-toolbar';
+ const address=document.createElement('input');address.type='text';address.disabled=true;address.value='Offline preview — navigation disabled';address.setAttribute('aria-label','Browser address');
+ toolbar.append(address);
+ const welcome=document.createElement('div');welcome.className='browser-welcome';
+ const headline=document.createElement('h2');headline.textContent='Your AI browsing workspace';
+ const detail=document.createElement('p');detail.textContent='Manage isolated sessions below. External navigation will be available after network security validation.';
+ welcome.append(headline,detail);viewport.append(toolbar,welcome);
+ const assistant=document.createElement('aside');assistant.className='browser-assistant';
+ const assistantTitle=document.createElement('h3');assistantTitle.textContent='AI assistant';
+ const assistantNote=document.createElement('p');assistantNote.textContent='Contextual assistance and model selection are not available in this offline preview.';
+ assistant.append(assistantTitle,assistantNote);shell.append(viewport,assistant);
  const controls=document.createElement('div');controls.className='browser-controls';
  const output=document.createElement('div');output.setAttribute('aria-live','polite');
  const base='tenants/'+encodeURIComponent(tenant)+'/browser/sessions';
@@ -74,7 +87,7 @@ async function browserPanel(tenant,g){
   }
  }
  controls.append(button('Reserve session',async()=>{await api(base,'POST');await load();}),button('Refresh sessions',load));
- panel.append(heading,note,controls,output);$('jobs').prepend(panel);
+ panel.append(heading,note,shell,controls,output);$('jobs').prepend(panel);
  await load();
 }
 
