@@ -3,11 +3,12 @@ const $=id=>document.getElementById(id);
 let token=null, generation=0;
 const status=$('account-status');
 async function api(path,method='GET',body){
+ const requestToken=token;
  const headers={};
  if(token)headers.Authorization='Bearer '+token;
  if(body!==undefined)headers['Content-Type']='application/json';
  const r=await fetch('/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
- if(!r.ok){if(r.status===401&&token)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
+ if(!r.ok){if(r.status===401&&requestToken&&token===requestToken)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
  return r.status===204?null:r.json();
 }
 function reset(){generation++;token=null;$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();$('jobs').replaceChildren();$('draft').reset();status.textContent='Sign in to manage task drafts.';}
@@ -38,7 +39,34 @@ async function refresh(){
  for(const [label,action] of [['Refresh runs',runs],['Emergency stop',async()=>{if(confirm('Cancel active runs and stop new execution for this organization?')){await api('tenants/'+encodeURIComponent(tenant)+'/control/stop','POST');await runs();}}],['Resume automation',async()=>{await api('tenants/'+encodeURIComponent(tenant)+'/control/resume','POST');await runs();}]] ){const b=document.createElement('button');b.textContent=label;b.onclick=async()=>{try{await action();}catch(e){status.textContent=e.message;}};monitor.append(b);}
  monitor.append(results);$('jobs').prepend(monitor);await runs();
  if(g!==generation)return;
+ await controlPanel(tenant,g);
+ if(g!==generation)return;
  await browserPanel(tenant,g);
+}
+
+async function controlPanel(tenant,g){
+ const panel=document.createElement('section');panel.className='agent browser-panel';
+ const heading=document.createElement('h3');heading.textContent='Customer Control Tower';
+ const output=document.createElement('div');output.setAttribute('role','status');
+ const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.textContent='Refresh overview';
+ async function load(){
+  if(g!==generation)return;
+  refreshButton.disabled=true;
+  try{
+   const data=await api('tenants/'+encodeURIComponent(tenant)+'/control-summary');
+   if(g!==generation)return;
+   output.replaceChildren();
+   const state=document.createElement('p');state.textContent=data.automation_stopped?'Automation stopped':'Automation not stopped';output.append(state);
+   const grid=document.createElement('div');grid.className='control-metrics';
+   for(const [key,label] of Object.entries({jobs:'Requests',plans:'Plans',schedules:'Schedules',artifacts:'Applications',browser_sessions:'Browser sessions (all)'})){
+    const metric=document.createElement('article');const number=document.createElement('strong');number.textContent=String(data.counts[key]);const caption=document.createElement('p');caption.textContent=label;metric.append(number,caption);grid.append(metric);
+   }
+   output.append(grid);
+   const runs=document.createElement('p');runs.textContent=['queued','running','succeeded','failed','cancelled'].map(key=>key+': '+(data.runs[key]||0)).join(' · ');output.append(runs);
+  }catch(e){if(g===generation)output.textContent='Overview unavailable: '+e.message;}
+  finally{refreshButton.disabled=false;}
+ }
+ refreshButton.onclick=load;panel.append(heading,refreshButton,output);$('jobs').prepend(panel);await load();
 }
 
 async function browserPanel(tenant,g){
