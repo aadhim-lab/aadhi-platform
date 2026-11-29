@@ -59,3 +59,16 @@ class GatewayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 generate([],model="unapproved")
             self.assertEqual(len(self.requests),1)
+
+    def test_route_alias(self):
+        import os
+        route={"alternate":{"provider":"ollama","base_url":os.environ["AADHI_AI_BASE_URL"],"model":"remote-model"}}
+        with patch.dict("os.environ",{"AADHI_AI_ROUTES":json.dumps(route)}):
+            self.assertEqual(generate([],model="alternate"),"Fixture answer")
+            self.assertEqual(self.requests[0][1]["model"],"remote-model")
+
+    def test_invalid_route_configuration(self):
+        with patch.dict("os.environ",{"AADHI_AI_ROUTES":"[]"}):
+            with self.assertRaises(ValueError):
+                generate([])
+        self.assertEqual(self.requests,[])
