@@ -42,3 +42,12 @@ def close(uid,tenant,sid):
         require_membership(db,uid,tenant)
         result=db.execute("UPDATE browser_sessions SET status='closed' WHERE id=? AND tenant_id=? AND user_id=? AND status='reserved' AND expires_at>?",(sid,tenant,uid,time.time()))
         return {"closed":result.rowcount==1}
+
+def require_active(uid,tenant,sid):
+    with connection() as db:
+        require_membership(db,uid,tenant)
+        if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
+            raise PermissionError("Tenant stopped")
+        row=db.execute("SELECT id FROM browser_sessions WHERE id=? AND tenant_id=? AND user_id=? AND status='reserved' AND expires_at>?",(sid,tenant,uid,time.time())).fetchone()
+        if not row:
+            raise PermissionError("Active browser reservation required")
