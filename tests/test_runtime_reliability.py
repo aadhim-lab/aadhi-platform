@@ -155,3 +155,20 @@ class RuntimeReliabilityTests(unittest.TestCase):
             runtime.control(self.uid, self.tid, "cancel", rid),
             {"action": "cancel", "cancelled": False},
         )
+
+    def test_numeric_agent_executes_without_model(self):
+        with storage.connection() as db:
+            db.execute("UPDATE plans SET body=? WHERE id=?", (json.dumps([{"agent_id":"56","task":"[120,150,180,200,250]"}]),"plan-a"))
+        with patch.object(runtime,"generate",side_effect=AssertionError("Unexpected AI call")) as model:
+            rid=runtime.enqueue(self.uid,self.tid,"plan-a")["id"]
+            self.assertTrue(runtime.run_once())
+            model.assert_not_called()
+        row=self.row(rid)
+        self.assertEqual(row["status"],"succeeded")
+        self.assertEqual(json.loads(row["results"]),[{"scope":"descriptive_statistics","count":5,"min":120,"max":250,"sum":900,"mean":180,"median":180}])
+
+    def test_numeric_agent_rejects_invalid_inputs(self):
+        for task in ("[]","[true]","[NaN]","[Infinity]","[1e101]","{}",'["2"]',"not json",json.dumps([1]*1001)):
+            with self.subTest(task=task[:40]):
+                with self.assertRaises(ValueError):
+                    runtime.numeric_analysis(task)
