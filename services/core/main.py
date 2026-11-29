@@ -6,7 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -17,6 +17,7 @@ async def lifespan(app):
     runtime.initialize()
     scheduling.initialize()
     artifacts.initialize()
+    browser_sessions.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -240,5 +241,17 @@ def validation_history(tenant_id:str,artifact_id:str,uid=Depends(current_user)):
         raise HTTPException(403,"Artifact access denied")
     except LookupError:
         raise HTTPException(404,"Artifact not found")
+
+@app.post("/api/tenants/{tenant_id}/browser/sessions",status_code=201)
+def reserve_browser_session(tenant_id:str,uid=Depends(current_user)):
+    return automation_call(browser_sessions.create,uid,tenant_id)
+
+@app.get("/api/tenants/{tenant_id}/browser/sessions")
+def browser_session_list(tenant_id:str,uid=Depends(current_user)):
+    return automation_call(browser_sessions.list_sessions,uid,tenant_id)
+
+@app.delete("/api/tenants/{tenant_id}/browser/sessions/{session_id}")
+def close_browser_session(tenant_id:str,session_id:str,uid=Depends(current_user)):
+    return automation_call(browser_sessions.close,uid,tenant_id,session_id)
 
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
