@@ -62,6 +62,13 @@ async function controlPanel(tenant,g){
     const metric=document.createElement('article');const number=document.createElement('strong');number.textContent=String(data.counts[key]);const caption=document.createElement('p');caption.textContent=label;metric.append(number,caption);grid.append(metric);
    }
    output.append(grid);
+   const usage=data.assistant_usage;
+   const usagePanel=document.createElement('section');usagePanel.className='assistant-usage';
+   const usageTitle=document.createElement('h4');usageTitle.textContent='AI assistant daily usage';
+   const usageText=document.createElement('p');usageText.textContent=usage.used+' of '+usage.limit+' requests used · '+usage.remaining+' remaining';
+   const meter=document.createElement('progress');meter.max=usage.limit;meter.value=Math.min(usage.used,usage.limit);meter.setAttribute('aria-label','AI assistant daily allowance consumed');
+   const reset=document.createElement('p');reset.textContent='Resets: '+new Date(usage.reset_at*1000).toISOString().replace('T',' ').slice(0,16)+' UTC';
+   usagePanel.append(usageTitle,usageText,meter,reset);output.append(usagePanel);
    const runs=document.createElement('p');runs.textContent=['queued','running','succeeded','failed','cancelled'].map(key=>key+': '+(data.runs[key]||0)).join(' · ');output.append(runs);
   }catch(e){if(g===generation)output.textContent='Overview unavailable: '+e.message;}
   finally{refreshButton.disabled=false;}
