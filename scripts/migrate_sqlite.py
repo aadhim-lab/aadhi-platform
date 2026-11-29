@@ -4,9 +4,9 @@ Stop source writers and target services before running.
 import argparse
 import os
 import sqlite3
-from services.core import storage,plans,runtime,scheduling,artifacts
+from services.core import storage,plans,runtime,scheduling,artifacts,browser_sessions
 
-TABLES=("tenants","users","memberships","sessions","jobs","plans","tenant_stop","execution_queue","schedules","events","artifacts","artifact_validations")
+TABLES=("tenants","users","memberships","sessions","jobs","plans","tenant_stop","execution_queue","schedules","events","artifacts","artifact_validations","browser_sessions")
 
 def migrate(path):
     if not os.environ.get("AADHI_DATABASE_URL"):
@@ -16,6 +16,7 @@ def migrate(path):
     runtime.initialize()
     scheduling.initialize()
     artifacts.initialize()
+    browser_sessions.initialize()
     from pathlib import Path
     with sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True) as src:
         src.execute("BEGIN")
