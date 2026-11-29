@@ -39,3 +39,5 @@ input,textarea,select{min-width:0}
 .control-metrics p{margin:4px 0;overflow-wrap:anywhere;}
 .assistant-answer{white-space:pre-wrap;overflow-wrap:anywhere;}
 .browser-assistant form[hidden]{display:none;}
+
+.control-panel{grid-column:1/-1;min-width:0;}
