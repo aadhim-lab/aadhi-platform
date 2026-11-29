@@ -1,0 +1,46 @@
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+from services.core import storage, identity, jobs, plans, runtime, scheduling, artifacts
+from services.core.agent_factory import AgentFactory, Capability
+from scripts.migrate_sqlite import migrate
+
+@unittest.skipUnless(os.environ.get("AADHI_DATABASE_URL"), "PostgreSQL DSN required")
+class PostgreSQLTests(unittest.TestCase):
+    def test_migration_and_execution(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = d + "/source.db"
+            with patch.dict(os.environ, {"AADHI_DATABASE_URL":"", "AADHI_DB_PATH":path}):
+                for module in (storage, plans, runtime, scheduling, artifacts):
+                    module.initialize()
+                a = identity.register("pg@example.test","long-password-pg","PG")
+                uid, tid = a["user_id"], a["tenant_id"]
+                job = jobs.create_draft(uid,tid,"Analyze")
+                with storage.connection() as db:
+                    db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
+                               ("p",job,tid,'[{"agent_id":"2","task":"Analyze"}]',"approved"))
+            migrate(path)
+            token = identity.login("pg@example.test","long-password-pg")
+            self.assertTrue(token)
+            self.assertEqual(identity.authenticate(token),uid)
+            registry = AgentFactory([Capability("2",lambda task:{"result":task})])
+            first = runtime.enqueue(uid,tid,"p",registry)
+            self.assertEqual(runtime.enqueue(uid,tid,"p",registry)["id"],first["id"])
+            self.assertTrue(runtime.run_once(registry))
+            self.assertEqual(runtime.list_runs(uid,tid)[0]["status"],"succeeded")
+            scheduling.schedule(uid,tid,"p",300)
+            with storage.connection() as db:
+                db.execute("UPDATE schedules SET next_at=0")
+            scheduling.tick()
+            first = scheduling.event(uid,tid,"p","event-1")
+            self.assertEqual(first,scheduling.event(uid,tid,"p","event-1"))
+            runtime.control(uid,tid,"stop")
+            self.assertIsNone(runtime.claim())
+            with self.assertRaises(PermissionError):
+                scheduling.event(uid,tid,"p","event-2")
+            runtime.control(uid,tid,"resume")
+            identity.logout(token)
+            self.assertIsNone(identity.authenticate(token))
+            with self.assertRaises(ValueError):
+                migrate(path)
