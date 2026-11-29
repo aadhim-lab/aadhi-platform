@@ -4,7 +4,7 @@ import hashlib
 import uuid
 from .storage import connection
 from .identity import require_membership
-from .application_factory import blueprint, source
+from .application_factory import blueprint, source, validate_files
 
 def initialize():
     with connection() as db:
@@ -24,7 +24,7 @@ def create(uid,tenant,pid):
             raise PermissionError("Tenant stopped")
     design=blueprint(row["description"])
     bundle=source(design)
-    payload=json.dumps(bundle["files"],sort_keys=True)
+    payload=json.dumps(validate_files(bundle["files"]),sort_keys=True)
     digest=hashlib.sha256(payload.encode()).hexdigest()
     aid=str(uuid.uuid4())
     with connection() as db:
@@ -40,4 +40,14 @@ def get(uid,tenant,aid):
         row=db.execute("SELECT id,blueprint,files,digest,status FROM artifacts WHERE id=? AND tenant_id=?",(aid,tenant)).fetchone()
         if not row:
             raise LookupError("Artifact not found")
-        return dict(row)
+        result=dict(row)
+        if hashlib.sha256(result["files"].encode()).hexdigest()!=result["digest"]:
+            raise ValueError("Artifact integrity check failed")
+        validate_files(json.loads(result["files"]))
+        return result
+
+def list_artifacts(uid,tenant):
+    with connection() as db:
+        require_membership(db,uid,tenant)
+        return [dict(row) for row in db.execute(
+            "SELECT id,plan_id,digest,status FROM artifacts WHERE tenant_id=? ORDER BY id LIMIT 100",(tenant,))]
