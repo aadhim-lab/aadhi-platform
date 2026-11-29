@@ -6,7 +6,7 @@ import os
 import sqlite3
 from services.core import storage,plans,runtime,scheduling,artifacts
 
-TABLES=("tenants","users","memberships","sessions","jobs","plans","tenant_stop","execution_queue","schedules","events","artifacts")
+TABLES=("tenants","users","memberships","sessions","jobs","plans","tenant_stop","execution_queue","schedules","events","artifacts","artifact_validations")
 
 def migrate(path):
     if not os.environ.get("AADHI_DATABASE_URL"):
