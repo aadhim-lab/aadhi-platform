@@ -63,6 +63,43 @@ jobs:
         run: |
           docker compose config --quiet
           docker build -t "aadhi-ci:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" .
+      - name: Smoke test AADHI container without public ports
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="aadhi-smoke-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" --network none --memory 512m --cpus 1 "aadhi-ci:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          ready=0
+          for i in $(seq 1 40); do
+            if docker exec "$name" python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/api/ready",timeout=2)' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            docker logs "$name" --tail 100
+            exit 1
+          fi
+          docker exec -i "$name" python - <<'PY'
+          import json
+          from urllib import request, error
+          base="http://127.0.0.1:8000"
+          for path in ("/api/health","/api/ready","/"):
+              with request.urlopen(base+path,timeout=5) as response:
+                  assert response.status==200,(path,response.status)
+          with request.urlopen(base+"/api/agents",timeout=5) as response:
+              catalogue=json.load(response)
+          assert len(catalogue)==159,len(catalogue)
+          try:
+              request.urlopen(base+"/api/me",timeout=5)
+          except error.HTTPError as exc:
+              assert exc.code==401,exc.code
+          else:
+              raise AssertionError("Unauthenticated /api/me returned success")
+          print("AADHI container ready, workspace served, 159 catalogue entries, unauthorized /api/me blocked")
+          PY
       - name: Upload test evidence
         if: always()
         uses: actions/upload-artifact@v4
