@@ -1,0 +1,44 @@
+"""Browser control-plane metadata only; no network navigation or browser process."""
+import time
+import uuid
+from .storage import connection
+from .identity import require_membership
+
+TTL = 1800
+MAX_SESSIONS = 5
+
+def initialize():
+    with connection() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS browser_sessions (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id),
+        user_id TEXT NOT NULL REFERENCES users(id), expires_at REAL NOT NULL,
+        status TEXT NOT NULL)""")
+
+def create(uid, tenant):
+    now=time.time()
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        require_membership(db,uid,tenant)
+        if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
+            raise PermissionError("Tenant stopped")
+        db.execute("UPDATE browser_sessions SET status='expired' WHERE tenant_id=? AND user_id=? AND status='reserved' AND expires_at<=?",(tenant,uid,now))
+        count=db.execute("SELECT COUNT(*) AS n FROM browser_sessions WHERE tenant_id=? AND user_id=? AND status='reserved'",(tenant,uid)).fetchone()["n"]
+        if count>=MAX_SESSIONS:
+            raise ValueError("Browser session limit reached")
+        sid=str(uuid.uuid4())
+        db.execute("INSERT INTO browser_sessions VALUES (?,?,?,?,?)",(sid,tenant,uid,now+TTL,"reserved"))
+    return {"id":sid,"status":"reserved","expires_at":now+TTL,"navigation_enabled":False}
+
+def list_sessions(uid,tenant):
+    with connection() as db:
+        require_membership(db,uid,tenant)
+        rows=db.execute("SELECT id,status,expires_at FROM browser_sessions WHERE tenant_id=? AND user_id=? ORDER BY expires_at DESC LIMIT 100",(tenant,uid))
+        now=time.time()
+        return [{**dict(row),"status":"expired" if row["status"]=="reserved" and row["expires_at"]<=now else row["status"],"navigation_enabled":False} for row in rows]
+
+def close(uid,tenant,sid):
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        require_membership(db,uid,tenant)
+        result=db.execute("UPDATE browser_sessions SET status='closed' WHERE id=? AND tenant_id=? AND user_id=? AND status='reserved' AND expires_at>?",(sid,tenant,uid,time.time()))
+        return {"closed":result.rowcount==1}
