@@ -9,19 +9,40 @@ class NoRedirect(HTTPRedirectHandler):
 
 from urllib.parse import urlsplit
 
-def available_models():
+def _default_models():
     default=os.environ.get("AADHI_AI_MODEL","qwen3:8b")
     extra=os.environ.get("AADHI_AI_ALLOWED_MODELS","").split(",")
     return list(dict.fromkeys([default]+[m.strip() for m in extra if m.strip() and len(m.strip())<=200]))[:30]
 
+def routes():
+    raw=json.loads(os.environ.get("AADHI_AI_ROUTES","{}"))
+    if not isinstance(raw,dict) or len(raw)>20:
+        raise ValueError("Invalid model routes")
+    for alias,route in raw.items():
+        if not alias or len(alias)>200 or alias in _default_models() or not isinstance(route,dict):
+            raise ValueError("Invalid model alias")
+        if route.get("provider") not in ("ollama","openai") or not all(isinstance(route.get(k),str) and route[k] for k in ("base_url","model")):
+            raise ValueError("Invalid model route")
+    return raw
+
+def available_models():
+    return _default_models()+list(routes())
+
 def generate(messages,model=None):
     provider=os.environ.get("AADHI_AI_PROVIDER","ollama")
-    if provider not in ("ollama","openai"):
-        raise ValueError("Unsupported provider")
     base=os.environ.get("AADHI_AI_BASE_URL","http://127.0.0.1:11434").rstrip("/")
     model=model if model is not None else available_models()[0]
     if model not in available_models():
         raise ValueError("Model not allowed")
+    route=routes().get(model)
+    key_env="AADHI_AI_API_KEY"
+    if route:
+        provider=route["provider"]
+        base=route["base_url"].rstrip("/")
+        model=route["model"]
+        key_env=route.get("key_env","AADHI_AI_API_KEY")
+    if provider not in ("ollama","openai"):
+        raise ValueError("Unsupported provider")
     url=urlsplit(base)
     if url.scheme not in ("http","https") or not url.hostname or url.username or url.password or url.query or url.fragment:
         raise ValueError("Invalid configured model endpoint")
@@ -29,7 +50,7 @@ def generate(messages,model=None):
     if provider=="openai":
         if url.scheme!="https":
             raise ValueError("External provider requires HTTPS")
-        headers["Authorization"]="Bearer "+os.environ["AADHI_AI_API_KEY"]
+        headers["Authorization"]="Bearer "+os.environ[key_env]
     endpoint=base+("/api/chat" if provider=="ollama" else "/chat/completions")
     payload={"model":model,"messages":messages,"stream":False}
     request=Request(endpoint,data=json.dumps(payload).encode(),headers=headers,method="POST")
