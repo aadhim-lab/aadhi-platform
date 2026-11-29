@@ -57,7 +57,23 @@ async function browserPanel(tenant,g){
  const assistant=document.createElement('aside');assistant.className='browser-assistant';
  const assistantTitle=document.createElement('h3');assistantTitle.textContent='AI assistant';
  const assistantNote=document.createElement('p');assistantNote.textContent='Contextual assistance and model selection are not available in this offline preview.';
- assistant.append(assistantTitle,assistantNote);shell.append(viewport,assistant);
+ assistant.append(assistantTitle,assistantNote);
+ const assistantForm=document.createElement('form');assistantForm.hidden=true;
+ const promptLabel=document.createElement('label');promptLabel.textContent='Ask AADHI';
+ const prompt=document.createElement('textarea');prompt.required=true;prompt.maxLength=4000;prompt.rows=4;promptLabel.append(prompt);
+ const send=document.createElement('button');send.textContent='Send';send.type='submit';
+ const answer=document.createElement('p');answer.className='assistant-answer';answer.setAttribute('role','status');
+ const assistantPath='tenants/'+encodeURIComponent(tenant)+'/assistant';
+ assistantForm.append(promptLabel,send);assistant.append(assistantForm,answer);
+ assistantForm.addEventListener('submit',async e=>{
+  e.preventDefault();if(g!==generation||send.disabled)return;
+  send.disabled=true;answer.textContent='Waiting for model response…';
+  try{const result=await api(assistantPath,'POST',{prompt:prompt.value});if(g===generation)answer.textContent=result.answer;}
+  catch(e){if(g===generation)answer.textContent=e.message;}
+  finally{send.disabled=false;}
+ });
+ api(assistantPath).then(config=>{if(g!==generation)return;assistantForm.hidden=!config.enabled;assistantNote.textContent=config.enabled?'Text assistance only. No access to browser pages or execution tools.':'AI assistant is disabled by the administrator.';}).catch(()=>{if(g===generation)assistantNote.textContent='AI assistant unavailable.';});
+ shell.append(viewport,assistant);
  const controls=document.createElement('div');controls.className='browser-controls';
  const output=document.createElement('div');output.setAttribute('aria-live','polite');
  const base='tenants/'+encodeURIComponent(tenant)+'/browser/sessions';
