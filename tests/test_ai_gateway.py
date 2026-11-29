@@ -1,0 +1,53 @@
+import json
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
+from unittest.mock import patch
+from services.core.ai_gateway import generate
+
+class GatewayTests(unittest.TestCase):
+    def setUp(self):
+        self.requests=[]
+        self.mode="valid"
+        outer=self
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                outer.requests.append((self.path,json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                if outer.mode=="redirect":
+                    self.send_response(307)
+                    self.send_header("Location","/unexpected")
+                    self.end_headers()
+                    return
+                body=json.dumps({"message":{"content":"Fixture answer" if outer.mode=="valid" else None}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length",str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def log_message(self,*args):
+                pass
+        server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join,5)
+        self.addCleanup(server.shutdown)
+        env=patch.dict("os.environ",{"AADHI_AI_PROVIDER":"ollama","AADHI_AI_BASE_URL":f"http://127.0.0.1:{server.server_port}","AADHI_AI_MODEL":"fixture"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_real_http_transport(self):
+        self.assertEqual(generate([{"role":"user","content":"Hello"}]),"Fixture answer")
+        self.assertEqual(self.requests[0][0],"/api/chat")
+        self.assertEqual(self.requests[0][1]["model"],"fixture")
+
+    def test_redirect_denied(self):
+        self.mode="redirect"
+        with self.assertRaises(HTTPError):
+            generate([])
+        self.assertEqual(len(self.requests),1)
+
+    def test_invalid_response(self):
+        self.mode="invalid"
+        with self.assertRaises(ValueError):
+            generate([])
