@@ -38,6 +38,26 @@ jobs:
           mkdir -p test-reports
           export AADHI_DB_PATH="$RUNNER_TEMP/aadhi-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.db"
           "$RUNNER_TEMP/aadhi-venv-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/bin/python" -m unittest discover -s tests -v 2>&1 | tee test-reports/regression.log
+      - name: PostgreSQL integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${DOCKER_HOST:-}" = "unix:///run/user/$(id -u)/docker.sock"
+          docker info --format '{{json .SecurityOptions}}' | grep -F name=rootless
+          name="aadhi-pg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          password=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
+          echo "::add-mask::$password"
+          trap 'docker rm -f -v "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=aadhi_test -p 127.0.0.1::5432 postgres:16
+          for i in $(seq 1 60); do
+            if docker exec "$name" pg_isready -U postgres -d aadhi_test; then break; fi
+            sleep 1
+          done
+          port=$(docker port "$name" 5432/tcp | sed -n 's/^127.0.0.1://p')
+          test -n "$port"
+          export AADHI_DATABASE_URL="postgresql://postgres:$password@127.0.0.1:$port/aadhi_test"
+          echo "::add-mask::$AADHI_DATABASE_URL"
+          "$RUNNER_TEMP/aadhi-venv-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/bin/python" -m unittest discover -s integration_tests -v 2>&1 | tee test-reports/postgres.log
       - name: Validate and build Docker image
         if: success()
         run: |
