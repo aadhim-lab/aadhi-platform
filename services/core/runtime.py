@@ -97,7 +97,9 @@ def control(uid,tenant,action,rid=None):
         elif action=="resume":
             db.execute("DELETE FROM tenant_stop WHERE tenant_id=?",(tenant,))
         elif action=="cancel":
-            db.execute("UPDATE execution_queue SET status='cancelled',lease_token=NULL WHERE tenant_id=? AND id=? AND status IN ('queued','running')",(tenant,rid))
+            # A non-existent, cross-tenant or already completed run was not cancelled.
+            result=db.execute("UPDATE execution_queue SET status='cancelled',lease_token=NULL,lease_until=NULL WHERE tenant_id=? AND id=? AND status IN ('queued','running')",(tenant,rid))
+            return {"action":action,"cancelled":result.rowcount==1}
         else:
             raise ValueError("Invalid action")
     return {"action":action}
