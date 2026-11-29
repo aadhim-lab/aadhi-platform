@@ -6,7 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -257,5 +257,24 @@ def close_browser_session(tenant_id:str,session_id:str,uid=Depends(current_user)
 @app.get("/api/tenants/{tenant_id}/browser/sessions/{session_id}/reports")
 def browser_reports(tenant_id:str,session_id:str,uid=Depends(current_user)):
     return automation_call(browser_sessions.list_reports,uid,tenant_id,session_id)
+
+class AssistantRequest(BaseModel):
+    prompt: str = Field(min_length=1,max_length=4000)
+
+@app.get("/api/tenants/{tenant_id}/assistant")
+def assistant_status(tenant_id:str,uid=Depends(current_user)):
+    automation_call(assistant.authorize,uid,tenant_id)
+    return {"enabled":assistant.enabled(),"scope":"text_only"}
+
+@app.post("/api/tenants/{tenant_id}/assistant")
+def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user)):
+    try:
+        return assistant.ask(uid,tenant_id,body.prompt)
+    except PermissionError:
+        raise HTTPException(403,"Assistant access denied")
+    except RuntimeError:
+        raise HTTPException(503,"Assistant unavailable")
+    except Exception:
+        raise HTTPException(502,"Model request failed")
 
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
