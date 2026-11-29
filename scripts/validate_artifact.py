@@ -7,6 +7,7 @@ import uuid
 import os
 from pathlib import Path
 from scripts.export_artifact import export
+from services.core.artifacts import record_validation
 
 COMPOSE = Path(__file__).resolve().parents[1] / "infra/sandbox/compose.yml"
 
@@ -37,6 +38,7 @@ def main():
         parser.add_argument("--"+key, required=True)
     args = parser.parse_args()
     report = validate(args.user_id, args.tenant_id, args.artifact_id)
+    report['validation_id'] = record_validation(args.user_id,args.tenant_id,args.artifact_id,report)
     print(json.dumps(report))
     return 0 if report["status"] == "static_passed" else 1
 
