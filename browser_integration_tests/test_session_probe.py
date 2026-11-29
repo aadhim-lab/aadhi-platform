@@ -16,6 +16,9 @@ class BrowserIntegrationTests(unittest.TestCase):
             self.assertEqual(result["status"],"offline_passed")
             self.assertEqual(result["session_id"],session)
             self.assertFalse(result["navigation_enabled"])
+            reports=browser_sessions.list_reports(uid,tenant,session)
+            self.assertEqual(reports[0]["id"],result["report_id"])
+            self.assertEqual(reports[0]["status"],"offline_passed")
             self.assertTrue(browser_sessions.close(uid,tenant,session)["closed"])
             with self.assertRaises(PermissionError):
                 probe(uid,tenant,session)
