@@ -9,12 +9,19 @@ class NoRedirect(HTTPRedirectHandler):
 
 from urllib.parse import urlsplit
 
-def generate(messages):
+def available_models():
+    default=os.environ.get("AADHI_AI_MODEL","qwen3:8b")
+    extra=os.environ.get("AADHI_AI_ALLOWED_MODELS","").split(",")
+    return list(dict.fromkeys([default]+[m.strip() for m in extra if m.strip() and len(m.strip())<=200]))[:30]
+
+def generate(messages,model=None):
     provider=os.environ.get("AADHI_AI_PROVIDER","ollama")
     if provider not in ("ollama","openai"):
         raise ValueError("Unsupported provider")
     base=os.environ.get("AADHI_AI_BASE_URL","http://127.0.0.1:11434").rstrip("/")
-    model=os.environ.get("AADHI_AI_MODEL","qwen3:8b")
+    model=model if model is not None else available_models()[0]
+    if model not in available_models():
+        raise ValueError("Model not allowed")
     url=urlsplit(base)
     if url.scheme not in ("http","https") or not url.hostname or url.username or url.password or url.query or url.fragment:
         raise ValueError("Invalid configured model endpoint")
