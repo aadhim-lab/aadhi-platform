@@ -4,6 +4,10 @@ from unittest.mock import patch
 from scripts.check_browser_session import probe
 
 class BrowserProbeTests(unittest.TestCase):
+    def setUp(self):
+        recorder=patch("scripts.check_browser_session.record_report",side_effect=lambda *args: __import__("scripts.check_browser_session",fromlist=["require_active"]).require_active(*args[:3]) or "report")
+        recorder.start()
+        self.addCleanup(recorder.stop)
     @patch("scripts.check_browser_session.subprocess.run")
     @patch("scripts.check_browser_session.require_active")
     def test_success_cleanup(self,auth,run):
