@@ -15,7 +15,7 @@ def _default_models():
     return list(dict.fromkeys([default]+[m.strip() for m in extra if m.strip() and len(m.strip())<=200]))[:30]
 
 def routes():
-    raw=json.loads(os.environ.get("AADHI_AI_ROUTES","{}"))
+    raw=json.loads(os.environ.get("AADHI_AI_ROUTES") or "{}")
     if not isinstance(raw,dict) or len(raw)>20:
         raise ValueError("Invalid model routes")
     for alias,route in raw.items():
