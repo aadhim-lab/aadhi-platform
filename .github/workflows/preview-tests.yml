@@ -40,6 +40,11 @@ jobs:
           mkdir -p test-reports
           docker build -t aadhi-offline-browser:ci infra/browser
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 1g --cpus 2 --user pwuser --tmpfs /tmp:rw,nosuid,size=512m -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD/infra/browser/offline_check.py:/offline_check.py:ro" aadhi-offline-browser:ci python /offline_check.py 2>&1 | tee test-reports/offline-browser.log
+      - name: Database-backed browser runtime integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s browser_integration_tests -v 2>&1 | tee test-reports/browser-integration.log
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4
