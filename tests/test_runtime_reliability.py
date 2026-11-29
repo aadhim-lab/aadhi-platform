@@ -172,3 +172,21 @@ class RuntimeReliabilityTests(unittest.TestCase):
             with self.subTest(task=task[:40]):
                 with self.assertRaises(ValueError):
                     runtime.numeric_analysis(task)
+
+    def test_data_engineering_projection(self):
+        task=json.dumps({"records":[{"part":"A","qty":3,"extra":"discard"},{"part":"B","qty":0}],"columns":["part","qty"]})
+        with storage.connection() as db:
+            db.execute("UPDATE plans SET body=? WHERE id=?", (json.dumps([{"agent_id":"55","task":task}]),"plan-a"))
+        with patch.object(runtime,"generate",side_effect=AssertionError("Unexpected AI call")) as model:
+            rid=runtime.enqueue(self.uid,self.tid,"plan-a")["id"]
+            self.assertTrue(runtime.run_once())
+            model.assert_not_called()
+        row=self.row(rid)
+        self.assertEqual(row["status"],"succeeded")
+        self.assertEqual(json.loads(row["results"]),[{"scope":"column_projection","count":2,"columns":["part","qty"],"records":[{"part":"A","qty":3},{"part":"B","qty":0}]}])
+
+    def test_data_engineering_rejects_invalid_records(self):
+        for data in [{"records":[{}],"columns":["qty"]},{"records":[],"columns":["qty","qty"]},{"records":[{"qty":[]}],"columns":["qty"]},{"records":[{"qty":float("nan")}],"columns":["qty"]}]:
+            with self.subTest(data=data):
+                with self.assertRaises(ValueError):
+                    runtime.transform_records(json.dumps(data))
