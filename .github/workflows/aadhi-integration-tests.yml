@@ -100,6 +100,24 @@ jobs:
               raise AssertionError("Unauthenticated /api/me returned success")
           print("AADHI container ready, workspace served, 159 catalogue entries, unauthorized /api/me blocked")
           PY
+      - name: Validate generated application fixtures in isolated sandbox
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AADHI_ARTIFACT_DIR="$(mktemp -d "$RUNNER_TEMP/aadhi-artifact.XXXXXX")"
+          trap 'rm -rf -- "$AADHI_ARTIFACT_DIR"' EXIT
+          chmod 755 "$AADHI_ARTIFACT_DIR"
+          printf '<!doctype html><html><body><h1>CRM preview</h1></body></html>' > "$AADHI_ARTIFACT_DIR/index.html"
+          printf '{"name":"CRM"}' > "$AADHI_ARTIFACT_DIR/config.json"
+          chmod 644 "$AADHI_ARTIFACT_DIR/"*
+          project="aadhi-validator-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker compose -p "$project" -f infra/sandbox/compose.yml run --rm --no-deps validator
+          printf '{invalid' > "$AADHI_ARTIFACT_DIR/config.json"
+          if docker compose -p "$project" -f infra/sandbox/compose.yml run --rm --no-deps validator; then
+            echo "Invalid JSON was accepted"
+            exit 1
+          fi
+          echo "Valid fixture accepted and invalid fixture rejected"
       - name: Upload test evidence
         if: always()
         uses: actions/upload-artifact@v4
