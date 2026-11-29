@@ -72,3 +72,19 @@ class GatewayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 generate([])
         self.assertEqual(self.requests,[])
+
+    def test_operator_smoke_check(self):
+        from scripts.check_ai_models import check
+        report=check("fixture")
+        self.assertEqual(report["status"],"unexpected_response")
+        self.assertGreaterEqual(report["elapsed_ms"],0)
+        self.assertEqual(self.requests[0][1]["messages"][0]["content"],"Reply with the single word READY.")
+        self.mode="invalid"
+        self.assertEqual(check("fixture")["status"],"failed")
+        self.assertEqual(check("unapproved")["status"],"failed")
+        self.assertEqual(len(self.requests),2)
+
+    def test_operator_smoke_success(self):
+        from scripts.check_ai_models import check
+        with patch("scripts.check_ai_models.generate",return_value=" READY "):
+            self.assertEqual(check("fixture")["status"],"passed")
