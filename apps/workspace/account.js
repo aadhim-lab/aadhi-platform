@@ -45,7 +45,7 @@ async function refresh(){
 }
 
 async function controlPanel(tenant,g){
- const panel=document.createElement('section');panel.className='agent browser-panel';
+ const panel=document.createElement('section');panel.className='agent control-panel';
  const heading=document.createElement('h3');heading.textContent='Customer Control Tower';
  const output=document.createElement('div');output.setAttribute('role','status');
  const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.textContent='Refresh overview';
