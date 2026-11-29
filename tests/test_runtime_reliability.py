@@ -1,0 +1,157 @@
+"""Reliability regressions: bounded retries, stale leases and cancellation fencing."""
+import json
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from services.core import identity, jobs, plans, runtime, storage
+from services.core.agent_factory import AgentFactory, Capability
+
+
+class RuntimeReliabilityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = patch.dict(os.environ, {
+            "AADHI_DATABASE_URL": "",
+            "AADHI_DB_PATH": os.path.join(self.tmp.name, "test.db"),
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        storage.initialize()
+        plans.initialize()
+        runtime.initialize()
+        tenant = identity.register("owner@example.test", "long-password-owner", "Tenant A")
+        self.uid, self.tid = tenant["user_id"], tenant["tenant_id"]
+        job = jobs.create_draft(self.uid, self.tid, "Analyze")
+        with storage.connection() as db:
+            db.execute(
+                "INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
+                ("plan-a", job, self.tid,
+                 '[{"agent_id":"2","task":"Analyze"}]', "approved"),
+            )
+
+    def enqueue(self, handler):
+        registry = AgentFactory([Capability("2", handler)])
+        run_id = runtime.enqueue(self.uid, self.tid, "plan-a", registry)["id"]
+        return registry, run_id
+
+    def row(self, rid):
+        with storage.connection() as db:
+            return dict(db.execute("SELECT * FROM execution_queue WHERE id=?", (rid,)).fetchone())
+
+    def due(self, rid):
+        with storage.connection() as db:
+            db.execute("UPDATE execution_queue SET available_at=0 WHERE id=?", (rid,))
+
+    def test_two_failures_then_success_single_checkpoint(self):
+        calls = []
+        def handler(task):
+            calls.append(task)
+            if len(calls) < 3:
+                raise RuntimeError("temporary model error")
+            return {"attempt": len(calls)}
+        registry, rid = self.enqueue(handler)
+        for expected in (1, 2):
+            self.assertTrue(runtime.run_once(registry))
+            row = self.row(rid)
+            self.assertEqual(row["status"], "queued")
+            self.assertEqual(row["attempts"], expected)
+            self.assertEqual(row["step"], 0)
+            self.assertEqual(json.loads(row["results"]), [])
+            self.due(rid)
+        self.assertTrue(runtime.run_once(registry))
+        row = self.row(rid)
+        self.assertEqual(row["status"], "succeeded")
+        self.assertEqual(row["attempts"], 0)
+        self.assertEqual(row["step"], 1)
+        self.assertEqual(json.loads(row["results"]), [{"attempt": 3}])
+        self.assertIsNone(row["error"])
+        self.assertFalse(runtime.run_once(registry))
+
+    def test_permanent_error_stops_after_three_attempts(self):
+        calls = []
+        def handler(task):
+            calls.append(task)
+            raise RuntimeError("unavailable")
+        registry, rid = self.enqueue(handler)
+        for attempt in range(1, 4):
+            self.assertTrue(runtime.run_once(registry))
+            if attempt < 3:
+                self.assertEqual(self.row(rid)["status"], "queued")
+                self.due(rid)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(self.row(rid)["status"], "failed")
+        self.assertEqual(self.row(rid)["attempts"], 3)
+        self.assertIsNone(runtime.claim())
+
+    def test_cancel_mid_execution_never_commits_late_result(self):
+        holder = {}
+        def handler(task):
+            response = runtime.control(self.uid, self.tid, "cancel", holder["id"])
+            self.assertEqual(response, {"action": "cancel", "cancelled": True})
+            return {"must_not": "persist"}
+        registry, rid = self.enqueue(handler)
+        holder["id"] = rid
+        self.assertTrue(runtime.run_once(registry))
+        row = self.row(rid)
+        self.assertEqual(row["status"], "cancelled")
+        self.assertEqual(row["step"], 0)
+        self.assertEqual(json.loads(row["results"]), [])
+        self.assertIsNone(row["lease_token"])
+        self.assertFalse(runtime.run_once(registry))
+
+    def test_emergency_stop_during_failure_does_not_requeue(self):
+        def handler(task):
+            runtime.control(self.uid, self.tid, "stop")
+            raise RuntimeError("operation interrupted")
+        registry, rid = self.enqueue(handler)
+        self.assertTrue(runtime.run_once(registry))
+        self.assertEqual(self.row(rid)["status"], "cancelled")
+        self.assertIsNone(runtime.claim())
+        runtime.control(self.uid, self.tid, "resume")
+        self.assertIsNone(runtime.claim())
+
+    def test_expired_lease_can_recover_and_old_token_is_fenced(self):
+        registry, rid = self.enqueue(lambda task: {"done": True})
+        stale = runtime.claim()
+        self.assertEqual(stale["id"], rid)
+        with storage.connection() as db:
+            db.execute("UPDATE execution_queue SET lease_until=0 WHERE id=?", (rid,))
+        fresh = runtime.claim()
+        self.assertEqual(fresh["id"], rid)
+        self.assertNotEqual(stale["lease_token"], fresh["lease_token"])
+        with storage.connection() as db:
+            modified = db.execute(
+                "UPDATE execution_queue SET status='succeeded' WHERE id=? AND status='running' AND lease_token=?",
+                (rid, stale["lease_token"]),
+            ).rowcount
+        self.assertEqual(modified, 0)
+        self.assertEqual(self.row(rid)["status"], "running")
+        self.assertEqual(self.row(rid)["attempts"], 2)
+        with storage.connection() as db:
+            db.execute("UPDATE execution_queue SET lease_until=0 WHERE id=?", (rid,))
+        self.assertTrue(runtime.run_once(registry))
+        self.assertEqual(self.row(rid)["status"], "succeeded")
+
+    def test_cancel_reports_truthfully_and_preserves_tenant_scope(self):
+        registry, rid = self.enqueue(lambda task: {"ok": True})
+        other = identity.register("other@example.test", "long-password-other", "Tenant B")
+        self.assertEqual(
+            runtime.control(other["user_id"], other["tenant_id"], "cancel", rid),
+            {"action": "cancel", "cancelled": False},
+        )
+        self.assertEqual(self.row(rid)["status"], "queued")
+        self.assertEqual(
+            runtime.control(self.uid, self.tid, "cancel", "missing"),
+            {"action": "cancel", "cancelled": False},
+        )
+        self.assertEqual(
+            runtime.control(self.uid, self.tid, "cancel", rid),
+            {"action": "cancel", "cancelled": True},
+        )
+        self.assertEqual(
+            runtime.control(self.uid, self.tid, "cancel", rid),
+            {"action": "cancel", "cancelled": False},
+        )
