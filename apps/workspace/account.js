@@ -48,7 +48,7 @@ async function controlPanel(tenant,g){
  const panel=document.createElement('section');panel.className='agent control-panel';
  const heading=document.createElement('h3');heading.textContent='Customer Control Tower';
  const output=document.createElement('div');output.setAttribute('role','status');
- const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.textContent='Refresh overview';
+ const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.className='control-refresh';refreshButton.textContent='Refresh overview';
  async function load(){
   if(g!==generation)return;
   refreshButton.disabled=true;
@@ -107,7 +107,7 @@ async function browserPanel(tenant,g){
   send.disabled=true;answer.textContent='Waiting for model response…';
   try{const result=await api(assistantPath,'POST',{prompt:prompt.value,model:modelSelect.value});if(g===generation)answer.textContent=result.answer;}
   catch(e){if(g===generation)answer.textContent=e.message;}
-  finally{send.disabled=false;}
+  finally{send.disabled=false;if(g===generation){const refresh=document.querySelector('.control-panel .control-refresh');if(refresh&&!refresh.disabled)refresh.click();}}
  });
  api(assistantPath).then(config=>{if(g!==generation)return;modelSelect.replaceChildren();for(const model of config.models||[]){const option=document.createElement('option');option.value=model;option.textContent=model;modelSelect.append(option);}assistantForm.hidden=!config.enabled;assistantNote.textContent=config.enabled?'Text assistance only. No access to browser pages or execution tools.':'AI assistant is disabled by the administrator.';}).catch(()=>{if(g===generation)assistantNote.textContent='AI assistant unavailable.';});
  shell.append(viewport,assistant);
