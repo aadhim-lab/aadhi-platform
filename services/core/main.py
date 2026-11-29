@@ -254,4 +254,8 @@ def browser_session_list(tenant_id:str,uid=Depends(current_user)):
 def close_browser_session(tenant_id:str,session_id:str,uid=Depends(current_user)):
     return automation_call(browser_sessions.close,uid,tenant_id,session_id)
 
+@app.get("/api/tenants/{tenant_id}/browser/sessions/{session_id}/reports")
+def browser_reports(tenant_id:str,session_id:str,uid=Depends(current_user)):
+    return automation_call(browser_sessions.list_reports,uid,tenant_id,session_id)
+
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
