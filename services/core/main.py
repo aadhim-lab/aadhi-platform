@@ -6,7 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -277,5 +277,9 @@ def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user))
         raise HTTPException(503,"Assistant unavailable")
     except Exception:
         raise HTTPException(502,"Model request failed")
+
+@app.get("/api/tenants/{tenant_id}/control-summary")
+def customer_control_summary(tenant_id:str,uid=Depends(current_user)):
+    return automation_call(control_tower.summary,uid,tenant_id)
 
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
