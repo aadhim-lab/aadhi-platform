@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from unittest.mock import patch
-from services.core import storage, identity, jobs, plans, runtime, scheduling, artifacts
+from services.core import storage, identity, jobs, plans, runtime, scheduling, artifacts, assistant
 from services.core.agent_factory import AgentFactory, Capability
 from scripts.migrate_sqlite import migrate
 
@@ -24,7 +24,16 @@ class PostgreSQLTests(unittest.TestCase):
                     artifact=artifacts.create(uid,tid,"p")
                 report={"digest":artifact["digest"],"status":"static_passed","scope":"static_structure_only","exit_code":0}
                 validation_id=artifacts.record_validation(uid,tid,artifact["id"],report)
+                with patch.dict(os.environ,{"AADHI_ASSISTANT_DAILY_LIMIT":"2"}), patch.object(assistant.time,"time",return_value=86400):
+                    assistant.reserve_usage(uid,tid)
             migrate(path)
+            with patch.dict(os.environ,{"AADHI_ASSISTANT_DAILY_LIMIT":"2"}), patch.object(assistant.time,"time",return_value=86400):
+                assistant.reserve_usage(uid,tid)
+                with self.assertRaisesRegex(RuntimeError,"quota"):
+                    assistant.reserve_usage(uid,tid)
+            with storage.connection() as db:
+                row=db.execute("SELECT requests FROM assistant_usage WHERE tenant_id=? AND day=?",(tid,1)).fetchone()
+                self.assertEqual(row["requests"],2)
             self.assertEqual(artifacts.list_validations(uid,tid,artifact["id"])[0]["id"],validation_id)
             self.assertEqual(artifacts.get(uid,tid,artifact["id"])["digest"],artifact["digest"])
             token = identity.login("pg@example.test","long-password-pg")
