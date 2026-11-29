@@ -24,7 +24,6 @@ def reserve_usage(uid,tenant):
         identity.require_membership(db,uid,tenant)
         if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
             raise PermissionError("Tenant stopped")
-        db.execute("CREATE TABLE IF NOT EXISTS assistant_usage (tenant_id TEXT NOT NULL REFERENCES tenants(id), day INTEGER NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY(tenant_id,day))")
         row=db.execute("SELECT requests FROM assistant_usage WHERE tenant_id=? AND day=?",(tenant,day)).fetchone()
         if row and row["requests"]>=limit:
             raise RuntimeError("Assistant daily quota reached")
