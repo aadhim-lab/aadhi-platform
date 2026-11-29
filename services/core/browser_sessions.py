@@ -13,6 +13,9 @@ def initialize():
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id),
         user_id TEXT NOT NULL REFERENCES users(id), expires_at REAL NOT NULL,
         status TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS browser_execution_reports (
+        id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES browser_sessions(id),
+        exit_code INTEGER NOT NULL, created_at REAL NOT NULL)""")
 
 def create(uid, tenant):
     now=time.time()
@@ -51,3 +54,24 @@ def require_active(uid,tenant,sid):
         row=db.execute("SELECT id FROM browser_sessions WHERE id=? AND tenant_id=? AND user_id=? AND status='reserved' AND expires_at>?",(sid,tenant,uid,time.time())).fetchone()
         if not row:
             raise PermissionError("Active browser reservation required")
+
+def record_report(uid,tenant,sid,exit_code):
+    if type(exit_code) is not int or not -255<=exit_code<=255:
+        raise ValueError("Invalid exit code")
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        require_membership(db,uid,tenant)
+        if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
+            raise PermissionError("Tenant stopped")
+        if not db.execute("SELECT id FROM browser_sessions WHERE id=? AND tenant_id=? AND user_id=? AND status='reserved' AND expires_at>?",(sid,tenant,uid,time.time())).fetchone():
+            raise PermissionError("Active browser reservation required")
+        rid=str(uuid.uuid4())
+        db.execute("INSERT INTO browser_execution_reports VALUES (?,?,?,?)",(rid,sid,exit_code,time.time()))
+        return rid
+
+def list_reports(uid,tenant,sid):
+    with connection() as db:
+        require_membership(db,uid,tenant)
+        if not db.execute("SELECT id FROM browser_sessions WHERE id=? AND tenant_id=? AND user_id=?",(sid,tenant,uid)).fetchone():
+            raise PermissionError("Browser session access denied")
+        return [{**dict(row),"status":"offline_passed" if row["exit_code"]==0 else "offline_failed","navigation_enabled":False} for row in db.execute("SELECT id,exit_code,created_at FROM browser_execution_reports WHERE session_id=? ORDER BY created_at DESC LIMIT 100",(sid,))]
