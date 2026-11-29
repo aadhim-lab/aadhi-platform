@@ -37,7 +37,47 @@ async function refresh(){
  async function runs(){const rows=await api('tenants/'+encodeURIComponent(tenant)+'/runs');if(g!==generation)return;results.replaceChildren();for(const row of rows){const line=document.createElement('p');line.textContent=row.id+' — '+row.status+' · completed steps: '+row.step;results.append(line);if(['queued','running'].includes(row.status)){const b=document.createElement('button');b.textContent='Cancel run';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/runs/'+encodeURIComponent(row.id)+'/cancel','POST');await runs();}catch(e){status.textContent=e.message;}};results.append(b);}}}
  for(const [label,action] of [['Refresh runs',runs],['Emergency stop',async()=>{if(confirm('Cancel active runs and stop new execution for this organization?')){await api('tenants/'+encodeURIComponent(tenant)+'/control/stop','POST');await runs();}}],['Resume automation',async()=>{await api('tenants/'+encodeURIComponent(tenant)+'/control/resume','POST');await runs();}]] ){const b=document.createElement('button');b.textContent=label;b.onclick=async()=>{try{await action();}catch(e){status.textContent=e.message;}};monitor.append(b);}
  monitor.append(results);$('jobs').prepend(monitor);await runs();
+ if(g!==generation)return;
+ await browserPanel(tenant,g);
 }
+
+async function browserPanel(tenant,g){
+ const panel=document.createElement('section');panel.className='agent browser-panel';
+ const heading=document.createElement('h3');heading.textContent='AI Browser — offline preview';
+ const note=document.createElement('p');note.textContent='Reserve and manage browser sessions. Live navigation and customer-triggered execution are not enabled.';
+ const controls=document.createElement('div');controls.className='browser-controls';
+ const output=document.createElement('div');output.setAttribute('aria-live','polite');
+ const base='tenants/'+encodeURIComponent(tenant)+'/browser/sessions';
+ const active=()=>g===generation;
+ function button(label,action){
+  const b=document.createElement('button');b.type='button';b.textContent=label;
+  b.onclick=async()=>{if(!active())return;b.disabled=true;try{await action();}catch(e){if(active())status.textContent=e.message;}finally{b.disabled=false;}};
+  return b;
+ }
+ async function load(){
+  const rows=await api(base);if(!active())return;
+  output.replaceChildren();
+  if(!rows.length)output.textContent='No browser sessions yet.';
+  for(const row of rows){
+   const item=document.createElement('article');item.className='browser-session';
+   const label=document.createElement('p');label.textContent=row.status+' · Expires '+new Date(row.expires_at*1000).toLocaleString();
+   const id=document.createElement('small');id.textContent=row.id;
+   const history=document.createElement('div');
+   item.append(label,id,button('Execution history',async()=>{
+    const reports=await api(base+'/'+encodeURIComponent(row.id)+'/reports');if(!active())return;
+    history.replaceChildren();
+    if(!reports.length)history.textContent='No execution reports.';
+    for(const report of reports){const p=document.createElement('p');p.textContent=report.status+' · '+new Date(report.created_at*1000).toLocaleString();history.append(p);}
+   }));
+   if(row.status==='reserved')item.append(button('Close session',async()=>{await api(base+'/'+encodeURIComponent(row.id),'DELETE');await load();}));
+   item.append(history);output.append(item);
+  }
+ }
+ controls.append(button('Reserve session',async()=>{await api(base,'POST');await load();}),button('Refresh sessions',load));
+ panel.append(heading,note,controls,output);$('jobs').prepend(panel);
+ await load();
+}
+
 function form(id,action){
  $(id).addEventListener('submit',async e=>{
  e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;
