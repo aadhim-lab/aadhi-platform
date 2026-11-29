@@ -1,0 +1,62 @@
+name: AADHI VPS integration
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aadhi-vps5-integration
+  cancel-in-progress: false
+jobs:
+  regression:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, aadhi-dev, aadhi-integration]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify isolated environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = aadhi-ci
+          test "${DOCKER_HOST:-}" = "unix:///run/user/$(id -u)/docker.sock"
+          docker info --format '{{json .SecurityOptions}}' | grep -F name=rootless
+          python3 --version
+          git rev-parse HEAD
+      - name: Install test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aadhi-venv-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          "$RUNNER_TEMP/aadhi-venv-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/bin/python" -m pip install -r requirements.txt httpx==0.28.1
+      - name: Regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset AADHI_DATABASE_URL
+          mkdir -p test-reports
+          export AADHI_DB_PATH="$RUNNER_TEMP/aadhi-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.db"
+          "$RUNNER_TEMP/aadhi-venv-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/bin/python" -m unittest discover -s tests -v 2>&1 | tee test-reports/regression.log
+      - name: Validate and build Docker image
+        if: success()
+        run: |
+          docker compose config --quiet
+          docker build -t "aadhi-ci:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" .
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aadhi-regression-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-reports/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Clean isolated test resources
+        if: always()
+        shell: bash
+        run: |
+          if [ "${DOCKER_HOST:-}" = "unix:///run/user/$(id -u)/docker.sock" ]; then
+            docker image rm "aadhi-ci:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" || true
+          fi
+          rm -rf -- "$RUNNER_TEMP/aadhi-venv-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          rm -f -- "$RUNNER_TEMP/aadhi-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.db"
