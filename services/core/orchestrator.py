@@ -7,8 +7,11 @@ def plan(description, catalogue, model_call=generate):
         raise ValueError("Invalid requirement")
     roles=catalogue if isinstance(catalogue,list) else catalogue["agents"]
     allowed={str(a["id"]):a for a in roles}
-    prompt="Return only JSON with a steps array of 1 to 20 objects containing agent_id and task. Select IDs from the catalogue. Do not execute anything."
-    result=json.loads(model_call([{"role":"system","content":prompt},{"role":"user","content":json.dumps({"requirement":description,"catalogue":[{"id":str(a["id"]),"name":a["name"]} for a in roles]})}]))
+    from .runtime import factory
+    registry=factory()
+    executable={str(a["id"]) for a in roles if registry.prepare({"status":"approved","steps":[{"agent_id":str(a["id"])}]})["status"]=="ready"}
+    prompt="Prefer executable roles when suitable. Advisory roles produce text only. Agent 56 computes descriptive statistics and requires a JSON array of numbers as its task. Roles marked unavailable are proposals only and cannot execute. Return only JSON with a steps array of 1 to 20 objects containing agent_id and task. Select IDs from the catalogue. Do not execute anything."
+    result=json.loads(model_call([{"role":"system","content":prompt},{"role":"user","content":json.dumps({"requirement":description,"catalogue":[{"id":str(a["id"]),"name":a["name"],"executable":str(a["id"]) in executable} for a in roles]})}]))
     steps=result.get("steps")
     if not isinstance(steps,list) or not 1<=len(steps)<=20:
         raise ValueError("Invalid plan")
