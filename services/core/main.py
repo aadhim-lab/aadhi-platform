@@ -6,7 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -260,16 +260,17 @@ def browser_reports(tenant_id:str,session_id:str,uid=Depends(current_user)):
 
 class AssistantRequest(BaseModel):
     prompt: str = Field(min_length=1,max_length=4000)
+    model: str | None = Field(default=None,max_length=200)
 
 @app.get("/api/tenants/{tenant_id}/assistant")
 def assistant_status(tenant_id:str,uid=Depends(current_user)):
     automation_call(assistant.authorize,uid,tenant_id)
-    return {"enabled":assistant.enabled(),"scope":"text_only"}
+    return {"enabled":assistant.enabled(),"scope":"text_only","models":ai_gateway.available_models() if assistant.enabled() else []}
 
 @app.post("/api/tenants/{tenant_id}/assistant")
 def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user)):
     try:
-        return assistant.ask(uid,tenant_id,body.prompt)
+        return assistant.ask(uid,tenant_id,body.prompt,body.model)
     except PermissionError:
         raise HTTPException(403,"Assistant access denied")
     except RuntimeError:
