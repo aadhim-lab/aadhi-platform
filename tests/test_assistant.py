@@ -49,3 +49,34 @@ class AssistantTests(unittest.TestCase):
         with patch("services.core.ai_gateway.generate",side_effect=stop):
             with self.assertRaises(PermissionError):
                 assistant.ask(self.uid,self.tenant,"Hello")
+
+    @patch("services.core.ai_gateway.generate",return_value="Test answer")
+    def test_daily_quota_and_rollover(self,model):
+        with patch.dict("os.environ",{"AADHI_ASSISTANT_DAILY_LIMIT":"1"}):
+            with patch.object(assistant.time,"time",return_value=86400):
+                assistant.ask(self.uid,self.tenant,"Hello")
+                with self.assertRaisesRegex(RuntimeError,"quota"):
+                    assistant.ask(self.uid,self.tenant,"Again")
+                model.assert_called_once()
+            with patch.object(assistant.time,"time",return_value=172800):
+                assistant.ask(self.uid,self.tenant,"Next day")
+            self.assertEqual(model.call_count,2)
+
+    @patch("services.core.ai_gateway.generate",side_effect=RuntimeError("Provider unavailable"))
+    def test_failed_inference_consumes_quota(self,model):
+        with patch.dict("os.environ",{"AADHI_ASSISTANT_DAILY_LIMIT":"1"}):
+            with self.assertRaisesRegex(RuntimeError,"Provider unavailable"):
+                assistant.ask(self.uid,self.tenant,"Hello")
+            with self.assertRaisesRegex(RuntimeError,"quota"):
+                assistant.ask(self.uid,self.tenant,"Retry")
+            model.assert_called_once()
+
+    @patch("services.core.ai_gateway.generate",return_value="Test answer")
+    def test_quota_independent_tenants(self,model):
+        other=identity.register("c@example.test","long-test-password","C")
+        with patch.dict("os.environ",{"AADHI_ASSISTANT_DAILY_LIMIT":"1"}):
+            assistant.ask(self.uid,self.tenant,"Hello")
+            assistant.ask(other["user_id"],other["tenant_id"],"Hello")
+            with self.assertRaisesRegex(RuntimeError,"quota"):
+                assistant.ask(self.uid,self.tenant,"Again")
+        self.assertEqual(model.call_count,2)
