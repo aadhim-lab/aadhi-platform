@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -80,3 +82,22 @@ class AssistantTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"quota"):
                 assistant.ask(self.uid,self.tenant,"Again")
         self.assertEqual(model.call_count,2)
+
+    def test_concurrent_reservations_do_not_exceed_quota(self):
+        barrier=Barrier(8)
+        def reserve(_):
+            barrier.wait(timeout=10)
+            try:
+                assistant.reserve_usage(self.uid,self.tenant)
+                return True
+            except RuntimeError as exc:
+                if str(exc)!="Assistant daily quota reached":
+                    raise
+                return False
+        with patch.dict("os.environ",{"AADHI_ASSISTANT_DAILY_LIMIT":"3"}), patch.object(assistant.time,"time",return_value=86400):
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                outcomes=list(pool.map(reserve,range(8)))
+        self.assertEqual(sum(outcomes),3)
+        with storage.connection() as db:
+            row=db.execute("SELECT requests FROM assistant_usage WHERE tenant_id=? AND day=?",(self.tenant,1)).fetchone()
+            self.assertEqual(row["requests"],3)
