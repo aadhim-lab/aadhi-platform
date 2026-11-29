@@ -19,12 +19,20 @@ def validate_files(files):
         raise ValueError("Invalid source bundle")
     total=0
     for name,body in files.items():
+        if not isinstance(name,str) or not 1<=len(name)<=240 or any(ord(ch)<32 or ord(ch)==127 for ch in name) or ":" in name:
+            raise ValueError("Invalid source filename")
         p=PurePosixPath(name)
         if p.is_absolute() or ".." in p.parts or str(p)!=name or "\\" in name or any(part.startswith(".") for part in p.parts) or p.suffix not in (".html",".css",".js",".json"):
             raise ValueError("Unsupported source path")
         if not isinstance(body,str):
             raise ValueError("Invalid source content")
         total+=len(body.encode("utf-8"))
+    folded={name.casefold() for name in files}
+    if len(folded)!=len(files):
+        raise ValueError("Conflicting source filenames")
+    for name in files:
+        if any(str(parent).casefold() in folded for parent in PurePosixPath(name).parents):
+            raise ValueError("File and directory conflict")
     if total>500000:
         raise ValueError("Source bundle too large")
     return files
