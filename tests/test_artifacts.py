@@ -57,3 +57,23 @@ class ArtifactTests(unittest.TestCase):
         for extra in ({"INDEX.HTML":""},{"a.js":"","a.js/b.js":""},{"C:/x.js":""},{"bad\\x.js":""},{"bad\n.js":""}):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 validate_files({"index.html":"",**extra})
+
+    def test_validation_history(self):
+        plans.review(self.uid,self.tid,"p","approved")
+        result=self.generate()
+        aid=result["id"]
+        report={"digest":result["digest"],"status":"static_passed","scope":"static_structure_only","exit_code":0}
+        rid=artifacts.record_validation(self.uid,self.tid,aid,report)
+        history=artifacts.list_validations(self.uid,self.tid,aid)
+        self.assertEqual(history[0]["id"],rid)
+        self.assertEqual(history[0]["digest"],result["digest"])
+        self.assertEqual(artifacts.get(self.uid,self.tid,aid)["status"],"untrusted_source")
+        with self.assertRaises(LookupError):
+            artifacts.list_validations(self.other,self.other_tid,aid)
+        with self.assertRaises(PermissionError):
+            artifacts.record_validation(self.other,self.tid,aid,report)
+        with self.assertRaises(ValueError):
+            artifacts.record_validation(self.uid,self.tid,aid,{**report,"digest":"wrong"})
+        with self.assertRaises(ValueError):
+            artifacts.record_validation(self.uid,self.tid,aid,{**report,"exit_code":1})
+        self.assertEqual(len(artifacts.list_validations(self.uid,self.tid,aid)),1)
