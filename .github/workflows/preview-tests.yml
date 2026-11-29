@@ -38,7 +38,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p test-reports
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 1g --cpus 2 --user pwuser --tmpfs /tmp:rw,nosuid,size=512m -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD/infra/browser/offline_check.py:/offline_check.py:ro" mcr.microsoft.com/playwright/python:v1.51.0-noble python /offline_check.py 2>&1 | tee test-reports/offline-browser.log
+          docker build -t aadhi-offline-browser:ci infra/browser
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 1g --cpus 2 --user pwuser --tmpfs /tmp:rw,nosuid,size=512m -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD/infra/browser/offline_check.py:/offline_check.py:ro" aadhi-offline-browser:ci python /offline_check.py 2>&1 | tee test-reports/offline-browser.log
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4
