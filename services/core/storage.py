@@ -55,5 +55,11 @@ def initialize(path=None):
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY(tenant_id,created_by) REFERENCES memberships(tenant_id,user_id)
         );
+        CREATE TABLE IF NOT EXISTS assistant_usage (
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            day INTEGER NOT NULL,
+            requests INTEGER NOT NULL,
+            PRIMARY KEY(tenant_id,day)
+        );
         CREATE INDEX IF NOT EXISTS jobs_tenant ON jobs(tenant_id,created_at);
         """)
