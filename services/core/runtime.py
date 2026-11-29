@@ -1,5 +1,7 @@
 """Single-worker preview queue; handlers must be side-effect-free."""
 import json
+import math
+import statistics
 import time
 import uuid
 from .storage import connection
@@ -10,8 +12,19 @@ from .ai_gateway import generate
 def analyze(task):
     return {"analysis":generate([{"role":"system","content":"Analyze requirements. Return scope, constraints, acceptance criteria and open questions. Do not execute actions."},{"role":"user","content":task}])}
 
+def numeric_analysis(task):
+    """Bounded descriptive statistics for explicitly supplied JSON numbers."""
+    if not isinstance(task,str) or len(task)>10000:
+        raise ValueError("Invalid numeric input")
+    values=json.loads(task)
+    if not isinstance(values,list) or not 1<=len(values)<=1000:
+        raise ValueError("Expected JSON array of 1 to 1000 numbers")
+    if any(type(v) not in (int,float) or abs(v)>1e100 or not math.isfinite(v) for v in values):
+        raise ValueError("Expected finite bounded numbers")
+    return {"scope":"descriptive_statistics","count":len(values),"min":min(values),"max":max(values),"sum":math.fsum(values),"mean":statistics.mean(values),"median":statistics.median(values)}
+
 def factory():
-    return AgentFactory([Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
+    return AgentFactory([Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
 
 def initialize():
     with connection() as db:
