@@ -32,3 +32,10 @@ input,textarea,select{min-width:0}
 .browser-assistant{padding:20px;border-right:1px solid var(--line)}
 .browser-assistant p{display:block;font-size:14px}
 @media(max-width:1000px){.browser-shell{grid-template-columns:1fr}}
+
+.control-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px;margin:12px 0;}
+.control-metrics article{border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0;background:var(--bg);}
+.control-metrics strong{font-size:1.65rem;font-variant-numeric:tabular-nums;}
+.control-metrics p{margin:4px 0;overflow-wrap:anywhere;}
+.assistant-answer{white-space:pre-wrap;overflow-wrap:anywhere;}
+.browser-assistant form[hidden]{display:none;}
