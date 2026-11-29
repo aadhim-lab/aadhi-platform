@@ -51,3 +51,11 @@ class GatewayTests(unittest.TestCase):
         self.mode="invalid"
         with self.assertRaises(ValueError):
             generate([])
+
+    def test_model_allowlist(self):
+        with patch.dict("os.environ",{"AADHI_AI_ALLOWED_MODELS":"second-model"}):
+            self.assertEqual(generate([],model="second-model"),"Fixture answer")
+            self.assertEqual(self.requests[0][1]["model"],"second-model")
+            with self.assertRaises(ValueError):
+                generate([],model="unapproved")
+            self.assertEqual(len(self.requests),1)
