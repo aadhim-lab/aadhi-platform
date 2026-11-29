@@ -28,3 +28,18 @@ class PlanningTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             registry.prepare(result)
         self.assertEqual(registry.prepare({**result,"status":"approved"}),{"status":"blocked","missing_capabilities":["1"]})
+
+    def test_structured_data_engineering_plan(self):
+        task=json.dumps({"records":[{"qty":3}],"columns":["qty"]})
+        def model(messages):
+            self.assertIn("Agent 55",messages[0]["content"])
+            return json.dumps({"steps":[{"agent_id":55,"task":task}]})
+        result=plan("Select quantity",[{"id":55,"name":"Engineering"}],model)
+        self.assertEqual(result["steps"][0]["task"],task)
+        self.assertEqual(result["status"],"requires_review")
+
+    def test_invalid_functional_inputs_rejected_before_review(self):
+        for agent in (55,56):
+            with self.subTest(agent=agent):
+                with self.assertRaises(ValueError):
+                    plan("Process data",[{"id":agent,"name":"Data"}],lambda _:json.dumps({"steps":[{"agent_id":agent,"task":"Analyze data"}]}))
