@@ -20,7 +20,13 @@ class PostgreSQLTests(unittest.TestCase):
                 with storage.connection() as db:
                     db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
                                ("p",job,tid,'[{"agent_id":"2","task":"Analyze"}]',"approved"))
+                with patch.object(artifacts,"blueprint",return_value={"title":"Demo"}), patch.object(artifacts,"source",return_value={"files":{"index.html":"<h1>Demo</h1>"}}):
+                    artifact=artifacts.create(uid,tid,"p")
+                report={"digest":artifact["digest"],"status":"static_passed","scope":"static_structure_only","exit_code":0}
+                validation_id=artifacts.record_validation(uid,tid,artifact["id"],report)
             migrate(path)
+            self.assertEqual(artifacts.list_validations(uid,tid,artifact["id"])[0]["id"],validation_id)
+            self.assertEqual(artifacts.get(uid,tid,artifact["id"])["digest"],artifact["digest"])
             token = identity.login("pg@example.test","long-password-pg")
             self.assertTrue(token)
             self.assertEqual(identity.authenticate(token),uid)
