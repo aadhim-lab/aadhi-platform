@@ -23,8 +23,28 @@ def numeric_analysis(task):
         raise ValueError("Expected finite bounded numbers")
     return {"scope":"descriptive_statistics","count":len(values),"min":min(values),"max":max(values),"sum":math.fsum(values),"mean":statistics.mean(values),"median":statistics.median(values)}
 
+def transform_records(task):
+    """Project selected columns from bounded JSON records, without external I/O."""
+    if not isinstance(task,str) or len(task)>10000:
+        raise ValueError("Invalid transformation input")
+    data=json.loads(task)
+    if not isinstance(data,dict) or set(data)!={"records","columns"}:
+        raise ValueError("Expected records and columns")
+    rows,columns=data["records"],data["columns"]
+    if not isinstance(columns,list) or not 1<=len(columns)<=30 or any(not isinstance(c,str) or not 1<=len(c)<=100 for c in columns) or len(set(columns))!=len(columns):
+        raise ValueError("Invalid columns")
+    if not isinstance(rows,list) or len(rows)>500:
+        raise ValueError("Invalid records")
+    for row in rows:
+        if not isinstance(row,dict) or any(c not in row for c in columns):
+            raise ValueError("Missing required column")
+        for value in row.values():
+            if type(value) not in (str,int,float,bool,type(None)) or (type(value) in (int,float) and (abs(value)>1e100 or not math.isfinite(value))):
+                raise ValueError("Expected bounded scalar values")
+    return {"scope":"column_projection","count":len(rows),"columns":columns,"records":[{c:row[c] for c in columns} for row in rows]}
+
 def factory():
-    return AgentFactory([Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
+    return AgentFactory([Capability("55",transform_records), Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
 
 def initialize():
     with connection() as db:
