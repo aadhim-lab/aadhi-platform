@@ -13,6 +13,13 @@ def initialize():
         plan_id TEXT NOT NULL REFERENCES plans(id), blueprint TEXT NOT NULL,
         files TEXT NOT NULL, digest TEXT NOT NULL, status TEXT NOT NULL)""")
 
+    with connection() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS artifact_validations (
+        id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+        tenant_id TEXT NOT NULL REFERENCES tenants(id), digest TEXT NOT NULL,
+        status TEXT NOT NULL, exit_code INTEGER NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+
 def create(uid,tenant,pid):
     with connection() as db:
         if require_membership(db,uid,tenant) not in ("owner","admin"):
@@ -51,3 +58,31 @@ def list_artifacts(uid,tenant):
         require_membership(db,uid,tenant)
         return [dict(row) for row in db.execute(
             "SELECT id,plan_id,digest,status FROM artifacts WHERE tenant_id=? ORDER BY id LIMIT 100",(tenant,))]
+
+def record_validation(uid,tenant,aid,report):
+    # Trusted operator only; never expose this writer as a customer endpoint.
+    code=report["exit_code"]
+    if type(code) is not int or not -255<=code<=255:
+        raise ValueError("Invalid exit code")
+    status="static_passed" if code==0 else "validation_failed"
+    if report["status"]!=status or report["scope"]!="static_structure_only":
+        raise ValueError("Invalid validation report")
+    rid=str(uuid.uuid4())
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if require_membership(db,uid,tenant) not in ("owner","admin"):
+            raise PermissionError("Administrator required")
+        row=db.execute("SELECT files,digest FROM artifacts WHERE id=? AND tenant_id=?",(aid,tenant)).fetchone()
+        if not row:
+            raise LookupError("Artifact not found")
+        if row["digest"]!=report["digest"] or hashlib.sha256(row["files"].encode()).hexdigest()!=row["digest"]:
+            raise ValueError("Artifact integrity check failed")
+        db.execute("INSERT INTO artifact_validations(id,artifact_id,tenant_id,digest,status,exit_code) VALUES (?,?,?,?,?,?)",(rid,aid,tenant,row["digest"],status,code))
+    return rid
+
+def list_validations(uid,tenant,aid):
+    with connection() as db:
+        require_membership(db,uid,tenant)
+        if not db.execute("SELECT 1 FROM artifacts WHERE id=? AND tenant_id=?",(aid,tenant)).fetchone():
+            raise LookupError("Artifact not found")
+        return [dict(row) for row in db.execute("SELECT id,digest,status,exit_code,created_at FROM artifact_validations WHERE tenant_id=? AND artifact_id=? ORDER BY created_at DESC,id LIMIT 100",(tenant,aid))]
