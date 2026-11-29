@@ -13,7 +13,7 @@ def authorize(uid,tenant):
         if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
             raise PermissionError("Tenant stopped")
 
-def ask(uid,tenant,prompt):
+def ask(uid,tenant,prompt,model=None):
     authorize(uid,tenant)
     if not enabled():
         raise RuntimeError("Assistant disabled")
@@ -22,7 +22,8 @@ def ask(uid,tenant,prompt):
     if not _slots.acquire(blocking=False):
         raise RuntimeError("Assistant busy")
     try:
-        answer=ai_gateway.generate([{"role":"system","content":"You are AADHI's text assistant. You have no browser access or execution tools. Do not claim to perform actions."},{"role":"user","content":prompt}])
+        messages=[{"role":"system","content":"You are AADHI's text assistant. You have no browser access or execution tools. Do not claim to perform actions."},{"role":"user","content":prompt}]
+        answer=ai_gateway.generate(messages) if model is None else ai_gateway.generate(messages,model=model)
         if not isinstance(answer,str) or not answer.strip() or len(answer)>32000:
             raise ValueError("Invalid model response")
         authorize(uid,tenant)
