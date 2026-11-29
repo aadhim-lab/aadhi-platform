@@ -7,6 +7,9 @@ services:
       AADHI_AI_BASE_URL: ${AADHI_AI_BASE_URL:-http://127.0.0.1:11434}
       AADHI_AI_MODEL: ${AADHI_AI_MODEL:-qwen3:8b}
       AADHI_AI_API_KEY: ${AADHI_AI_API_KEY:-}
+      AADHI_AI_ALLOWED_MODELS: ${AADHI_AI_ALLOWED_MODELS:-}
+      AADHI_AI_ROUTES: ${AADHI_AI_ROUTES:-}
+      AADHI_ASSISTANT_ENABLED: ${AADHI_ASSISTANT_ENABLED:-0}
     ports:
       - "127.0.0.1:18080:8000"
     volumes:
@@ -20,6 +23,9 @@ services:
       AADHI_AI_BASE_URL: ${AADHI_AI_BASE_URL:-http://127.0.0.1:11434}
       AADHI_AI_MODEL: ${AADHI_AI_MODEL:-qwen3:8b}
       AADHI_AI_API_KEY: ${AADHI_AI_API_KEY:-}
+      AADHI_AI_ALLOWED_MODELS: ${AADHI_AI_ALLOWED_MODELS:-}
+      AADHI_AI_ROUTES: ${AADHI_AI_ROUTES:-}
+      AADHI_ASSISTANT_ENABLED: ${AADHI_ASSISTANT_ENABLED:-0}
     volumes:
       - preview_data:/app/data
     restart: unless-stopped
