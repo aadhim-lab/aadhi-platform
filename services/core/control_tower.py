@@ -1,3 +1,5 @@
+import os
+import time
 from .storage import connection
 from .identity import require_membership
 
@@ -9,4 +11,11 @@ def summary(uid,tenant):
         for table in ("jobs","plans","schedules","artifacts","browser_sessions"):
             counts[table]=db.execute("SELECT COUNT(*) AS total FROM "+table+" WHERE tenant_id=?",(tenant,)).fetchone()["total"]
         stopped=bool(db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone())
-        return {"counts":counts,"runs":runs,"automation_stopped":stopped,"scope":"tenant","browser_sessions_include_closed":True}
+        day=int(time.time()//86400)
+        limit=int(os.environ.get("AADHI_ASSISTANT_DAILY_LIMIT","100"))
+        if not 1<=limit<=100000:
+            raise RuntimeError("Invalid assistant quota configuration")
+        usage=db.execute("SELECT requests FROM assistant_usage WHERE tenant_id=? AND day=?",(tenant,day)).fetchone()
+        used=usage["requests"] if usage else 0
+        assistant_usage={"used":used,"limit":limit,"remaining":max(0,limit-used),"reset_at":(day+1)*86400}
+        return {"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"automation_stopped":stopped,"scope":"tenant","browser_sessions_include_closed":True}
