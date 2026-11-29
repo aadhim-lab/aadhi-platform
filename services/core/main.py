@@ -209,5 +209,14 @@ def get_artifact(tenant_id:str,artifact_id:str,uid=Depends(current_user)):
         raise HTTPException(403,"Artifact access denied")
     except LookupError:
         raise HTTPException(404,"Artifact not found")
+    except ValueError:
+        raise HTTPException(409,"Artifact integrity check failed")
+
+@app.get("/api/tenants/{tenant_id}/artifacts")
+def list_artifacts(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return artifacts.list_artifacts(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Artifact access denied")
 
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
