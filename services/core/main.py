@@ -42,6 +42,16 @@ def current_user(auth: HTTPAuthorizationCredentials = Depends(bearer)):
 def health():
     return {"status":"ok","stage":"identity-preview"}
 
+@app.get("/api/ready")
+def readiness():
+    # Keep liveness independent of storage, but fail readiness on broken schema or DB.
+    try:
+        with storage.connection() as db:
+            db.execute("SELECT 1 FROM tenants LIMIT 1")
+    except Exception:
+        raise HTTPException(status_code=503, detail="Storage unavailable")
+    return {"status":"ready"}
+
 @app.get("/api/agents")
 def agents():
     return json.loads((ROOT / "agents/catalogue.json").read_text(encoding="utf-8"))
