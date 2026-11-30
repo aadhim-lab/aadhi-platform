@@ -212,3 +212,21 @@ class RuntimeReliabilityTests(unittest.TestCase):
         steps=[{"agent_id":"56","task":json.dumps({"from_step":1,"column":"qty"})}]
         with self.assertRaises(ValueError):
             plan("Invalid dependency",[{"id":56,"name":"Analytics"}],lambda _:json.dumps({"steps":steps}))
+
+    def test_forecast_execution(self):
+        from services.core.orchestrator import plan
+        task=json.dumps({"history":[10,20,30,40],"periods":2})
+        proposal=plan("Forecast",[{"id":57,"name":"Predictive Analytics"}],lambda _:json.dumps({"steps":[{"agent_id":57,"task":task}]}))
+        with storage.connection() as db:
+            db.execute("UPDATE plans SET body=? WHERE id=?", (json.dumps(proposal["steps"]),"plan-a"))
+        with patch.object(runtime,"generate",side_effect=AssertionError("Unexpected AI call")):
+            rid=runtime.enqueue(self.uid,self.tid,"plan-a")["id"]
+            self.assertTrue(runtime.run_once())
+        row=self.row(rid)
+        self.assertEqual(row["status"],"succeeded")
+        self.assertEqual(json.loads(row["results"])[0]["forecast"],[50,60])
+
+    def test_forecast_invalid_inputs(self):
+        for history,periods in [([1,2],1),([1,2,3],True),([1,2,3],31),([1,2,float("inf")],1),([1,2,"3"],1)]:
+            with self.assertRaises(ValueError):
+                runtime.forecast(json.dumps({"history":history,"periods":periods}))
