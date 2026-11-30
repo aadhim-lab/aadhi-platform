@@ -65,3 +65,20 @@ setting lets Ollama choose the model default. Match these settings in the
 workspace and worker environments. The probe does not set the output token
 cap used in the local diagnostic. Verify the gateway path over the
 private staging network and assess concurrent capacity separately.
+
+## VPS 1 private staging
+
+The live staging acceptance at revision `0e649b9` completed one approved
+model-backed step through VPS 2 `qwen3:8b` (run
+`99b4402c-4585-48f9-9966-aa9496a39a29`).
+
+From a clean tracked checkout on VPS 1, run `bash scripts/deploy_staging.sh`.
+The script checks the SSH forward at `127.0.0.1:11435` before starting the
+`aadhi-platform-staging` project and verifying workspace readiness on
+`127.0.0.1:18082`. It reuses the staging project's SQLite volume. Both services
+use Linux host networking to reach the loopback tunnel, and the workspace
+binds to loopback.
+
+The current manual tunnel must stay connected for model access. Persistent
+tunnel credentials and deployment runner access are still staging prerequisites
+for unattended releases.

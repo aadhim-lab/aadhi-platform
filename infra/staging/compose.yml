@@ -1,0 +1,18 @@
+# VPS 1 staging uses the host's loopback-only SSH forward to VPS 2.
+x-model: &model
+  AADHI_AI_PROVIDER: ollama
+  AADHI_AI_BASE_URL: http://127.0.0.1:11435
+  AADHI_AI_MODEL: qwen3:8b
+  AADHI_OLLAMA_THINK: "false"
+  AADHI_AI_ROUTES: "{}"
+services:
+  workspace:
+    network_mode: host
+    ports: !reset []
+    command: ["uvicorn", "services.core.main:app", "--host", "127.0.0.1", "--port", "18082"]
+    environment: *model
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18082/api/ready', timeout=2).close()"]
+  worker:
+    network_mode: host
+    environment: *model
