@@ -29,6 +29,10 @@ class PostgreSQLTests(unittest.TestCase):
                 with patch.dict(os.environ,{"AADHI_ASSISTANT_DAILY_LIMIT":"2"}), patch.object(assistant.time,"time",return_value=86400):
                     assistant.reserve_usage(uid,tid)
             migrate(path)
+            self.assertEqual(
+                [event["action"] for event in identity.list_team_events(uid,tid)],
+                ["invitation_issued"],
+            )
             self.assertEqual(identity.accept_invitation(pg_member["user_id"],invitation["code"]),{"tenant_id":tid})
             with self.assertRaises(LookupError):
                 identity.accept_invitation(pg_member["user_id"],invitation["code"])
@@ -49,6 +53,7 @@ class PostgreSQLTests(unittest.TestCase):
             self.assertEqual(runtime.enqueue(uid,tid,"p",registry)["id"],first["id"])
             self.assertTrue(runtime.run_once(registry))
             self.assertEqual(runtime.list_runs(uid,tid)[0]["status"],"succeeded")
+            identity.create_invitation(uid,tid,"pg-pending@example.test")
             scheduling.schedule(uid,tid,"p",300)
             with storage.connection() as db:
                 db.execute("UPDATE schedules SET next_at=0")

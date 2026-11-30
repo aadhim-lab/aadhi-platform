@@ -71,6 +71,8 @@ jobs:
               "tenants": "id",
               "users": "id",
               "memberships": "tenant_id,user_id",
+              "team_invitations": "tenant_id,email",
+              "team_audit": "id",
               "sessions": "token_hash",
               "jobs": "id",
               "plans": "id",
@@ -109,6 +111,12 @@ jobs:
                       or not scheduling.list_schedules(uid, tenant)
                       or not artifacts.list_validations(uid, tenant, artifact_id)):
                   raise SystemExit("Restored application reads failed")
+              pending = identity.list_invitations(uid, tenant)
+              if [invitation["email"] for invitation in pending] != ["pg-pending@example.test"]:
+                  raise SystemExit("Restored invitation list is incomplete")
+              actions = {event["action"] for event in identity.list_team_events(uid, tenant)}
+              if not {"invitation_issued", "invitation_accepted"} <= actions:
+                  raise SystemExit("Restored team audit is incomplete")
           finally:
               identity.logout(token)
           print(f"Restored and compared {len(tables)} tables; account and application reads passed")
