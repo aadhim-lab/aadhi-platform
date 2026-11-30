@@ -37,6 +37,17 @@ class ApiTests(unittest.TestCase):
                     issued=client.post(invitations,json=recipient,headers=a)
                     self.assertEqual(issued.status_code,201)
                     code=issued.json()["code"]
+                    revoke=invitations+"/revoke"
+                    self.assertEqual(client.get(invitations,headers=b).status_code,403)
+                    self.assertEqual(client.post(revoke,json=recipient,headers=b).status_code,403)
+                    self.assertEqual(client.get(invitations,headers=a).json(),[
+                        {"email":"bob@example.test","expires_at":issued.json()["expires_at"]}
+                    ])
+                    self.assertEqual(client.post(revoke,json=recipient,headers=a).status_code,204)
+                    self.assertEqual(client.get(invitations,headers=a).json(),[])
+                    self.assertEqual(client.post(redeem,json={"code":code},headers=b).status_code,404)
+                    issued=client.post(invitations,json=recipient,headers=a)
+                    code=issued.json()["code"]
                     self.assertEqual(client.post(redeem,json={"code":code},headers=a).status_code,404)
                     with connection() as db:
                         db.execute("UPDATE team_invitations SET expires_at=0 WHERE tenant_id=?",(tenant,))

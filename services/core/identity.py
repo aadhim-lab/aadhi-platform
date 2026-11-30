@@ -125,3 +125,24 @@ def accept_invitation(user_id, code):
         )
         db.execute("DELETE FROM team_invitations WHERE token_hash=?",(token_hash,))
     return {"tenant_id":tenant_id}
+
+
+def list_invitations(owner_id, tenant_id):
+    with connection() as db:
+        if require_membership(db,owner_id,tenant_id)!="owner":
+            raise PermissionError("Organization owner required")
+        rows=db.execute(
+            """SELECT email,expires_at FROM team_invitations
+               WHERE tenant_id=? AND expires_at>? ORDER BY expires_at,email""",
+            (tenant_id,int(time.time())),
+        )
+        return [dict(row) for row in rows]
+
+
+def revoke_invitation(owner_id, tenant_id, email):
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if require_membership(db,owner_id,tenant_id)!="owner":
+            raise PermissionError("Organization owner required")
+        db.execute("DELETE FROM team_invitations WHERE tenant_id=? AND email=?",
+                   (tenant_id,email.strip().lower()))

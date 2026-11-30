@@ -135,6 +135,21 @@ def invite_teammate(tenant_id:str,body:InviteTeammate,uid=Depends(current_user))
     except ValueError as exc:
         raise HTTPException(409,str(exc))
 
+@app.get("/api/tenants/{tenant_id}/invitations")
+def pending_invitations(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return identity.list_invitations(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Invitation access denied")
+
+@app.post("/api/tenants/{tenant_id}/invitations/revoke",status_code=204)
+def revoke_invitation(tenant_id:str,body:InviteTeammate,uid=Depends(current_user)):
+    try:
+        identity.revoke_invitation(uid,tenant_id,body.email)
+    except PermissionError:
+        raise HTTPException(403,"Invitation revocation denied")
+    return Response(status_code=204)
+
 @app.post("/api/invitations/redeem")
 def redeem_invitation(body:RedeemInvitation,uid=Depends(current_user)):
     try:

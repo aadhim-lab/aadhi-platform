@@ -77,6 +77,46 @@ function teamPanel(tenant,g,canEdit){
  refresh.onclick=load;
  panel.append(title,refresh,message,list);
  if(canEdit){
+  const path='tenants/'+encodeURIComponent(tenant)+'/invitations';
+  const heading=document.createElement('h4');heading.textContent='Pending invitations';
+  const pending=document.createElement('ul');pending.className='team-list';
+  const pendingStatus=document.createElement('p');pendingStatus.setAttribute('role','status');
+  const refreshInvites=document.createElement('button');refreshInvites.type='button';
+  refreshInvites.textContent='Refresh invitations';
+  let invitationRequest=0, issuedEmail;
+  async function loadInvitations(){
+   if(g!==generation)return;
+   const current=++invitationRequest;
+   const latest=()=>g===generation&&current===invitationRequest;
+   refreshInvites.disabled=true;pendingStatus.textContent='Loading invitations…';
+   pending.replaceChildren();
+   try{
+    const rows=await api(path);
+    if(!latest())return;
+    pendingStatus.textContent=rows.length?'':'No pending invitations.';
+    for(const row of rows){
+     const item=document.createElement('li');
+     const details=document.createElement('span');
+     details.textContent=row.email+' · Expires '+new Date(row.expires_at*1000).toLocaleString();
+     const revoke=document.createElement('button');revoke.type='button';revoke.textContent='Revoke';
+     revoke.setAttribute('aria-label','Revoke invitation for '+row.email);
+     revoke.onclick=async()=>{
+      if(g!==generation||revoke.disabled||!confirm('Revoke the invitation for '+row.email+'?'))return;
+      revoke.disabled=true;
+      try{
+       await api(path+'/revoke','POST',{email:row.email});
+       if(g!==generation)return;
+       if(issuedEmail===row.email){result.hidden=true;code.value='';feedback.textContent='Invitation revoked.';}
+       await loadInvitations();
+      }catch(e){if(g===generation)pendingStatus.textContent='Revocation failed: '+e.message;}
+      finally{revoke.disabled=false;}
+     };
+     item.append(details,revoke);pending.append(item);
+    }
+   }catch(e){if(latest())pendingStatus.textContent='Invitations unavailable: '+e.message;}
+   finally{if(latest())refreshInvites.disabled=false;}
+  }
+  refreshInvites.onclick=loadInvitations;
   const invite=document.createElement('form');
   const label=document.createElement('label');label.textContent='Teammate email';
   const input=document.createElement('input');input.type='email';input.required=true;input.maxLength=254;
@@ -90,15 +130,19 @@ function teamPanel(tenant,g,canEdit){
    if(g!==generation||submit.disabled)return;
    submit.disabled=true;result.hidden=true;code.value='';feedback.textContent='';
    try{
-    const invitation=await api('tenants/'+encodeURIComponent(tenant)+'/invitations','POST',{email:input.value});
+    const email=input.value.trim().toLowerCase();
+    const invitation=await api(path,'POST',{email});
     if(g===generation){
+     issuedEmail=email;
      code.value=invitation.code;result.hidden=false;
+     void loadInvitations();
      feedback.textContent='Share this one-time code with the teammate. It expires in 24 hours.';
     }
    }catch(e){if(g===generation)feedback.textContent=e.message;}
    finally{submit.disabled=false;}
   };
-  panel.append(invite);
+  panel.append(invite,heading,refreshInvites,pendingStatus,pending);
+  void loadInvitations();
  }
  $('jobs').append(panel);
  void load();
