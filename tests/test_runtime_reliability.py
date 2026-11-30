@@ -190,3 +190,25 @@ class RuntimeReliabilityTests(unittest.TestCase):
             with self.subTest(data=data):
                 with self.assertRaises(ValueError):
                     runtime.transform_records(json.dumps(data))
+
+    def test_linked_agents_execute_from_checkpoint(self):
+        from services.core.orchestrator import plan
+        steps=[{"agent_id":"55","task":json.dumps({"records":[{"qty":3},{"qty":7}],"columns":["qty"]})},{"agent_id":"56","task":json.dumps({"from_step":0,"column":"qty"})}]
+        proposal=plan("Project and summarize",[{"id":55,"name":"Engineering"},{"id":56,"name":"Analytics"}],lambda _:json.dumps({"steps":steps}))
+        with storage.connection() as db:
+            db.execute("UPDATE plans SET body=? WHERE id=?", (json.dumps(proposal["steps"]),"plan-a"))
+        with patch.object(runtime,"generate",side_effect=AssertionError("Unexpected AI call")):
+            rid=runtime.enqueue(self.uid,self.tid,"plan-a")["id"]
+            self.assertTrue(runtime.run_once())
+            self.assertEqual(self.row(rid)["step"],1)
+            self.assertEqual(self.row(rid)["status"],"queued")
+            self.assertTrue(runtime.run_once())
+        row=self.row(rid)
+        self.assertEqual(row["status"],"succeeded")
+        self.assertEqual(json.loads(row["results"])[1]["sum"],10)
+
+    def test_linked_plan_rejects_forward_reference(self):
+        from services.core.orchestrator import plan
+        steps=[{"agent_id":"56","task":json.dumps({"from_step":1,"column":"qty"})}]
+        with self.assertRaises(ValueError):
+            plan("Invalid dependency",[{"id":56,"name":"Analytics"}],lambda _:json.dumps({"steps":steps}))
