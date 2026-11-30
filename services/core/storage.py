@@ -47,6 +47,17 @@ def initialize(path=None):
             expires_at INTEGER NOT NULL,
             PRIMARY KEY(tenant_id,email)
         );
+        CREATE TABLE IF NOT EXISTS team_audit (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            actor_id TEXT NOT NULL REFERENCES users(id),
+            target_email TEXT NOT NULL,
+            action TEXT NOT NULL,
+            previous_role TEXT,
+            new_role TEXT,
+            occurred_at BIGINT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS team_audit_tenant_time ON team_audit(tenant_id,occurred_at,id);
         CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY,
             user_id TEXT NOT NULL REFERENCES users(id),

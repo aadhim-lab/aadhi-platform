@@ -71,6 +71,18 @@ class ApiTests(unittest.TestCase):
                     self.assertEqual(client.get(roster,headers=b).status_code,403)
                     with connection() as db:
                         db.execute("DELETE FROM memberships WHERE tenant_id=? AND user_id=?",(tenant,bob))
+                    history=f"/api/tenants/{tenant}/team-audit"
+                    self.assertEqual(client.get(history,headers=b).status_code,403)
+                    events=client.get(history,headers=a).json()
+                    self.assertCountEqual([event["action"] for event in events],[
+                        "invitation_issued","invitation_revoked","invitation_issued","invitation_issued",
+                        "invitation_accepted","role_changed","role_changed"
+                    ])
+                    accepted=next(event for event in events if event["action"]=="invitation_accepted")
+                    self.assertEqual(accepted["actor_email"],"bob@example.test")
+                    self.assertTrue(all(set(event)=={
+                        "actor_email","target_email","action","previous_role","new_role","occurred_at"
+                    } for event in events))
                     url="/api/tenants/"+tenant+"/jobs"
                     self.assertEqual(client.post(url,json={"description":"Example"},headers=a).status_code,201)
                     self.assertEqual(len(client.get(url,headers=a).json()),1)

@@ -142,6 +142,33 @@ function teamPanel(tenant,g,canEdit){
    finally{submit.disabled=false;}
   };
   panel.append(invite,heading,refreshInvites,pendingStatus,pending);
+  const audit=document.createElement('details');
+  const auditTitle=document.createElement('summary');auditTitle.textContent='Team access history';
+  const auditStatus=document.createElement('p');auditStatus.setAttribute('role','status');
+  const auditList=document.createElement('ul');auditList.className='team-list';
+  const auditRefresh=document.createElement('button');auditRefresh.type='button';
+  auditRefresh.textContent='Refresh access history';
+  async function loadAudit(){
+   if(g!==generation||auditRefresh.disabled)return;
+   auditRefresh.disabled=true;auditStatus.textContent='Loading access history…';auditList.replaceChildren();
+   try{
+    const events=await api('tenants/'+encodeURIComponent(tenant)+'/team-audit');
+    if(g!==generation)return;
+    auditStatus.textContent=events.length?'Latest '+events.length+' events':'No team access changes recorded.';
+    const labels={invitation_issued:'Invitation issued',invitation_accepted:'Invitation accepted',invitation_revoked:'Invitation revoked',role_changed:'Role changed'};
+    for(const event of events){
+     const item=document.createElement('li');
+     const roles=event.action==='role_changed'?' ('+event.previous_role+' → '+event.new_role+')':'';
+     item.textContent=labels[event.action]+': '+event.target_email+roles+' · By '+event.actor_email+' · '+new Date(event.occurred_at).toLocaleString();
+     auditList.append(item);
+    }
+   }catch(e){if(g===generation)auditStatus.textContent='Access history unavailable: '+e.message;}
+   finally{auditRefresh.disabled=false;}
+  }
+  audit.ontoggle=()=>{if(audit.open)void loadAudit();};
+  auditRefresh.onclick=loadAudit;
+  audit.append(auditTitle,auditRefresh,auditStatus,auditList);
+  panel.append(audit);
   void loadInvitations();
  }
  $('jobs').append(panel);

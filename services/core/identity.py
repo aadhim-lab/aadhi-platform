@@ -75,10 +75,13 @@ def change_member_role(actor_id, tenant_id, email, role):
             raise LookupError("Team member not found")
         if member["role"]=="owner":
             raise PermissionError("Owner membership is protected")
+        if member["role"]==role:
+            return
         db.execute(
             "UPDATE memberships SET role=? WHERE tenant_id=? AND user_id=?",
             (role,tenant_id,member["user_id"]),
         )
+        _record_team_event(db,tenant_id,actor_id,email.strip().lower(),"role_changed",member["role"],role)
 
 
 def create_invitation(owner_id, tenant_id, email):
@@ -103,6 +106,7 @@ def create_invitation(owner_id, tenant_id, email):
                token_hash=excluded.token_hash,expires_at=excluded.expires_at""",
             (tenant_id,email,digest(code),expires_at),
         )
+        _record_team_event(db,tenant_id,owner_id,email,"invitation_issued")
     return {"code":code,"expires_at":expires_at}
 
 
@@ -111,7 +115,7 @@ def accept_invitation(user_id, code):
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         invitation=db.execute(
-            """SELECT i.tenant_id FROM team_invitations i JOIN users u ON u.email=i.email
+            """SELECT i.tenant_id,i.email FROM team_invitations i JOIN users u ON u.email=i.email
                WHERE u.id=? AND i.token_hash=? AND i.expires_at>?""",
             (user_id,token_hash,int(time.time())),
         ).fetchone()
@@ -124,6 +128,7 @@ def accept_invitation(user_id, code):
             (tenant_id,user_id),
         )
         db.execute("DELETE FROM team_invitations WHERE token_hash=?",(token_hash,))
+        _record_team_event(db,tenant_id,user_id,invitation["email"],"invitation_accepted")
     return {"tenant_id":tenant_id}
 
 
@@ -144,5 +149,28 @@ def revoke_invitation(owner_id, tenant_id, email):
         db.execute("BEGIN IMMEDIATE")
         if require_membership(db,owner_id,tenant_id)!="owner":
             raise PermissionError("Organization owner required")
-        db.execute("DELETE FROM team_invitations WHERE tenant_id=? AND email=?",
-                   (tenant_id,email.strip().lower()))
+        email=email.strip().lower()
+        result=db.execute("DELETE FROM team_invitations WHERE tenant_id=? AND email=?",(tenant_id,email))
+        if result.rowcount:
+            _record_team_event(db,tenant_id,owner_id,email,"invitation_revoked")
+
+
+def _record_team_event(db, tenant_id, actor_id, target_email, action, previous_role=None, new_role=None):
+    db.execute(
+        """INSERT INTO team_audit(id,tenant_id,actor_id,target_email,action,previous_role,new_role,occurred_at)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        (str(uuid.uuid4()),tenant_id,actor_id,target_email,action,previous_role,new_role,int(time.time()*1000)),
+    )
+
+
+def list_team_events(owner_id, tenant_id):
+    with connection() as db:
+        if require_membership(db,owner_id,tenant_id)!="owner":
+            raise PermissionError("Organization owner required")
+        rows=db.execute(
+            """SELECT u.email AS actor_email,a.target_email,a.action,a.previous_role,a.new_role,a.occurred_at
+               FROM team_audit a JOIN users u ON u.id=a.actor_id
+               WHERE a.tenant_id=? ORDER BY a.occurred_at DESC,a.id DESC LIMIT 50""",
+            (tenant_id,),
+        )
+        return [dict(row) for row in rows]

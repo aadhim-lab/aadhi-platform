@@ -210,3 +210,6 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         page.once("dialog", lambda dialog: dialog.accept())
         row.get_by_role("button", name=f"Change {email} to member").click()
         expect(row.locator("strong")).to_have_text("member")
+        team.get_by_text("Team access history", exact=True).click()
+        expect(team.get_by_text("Invitation revoked: " + email, exact=False)).to_be_visible()
+        expect(team.get_by_text("Role changed: " + email + " (member → admin)", exact=False)).to_be_visible()

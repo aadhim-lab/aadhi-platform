@@ -150,6 +150,13 @@ def revoke_invitation(tenant_id:str,body:InviteTeammate,uid=Depends(current_user
         raise HTTPException(403,"Invitation revocation denied")
     return Response(status_code=204)
 
+@app.get("/api/tenants/{tenant_id}/team-audit")
+def team_audit(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return identity.list_team_events(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Team audit access denied")
+
 @app.post("/api/invitations/redeem")
 def redeem_invitation(body:RedeemInvitation,uid=Depends(current_user)):
     try:
