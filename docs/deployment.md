@@ -93,3 +93,27 @@ available on VPS 1 loopback. Set the repository variable
 `AADHI_STAGING_AUTO_DEPLOY` to `true` only after those prerequisites are verified.
 Existing Compose project and volume names are reused. Public domains and DNS
 continue through their separate deployment and acceptance steps.
+
+## Public domains and host preparation
+
+| Domain | Gateway destination |
+|---|---|
+| `aadhi.io` | Serve `/public/platform.html` at the site root |
+| `aadhi.online` | Workspace routes and same-origin API |
+| `aadhi.shop` | Serve `/public/marketplace.html` at the site root |
+
+The public pages are packaged with the workspace image. On the marketing and
+marketplace hosts, expose the site assets and keep the workspace API scoped to
+the workspace host. Marketplace installation and payment are pending.
+
+Before gateway changes, inventory the currently running VPS 1 proxy, listener
+ports, existing routes, and certificate ownership. Use a separate gateway
+route and workspace environment for public access. Keep Ollama, the build
+service, database, and browser runtime on approved private networks. Validate
+VPS 3 build isolation and VPS 4 browser isolation before enabling those
+capabilities. Keep VPS 5's CI identity separate from production data access.
+
+Verify DNS, HTTPS, and the intended root page from an external client on each
+domain before announcing a release. Workspace readiness and sign-in should be
+checked through the gateway in addition to the existing staging CI. A single
+gateway on VPS 1 remains a single point of failure until failover is tested.
