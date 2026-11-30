@@ -102,3 +102,19 @@ nav a[aria-current]{background:var(--bg);box-shadow:inset 3px 0 var(--accent)}
 .assistant-dialog form{display:grid;gap:12px}
 .assistant-dialog form[hidden]{display:none}
 .assistant-dialog textarea,.assistant-dialog select{width:100%;font:inherit}
+
+.control-panel{padding:clamp(16px,3vw,28px);border-top:4px solid var(--accent)}
+.tower-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+.tower-header h3{font-size:clamp(1.25rem,2.5vw,1.65rem);margin:0}
+.tower-state{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:.88rem;font-weight:650}
+.tower-state[data-stopped="true"]{border-color:var(--accent);color:var(--accent)}
+.tower-live:empty{display:none}
+.tower-runs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));gap:10px;margin-bottom:16px}
+.tower-runs button{text-align:left;padding:12px;background:var(--bg);color:var(--ink)}
+.tower-runs strong,.tower-runs span{display:block}
+.tower-runs strong{font-size:1.45rem;line-height:1.15}
+.tower-runs button[data-run-status="failed"]{border-color:var(--accent)}
+.tower-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.tower-details section{min-width:0;border:1px solid var(--line);border-radius:12px;padding:14px}
+.tower-details h4{margin:0 0 8px}
+.tower-details ul{padding-left:20px;margin:0}

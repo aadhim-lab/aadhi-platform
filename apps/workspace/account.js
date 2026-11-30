@@ -371,7 +371,9 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
 function controlPanel(tenant,g){
  const panel=document.createElement('section');panel.className='agent control-panel';
  const heading=document.createElement('h3');heading.textContent='Customer Control Tower';
- const output=document.createElement('div');output.setAttribute('role','status');
+ const masthead=document.createElement('div');masthead.className='tower-header';
+ const output=document.createElement('div');
+ const live=document.createElement('p');live.className='tower-live';live.setAttribute('role','status');
  const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.className='control-refresh';refreshButton.textContent='Refresh overview';
  let request=0;
  async function load(){
@@ -383,7 +385,24 @@ function controlPanel(tenant,g){
    const data=await api('tenants/'+encodeURIComponent(tenant)+'/control-summary');
    if(!active())return;
    output.replaceChildren();
-   const state=document.createElement('p');state.textContent=data.automation_stopped?'Automation stopped':'Automation not stopped';output.append(state);
+   const state=document.createElement('p');state.className='tower-state';state.dataset.stopped=String(data.automation_stopped);
+   state.textContent=data.automation_stopped?'Automation stopped':'Automation not stopped';output.append(state);
+   const runGrid=document.createElement('div');runGrid.className='tower-runs';
+   for(const [key,label] of Object.entries({queued:'Queued',running:'Running',succeeded:'Succeeded',failed:'Failed',cancelled:'Cancelled'})){
+    const link=document.createElement('button');link.type='button';link.dataset.runStatus=key;
+    const value=document.createElement('strong');value.textContent=String(data.runs[key]||0);
+    const name=document.createElement('span');name.textContent=label;
+    link.setAttribute('aria-label',key==='failed'?'View failed runs':'View '+key+' runs');
+    link.append(value,name);
+    link.onclick=()=>{
+     if(g!==generation)return;
+     const filter=$('jobs').querySelector('.run-status');
+     if(!filter)return;
+     filter.value=key;filter.dispatchEvent(new Event('change'));filter.focus();
+    };
+    runGrid.append(link);
+   }
+   output.append(runGrid);
    const grid=document.createElement('div');grid.className='control-metrics';
    for(const [key,label] of Object.entries({jobs:'Requests',plans:'Plans',schedules:'Schedules',artifacts:'Applications',browser_sessions:'Browser sessions (all)'})){
     const metric=document.createElement('article');const number=document.createElement('strong');number.textContent=String(data.counts[key]);const caption=document.createElement('p');caption.textContent=label;metric.append(number,caption);grid.append(metric);
@@ -395,23 +414,31 @@ function controlPanel(tenant,g){
    const usageText=document.createElement('p');usageText.textContent=usage.used+' of '+usage.limit+' requests used · '+usage.remaining+' remaining';
    const meter=document.createElement('progress');meter.max=usage.limit;meter.value=Math.min(usage.used,usage.limit);meter.setAttribute('aria-label','AI assistant daily allowance consumed');
    const reset=document.createElement('p');reset.textContent='Resets: '+new Date(usage.reset_at*1000).toISOString().replace('T',' ').slice(0,16)+' UTC';
-   usagePanel.append(usageTitle,usageText,meter,reset);output.append(usagePanel);
-   const runs=document.createElement('p');runs.textContent=['queued','running','succeeded','failed','cancelled'].map(key=>key+': '+(data.runs[key]||0)).join(' · ');output.append(runs);
-   const failures=document.createElement('button');failures.type='button';failures.textContent='View failed runs';
-   failures.onclick=()=>{
-    if(g!==generation)return;
-    const filter=$('jobs').querySelector('.run-status');
-    if(!filter)return;
-    filter.value='failed';
-    filter.dispatchEvent(new Event('change'));
-    filter.focus();
-   };
-   output.append(failures);
-  }catch(e){if(active())output.textContent='Overview unavailable: '+e.message;}
+   usagePanel.append(usageTitle,usageText,meter,reset);
+   const schedulePanel=document.createElement('section');schedulePanel.className='tower-schedules';
+   const scheduleTitle=document.createElement('h4');scheduleTitle.textContent='Upcoming schedules';
+   schedulePanel.append(scheduleTitle);
+   const schedules=data.upcoming_schedules||[];
+   if(schedules.length){
+    const list=document.createElement('ul');
+    for(const schedule of schedules){
+     const item=document.createElement('li');
+     item.textContent=new Date(schedule.next_at*1000).toLocaleString();
+     list.append(item);
+    }
+    schedulePanel.append(list);
+   }else{
+    const empty=document.createElement('p');empty.textContent='No upcoming schedules.';
+    schedulePanel.append(empty);
+   }
+   const details=document.createElement('div');details.className='tower-details';
+   details.append(schedulePanel,usagePanel);output.append(details);
+   live.textContent='';
+  }catch(e){if(active())live.textContent='Overview unavailable: '+e.message;}
   finally{if(active())refreshButton.disabled=false;}
  }
- output.textContent='Loading overview…';
- refreshButton.onclick=load;panel.append(heading,refreshButton,output);$('jobs').append(panel);
+ live.textContent='Loading overview…';
+ refreshButton.onclick=load;masthead.append(heading,refreshButton);panel.append(masthead,live,output);$('jobs').append(panel);
  void load();
  return load;
 }

@@ -119,11 +119,13 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(schedules).to_contain_text(plan_id)
         count = tower.locator(".control-metrics article").filter(has_text="Schedules").locator("strong")
         expect(count).to_have_text("1")
+        expect(tower.locator(".tower-schedules li")).to_have_count(1)
 
         page.once("dialog", lambda dialog: dialog.accept())
         schedules.get_by_role("button", name="Remove schedule").click()
         expect(schedules).to_contain_text("No recurring schedules yet.")
         expect(count).to_have_text("0")
+        expect(tower.get_by_text("No upcoming schedules.")).to_be_visible()
         page.get_by_role("button", name="Queue execution").click()
         expect(page.locator("#account-status")).to_have_text("Execution queued")
         self.assertTrue(runtime.run_once())
