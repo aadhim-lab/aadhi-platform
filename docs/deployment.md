@@ -1,13 +1,26 @@
-# Deployment plan (not yet executable)
-VPS 1: gateway and web; VPS 2: retain Ollama; VPS 3: factory and orchestration; VPS 4: runtime; VPS 5: data and control. Verify existing workloads before installation. Use private encrypted networking, no public database or Ollama port. DNS changes only after health checks. Do not commit credentials or private keys.
-Run bash scripts/preflight.sh on each host before deployment. Review output for sensitive details before sharing. Production deployment is blocked until implementation, security validation and recovery testing are complete.
+# AADHI deployment and staging
+
+Follow the [private preview guide](foundation-preview.md) to start the local
+workspace and worker. The [architecture](architecture.md#five-vps-target-deployment)
+maps the five existing hosts to their intended production roles. Run the
+read-only `scripts/preflight.sh` inventory on an authorized host before changing
+its configuration and review the output before sharing it.
+
+| Gate | Current status |
+|---|---|
+| Private preview, PostgreSQL migration and logical restore | Verified on VPS 5 CI |
+| Local Ollama inference | Verified on VPS 2 |
+| Model-backed workspace task over the private network | Pending |
+| Dedicated VPS 4 runtime isolation | Pending |
+| Distributed deployment, load, failover and cross-host recovery | Pending |
+| Production approval, DNS cutover and live billing | Pending |
 
 ## Database recovery check
 
 The VPS 5 integration workflow backs up the disposable PostgreSQL integration database
 with `pg_dump` and restores it into a separate empty database. It compares fixture
 records and checks that the application can sign in and read runs, schedules and
-artifact validations from the restored database. The workflow retains the check
+artifact validations, pending invitations and team audit history from the restored database. The workflow retains the check
 output as evidence and discards the databases when the job finishes.
 
 For staging, restore the backup into an isolated database with the same application

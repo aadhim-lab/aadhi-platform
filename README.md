@@ -1,6 +1,68 @@
 # AADHI
 
-Autonomous AI Workforce Platform.
+AADHI is a multi-tenant AI workforce platform for approved agent execution,
+workflow automation, and application development. The current release is a
+private web preview. The native desktop AI Browser and Agent Cloud Platform
+share the [product scope](docs/product-requirements.md), with native distribution
+and production hosting still tracked for delivery.
 
-One integrated platform for autonomous agents,
-application development and business automation.
+## What works in the private preview
+
+- Account registration, sign-in, organization roles, one-time invitations, and owner-visible team access history.
+- Task drafts, plan review, a persistent execution queue, recurring schedules, and per-step results for supported capabilities.
+- A searchable catalogue of 159 roles, with functional execution coverage for a subset of the catalogue.
+- Application source bundle generation and inspection, with recorded static validation evidence.
+- Tenant-scoped offline browser session reservations and a configurable AI assistant. Live remote navigation remains gated.
+
+## Start the preview
+
+From the repository root, with Docker and Docker Compose available:
+
+```sh
+docker compose up --build -d --wait
+curl -fsS http://127.0.0.1:18080/api/ready
+```
+
+Open [localhost:18080](http://127.0.0.1:18080), create an account, and sign in.
+Compose starts one workspace API and one worker from the same image. Both use
+the local SQLite preview volume. The workspace listens on host loopback.
+See the [preview guide](docs/foundation-preview.md) for logs, shutdown, and
+model configuration.
+
+## Develop and test
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt httpx==0.28.1
+python -m unittest discover -s tests -v
+node --check apps/workspace/app.js
+node --check apps/workspace/account.js
+```
+
+The [hosted workflow](.github/workflows/preview-tests.yml) runs Chromium acceptance
+and isolated browser tests. The [VPS 5 workflow](.github/workflows/aadhi-integration-tests.yml)
+runs PostgreSQL migration and recovery, private Compose startup, and sandbox
+validation.
+
+| Path | Purpose |
+|---|---|
+| `apps/workspace/` | Web interface and account flows |
+| `services/core/` | FastAPI, identity, planning, execution, models, storage |
+| `agents/catalogue.json` | Agent role catalogue |
+| `infra/` | Browser, database, and sandbox infrastructure |
+| `scripts/` | Operational probes, data migration, artifact tools |
+| `tests/`, `browser_tests/`, `integration_tests/` | Regression, acceptance, and database tests |
+
+## Project reference
+
+- [Architecture and runtime boundaries](docs/architecture.md)
+- [Identity and role permissions](docs/identity-foundation.md)
+- [AI Browser implementation and design](docs/ai-browser-architecture.md)
+- [Staging and production gates](docs/deployment.md)
+- [Requirements and implementation status](docs/requirements-traceability.md)
+- [Release acceptance criteria](docs/release-acceptance.md)
+
+VPS 5 validates the private preview in CI. Local Ollama inference passed on
+VPS 2. AADHI gateway inference over the private network, VPS 4 isolation,
+and distributed load and recovery tests remain open before production cutover.

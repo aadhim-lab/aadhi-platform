@@ -1,12 +1,12 @@
 # AADHI AI Browser architecture
 
-Status: proposed implementation contract, not a shipped browser.
+The private preview supports authenticated, tenant- and user-scoped offline session reservations, expiry, closure, and operator-recorded execution reports. Chromium CI exercises offline isolation and controlled proxy fixtures. Live remote navigation remains gated.
 
 ## Boundaries
 The workspace is a trusted control plane. External pages run in separate browser processes on a dedicated runtime, never as same-origin workspace content. Browser sessions are scoped to authenticated tenant and user, with isolated profiles, quotas and expiry. No arbitrary URL fetching from the control plane.
 
-## First implementation
-Use Chromium/Playwright for server-side browsing and a controlled remote-view interface. Start with explicit navigation, back/forward, page title, screenshots and session close. Do not represent an iframe or external link as an integrated browser. Desktop-native browser packaging is a separate decision.
+## Remote navigation target
+Use Chromium/Playwright for server-side browsing and a controlled remote-view interface. Start with explicit navigation, back/forward, page title, screenshots and session close. Do not represent an iframe or external link as an integrated browser. The native Chromium desktop browser is mandatory under [section 42](product-requirements.md#42-original-ai-platform-browser-plan--mandatory-scope-clarification), with a Windows-first release proposed. Packaging and signed distribution remain open.
 
 ## Network isolation
 Default deny runtime access to private, loopback, link-local, metadata and control-plane addresses, including IPv6. Enforce at network egress, not merely URL parsing; handle DNS rebinding, redirects, subresources, WebSockets and downloads. Separate public browsing from explicitly authorized enterprise private connectors. No host Docker socket, platform credentials or shared profile mounts in browser containers.

@@ -62,7 +62,14 @@ def readiness():
     # Keep liveness independent of storage, but fail readiness on broken schema or DB.
     try:
         with storage.connection() as db:
-            db.execute("SELECT 1 FROM tenants LIMIT 1")
+            db.execute("""
+                SELECT id FROM tenants WHERE 1=0
+                UNION ALL SELECT user_id FROM memberships WHERE 1=0
+                UNION ALL SELECT user_id FROM sessions WHERE 1=0
+                UNION ALL SELECT id FROM plans WHERE 1=0
+                UNION ALL SELECT id FROM execution_queue WHERE 1=0
+                UNION ALL SELECT id FROM schedules WHERE 1=0
+            """)
     except Exception:
         raise HTTPException(status_code=503, detail="Storage unavailable")
     return {"status":"ready"}
