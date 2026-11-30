@@ -29,3 +29,23 @@ def public_destination(url, resolver=socket.getaddrinfo):
     if not endpoints:
         raise ValueError("No public endpoints")
     return {"host":host,"port":port,"addresses":sorted(endpoints)}
+
+def connect_public(url, resolver=socket.getaddrinfo, socket_factory=socket.socket):
+    """Connect only to a validated numeric IPv4 address; caller owns the socket."""
+    destination=public_destination(url,resolver)
+    last_error=None
+    for address in destination["addresses"][:4]:
+        sock=socket_factory(socket.AF_INET,socket.SOCK_STREAM)
+        try:
+            sock.settimeout(5)
+            sock.connect((address,destination["port"]))
+            if sock.getpeername()[0]!=address:
+                raise OSError("Unexpected peer")
+            return sock,destination
+        except OSError as exc:
+            last_error=exc
+            sock.close()
+        except BaseException:
+            sock.close()
+            raise
+    raise OSError("Public connection failed") from last_error
