@@ -438,14 +438,27 @@ function controlPanel(tenant,g){
    if(!active())return;
    output.replaceChildren();
    const state=document.createElement('p');state.className='tower-state';state.dataset.stopped=String(data.automation_stopped);
-   state.textContent=data.automation_stopped?'Automation stopped':'Automation not stopped';output.append(state);
+   state.textContent=data.automation_stopped?'Automation stopped':'Automation enabled';output.append(state);
    const runGrid=document.createElement('div');runGrid.className='tower-runs';
-   for(const [key,label] of Object.entries({queued:'Queued',running:'Running',succeeded:'Succeeded',failed:'Failed',cancelled:'Cancelled'})){
+   const statuses=[
+    ['succeeded','Succeeded','var(--run-succeeded)'],['running','Running','var(--run-running)'],
+    ['queued','Queued','var(--run-queued)'],['failed','Failed','var(--run-failed)'],
+    ['cancelled','Cancelled','var(--run-cancelled)']
+   ];
+   const total=statuses.reduce((sum,[key])=>sum+(data.runs[key]||0),0);
+   let start=0;
+   const segments=[];
+   for(const [key,label,color] of statuses){
+    const count=data.runs[key]||0;
+    if(count){
+     segments.push(color+' '+start+'% '+((start+=count*100/total))+'%');
+    }
     const link=document.createElement('button');link.type='button';link.dataset.runStatus=key;
     const value=document.createElement('strong');value.textContent=String(data.runs[key]||0);
     const name=document.createElement('span');name.textContent=label;
-    link.setAttribute('aria-label',key==='failed'?'View failed runs':'View '+key+' runs');
-    link.append(value,name);
+    link.setAttribute('aria-label','View '+key+' runs');
+    const dot=document.createElement('span');dot.className='tower-run-dot';dot.style.backgroundColor=color;dot.setAttribute('aria-hidden','true');
+    link.append(dot,name,value);
     link.onclick=()=>{
      if(g!==generation)return;
      navigate('/runs');
@@ -463,12 +476,23 @@ function controlPanel(tenant,g){
    const caption=document.createElement('p');caption.textContent=outcomes.decided
     ?outcomes.succeeded+' succeeded out of '+outcomes.decided+' succeeded or failed runs.'
     :'The rate appears after a run succeeds or fails.';
-   performance.append(performanceTitle,rate,caption);output.append(performance,runGrid);
+   performance.append(performanceTitle,rate,caption);
+   const distribution=document.createElement('section');distribution.className='tower-distribution';
+   const distributionTitle=document.createElement('h4');distributionTitle.textContent='Agent execution status';
+   const chart=document.createElement('div');chart.className='tower-chart';
+   if(segments.length)chart.style.backgroundImage='conic-gradient('+segments.join(',')+')';
+   const center=document.createElement('div');center.className='tower-chart-center';
+   const totalValue=document.createElement('strong');totalValue.textContent=new Intl.NumberFormat().format(total);
+   const totalLabel=document.createElement('span');totalLabel.textContent='Recorded runs';
+   center.append(totalValue,totalLabel);chart.append(center);
+   const breakdown=document.createElement('div');breakdown.className='tower-breakdown';breakdown.append(chart,runGrid);
+   distribution.append(distributionTitle,breakdown);
    const grid=document.createElement('div');grid.className='control-metrics';
    for(const [key,label] of Object.entries({jobs:'Requests',plans:'Plans',schedules:'Schedules',artifacts:'Applications',browser_sessions:'Browser sessions (all)'})){
     const metric=document.createElement('article');const number=document.createElement('strong');number.textContent=String(data.counts[key]);const caption=document.createElement('p');caption.textContent=label;metric.append(number,caption);grid.append(metric);
    }
-   output.append(grid);
+   const execution=document.createElement('div');execution.className='tower-execution';execution.append(distribution,performance);
+   output.append(grid,execution);
    const usage=data.assistant_usage;
    const usagePanel=document.createElement('section');usagePanel.className='assistant-usage';
    const usageTitle=document.createElement('h4');usageTitle.textContent='AI assistant daily usage';

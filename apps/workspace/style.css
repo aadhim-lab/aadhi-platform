@@ -185,3 +185,25 @@ body[data-signed-in="true"] #account:has(.control-panel){background:transparent;
 .tower-runs button[data-run-status="running"]{border-top:3px solid #4789e7}
 .tower-runs button[data-run-status="queued"]{border-top:3px solid #d79c43}
 .tower-runs button[data-run-status="failed"]{border-top:3px solid #d76b7b}
+
+/* Control Tower execution dashboard */
+.tower-execution{
+ --run-succeeded:#27c398;--run-running:#548fff;--run-queued:#eda74d;--run-failed:#dc6578;--run-cancelled:#8c99b6;
+ display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:14px;margin-block:14px;
+}
+.tower-distribution,.tower-performance{min-width:0;padding:clamp(14px,2vw,22px);border:1px solid var(--line);border-radius:14px;margin:0}
+.tower-distribution{background:var(--bg)}
+.tower-distribution h4{margin:0 0 14px}
+.tower-breakdown{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,1.25fr);gap:14px;align-items:center}
+.tower-chart{display:grid;place-items:center;aspect-ratio:1;width:min(100%,176px);margin-inline:auto;border-radius:50%;background:var(--line)}
+.tower-chart-center{display:grid;place-content:center;text-align:center;background:var(--bg);border-radius:50%;width:75%;aspect-ratio:1;padding:10px}
+.tower-chart-center strong{font-size:clamp(1.25rem,3vw,2rem);line-height:1.2}
+.tower-chart-center span{font-size:.75rem;color:var(--muted)}
+.control-panel .tower-runs{grid-template-columns:1fr;gap:5px;margin:0}
+.control-panel .tower-runs button{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 10px;font-size:.875rem;border:1px solid var(--line);background:var(--panel)}
+.control-panel .tower-runs button:hover{border-color:var(--accent)}
+.control-panel .tower-runs strong{font-size:1rem;font-variant-numeric:tabular-nums}
+.tower-run-dot{width:9px;height:9px;border-radius:50%}
+.tower-performance{display:flex;flex-direction:column;justify-content:center}
+@media(max-width:1060px){.tower-execution{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:440px){.tower-breakdown{grid-template-columns:minmax(0,1fr)}}
