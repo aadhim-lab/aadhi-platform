@@ -32,7 +32,7 @@ class GatewayTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(thread.join,5)
         self.addCleanup(server.shutdown)
-        env=patch.dict("os.environ",{"AADHI_AI_PROVIDER":"ollama","AADHI_AI_BASE_URL":f"http://127.0.0.1:{server.server_port}","AADHI_AI_MODEL":"fixture"})
+        env=patch.dict("os.environ",{"AADHI_AI_PROVIDER":"ollama","AADHI_AI_BASE_URL":f"http://127.0.0.1:{server.server_port}","AADHI_AI_MODEL":"fixture","AADHI_OLLAMA_THINK":""})
         env.start()
         self.addCleanup(env.stop)
 
@@ -40,6 +40,7 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(generate([{"role":"user","content":"Hello"}]),"Fixture answer")
         self.assertEqual(self.requests[0][0],"/api/chat")
         self.assertEqual(self.requests[0][1]["model"],"fixture")
+        self.assertNotIn("think",self.requests[0][1])
 
     def test_redirect_denied(self):
         self.mode="redirect"
@@ -137,3 +138,21 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(report["status"],"failed")
         self.assertEqual(report["results"],[])
         self.assertIsNone(report["median_ms"])
+
+    def test_default_ollama_thinking_can_be_disabled(self):
+        with patch.dict("os.environ",{"AADHI_OLLAMA_THINK":"false"}):
+            self.assertEqual(generate([]),"Fixture answer")
+        self.assertIs(self.requests[0][1]["think"],False)
+
+    def test_route_thinking_overrides_default_and_is_ollama_only(self):
+        import os
+
+        route={"provider":"ollama","base_url":os.environ["AADHI_AI_BASE_URL"],"model":"remote-model","think":False}
+        with patch.dict("os.environ",{"AADHI_OLLAMA_THINK":"true","AADHI_AI_ROUTES":json.dumps({"alternate":route})}):
+            generate([],model="alternate")
+        self.assertIs(self.requests[0][1]["think"],False)
+        for invalid in ({**route,"provider":"openai"}, {**route,"think":"false"}):
+            with patch.dict("os.environ",{"AADHI_AI_ROUTES":json.dumps({"alternate":invalid})}):
+                with self.assertRaises(ValueError):
+                    generate([],model="alternate")
+        self.assertEqual(len(self.requests),1)

@@ -37,6 +37,10 @@ Concurrent capacity requires a separate staging load test.
 On 30 November 2026, an operator verified local Ollama inference for `qwen3:8b`
 on VPS 2. The short request with thinking disabled took 31.11 seconds cold
 (30.48 seconds of model load) and 0.377 seconds warm (22 of 23 prompt tokens
-cached). These results describe those two local requests. The AADHI gateway
-uses its configured generation defaults. Verify the gateway path over the
+cached). These results describe those two local requests. For the default Ollama route, set `AADHI_OLLAMA_THINK=false` to match the
+thinking setting used by the local check. For an explicit Ollama route in
+`AADHI_AI_ROUTES`, use the JSON boolean `"think": false`. Omitting the
+setting lets Ollama choose the model default. Match these settings in the
+workspace and worker environments. The probe does not set the output token
+cap used in the local diagnostic. Verify the gateway path over the
 private staging network and assess concurrent capacity separately.

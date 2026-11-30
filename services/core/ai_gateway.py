@@ -23,6 +23,8 @@ def routes():
             raise ValueError("Invalid model alias")
         if route.get("provider") not in ("ollama","openai") or not all(isinstance(route.get(k),str) and route[k] for k in ("base_url","model")):
             raise ValueError("Invalid model route")
+        if "think" in route and (route["provider"]!="ollama" or type(route["think"]) is not bool):
+            raise ValueError("Route thinking requires an Ollama boolean")
     return raw
 
 def available_models():
@@ -53,6 +55,16 @@ def generate(messages,model=None,*,timeout=90):
         headers["Authorization"]="Bearer "+os.environ[key_env]
     endpoint=base+("/api/chat" if provider=="ollama" else "/chat/completions")
     payload={"model":model,"messages":messages,"stream":False}
+    if provider=="ollama":
+        if route:
+            if "think" in route:
+                payload["think"]=route["think"]
+        else:
+            think=os.environ.get("AADHI_OLLAMA_THINK","")
+            if think:
+                if think not in ("true","false"):
+                    raise ValueError("AADHI_OLLAMA_THINK must be true or false")
+                payload["think"]=think=="true"
     request=Request(endpoint,data=json.dumps(payload).encode(),headers=headers,method="POST")
     with build_opener(NoRedirect()).open(request,timeout=timeout) as response:
         raw=response.read(2_000_001)
