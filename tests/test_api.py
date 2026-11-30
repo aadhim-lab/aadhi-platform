@@ -22,6 +22,12 @@ class ApiTests(unittest.TestCase):
                         accounts.append((registration.json()["tenant_id"],headers))
                     tenant,a=accounts[0]
                     other,b=accounts[1]
+                    roster=f"/api/tenants/{tenant}/members"
+                    self.assertEqual(client.get(roster).status_code,401)
+                    self.assertEqual(client.get(roster,headers=b).status_code,403)
+                    self.assertEqual(client.get(roster,headers=a).json(),[
+                        {"email":"alice@example.test","role":"owner"}
+                    ])
                     url="/api/tenants/"+tenant+"/jobs"
                     self.assertEqual(client.post(url,json={"description":"Example"},headers=a).status_code,201)
                     self.assertEqual(len(client.get(url,headers=a).json()),1)

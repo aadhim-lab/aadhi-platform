@@ -98,6 +98,13 @@ def me(uid=Depends(current_user)):
         rows=db.execute("SELECT t.id,t.name,m.role FROM tenants t JOIN memberships m ON t.id=m.tenant_id WHERE m.user_id=?",(uid,))
         return {"user_id":uid,"tenants":[dict(row) for row in rows]}
 
+@app.get("/api/tenants/{tenant_id}/members")
+def organization_members(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return identity.list_members(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Team access denied")
+
 @app.get("/api/tenants/{tenant_id}/jobs")
 def list_jobs(tenant_id:str,uid=Depends(current_user)):
     try:

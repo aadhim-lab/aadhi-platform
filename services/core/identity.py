@@ -1,4 +1,4 @@
-"""Identity service primitives. Not exposed as public API yet."""
+"""Account, session and organization membership operations."""
 import hashlib
 import secrets
 import time
@@ -45,3 +45,15 @@ def require_membership(db,user_id,tenant_id):
     if not row:
         raise PermissionError("Tenant access denied")
     return row["role"]
+
+
+def list_members(user_id, tenant_id):
+    with connection() as db:
+        if require_membership(db,user_id,tenant_id) not in ("owner","admin"):
+            raise PermissionError("Team access denied")
+        rows=db.execute(
+            """SELECT u.email,m.role FROM memberships m JOIN users u ON u.id=m.user_id
+               WHERE m.tenant_id=? ORDER BY u.email""",
+            (tenant_id,),
+        )
+        return [dict(row) for row in rows]

@@ -41,6 +41,9 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             expect(login.locator("[name=password]")).to_be_focused()
                             login.locator("[name=password]").fill(password)
                             login.get_by_role("button").click()
+                            team = page.locator(".team-panel")
+                            expect(team).to_contain_text(email)
+                            expect(team.locator("li strong")).to_have_text("owner")
                             tower=page.locator(".control-panel")
                             expect(tower).to_contain_text("Automation not stopped")
                             expect(page.get_by_role("status").filter(has_text="Runs unavailable")).to_be_visible()
@@ -149,6 +152,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             login.get_by_role("button", name="Sign in").click()
         token = response.value.json()["access_token"]
         expect(page.locator("#tenant option:checked")).to_contain_text("(member)")
+        expect(page.locator(".team-panel")).to_have_count(0)
         expect(page.get_by_role("button", name="Emergency stop")).to_have_count(0)
         expect(page.get_by_role("button", name="Resume automation")).to_have_count(0)
         page.get_by_role("button", name="View plans").click()
@@ -159,6 +163,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         base = f"{BASE}/api/tenants/{tenant}"
         headers = {"Authorization": f"Bearer {token}"}
         self.assertEqual(page.request.post(f"{base}/control/stop", headers=headers).status, 403)
+        self.assertEqual(page.request.get(f"{base}/members", headers=headers).status, 403)
         panel = page.locator(".browser-panel")
         panel.get_by_role("button", name="Reserve session").click()
         expect(panel.get_by_role("button", name="Close session")).to_have_count(1)

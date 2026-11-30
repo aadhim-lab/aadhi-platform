@@ -19,6 +19,7 @@ async function refresh(){
  const updateOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
  const canManage=['owner','admin'].includes(role);
+ if(canManage)teamPanel(tenant,g);
  const schedules=schedulePanel(tenant,g,canManage,updateOverview);
  const applications=applicationPanel(tenant,g,updateOverview);
  await Promise.all([
@@ -28,6 +29,34 @@ async function refresh(){
    if(g===generation)status.textContent='Task drafts unavailable: '+e.message;
   })
  ]);
+}
+
+function teamPanel(tenant,g){
+ const panel=document.createElement('section');panel.className='agent team-panel';
+ const title=document.createElement('h3');title.textContent='Organization team';
+ const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Refresh team';
+ const message=document.createElement('p');message.setAttribute('role','status');
+ const list=document.createElement('ul');list.className='team-list';
+ async function load(){
+  if(g!==generation||refresh.disabled)return;
+  refresh.disabled=true;message.textContent='Loading team…';
+  list.replaceChildren();
+  try{
+   const members=await api('tenants/'+encodeURIComponent(tenant)+'/members');
+   if(g!==generation)return;
+   for(const member of members){
+    const item=document.createElement('li');
+    const email=document.createElement('span');email.textContent=member.email;
+    const role=document.createElement('strong');role.textContent=member.role;
+    item.append(email,role);list.append(item);
+   }
+   message.textContent=members.length===1?'1 member':members.length+' members';
+  }catch(e){if(g===generation)message.textContent='Team unavailable: '+e.message;}
+  finally{refresh.disabled=false;}
+ }
+ refresh.onclick=load;
+ panel.append(title,refresh,message,list);$('jobs').append(panel);
+ void load();
 }
 
 async function showJobs(tenant,g,updateOverview,schedules,applications,canManage){
