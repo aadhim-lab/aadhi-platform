@@ -24,3 +24,33 @@ class BrowserEgressTests(unittest.TestCase):
         for url in ("file:///etc/passwd","https://user@example.com","http://localhost","https://example.com:8080","https://host.internal","https://example.com\\@localhost"):
             with self.subTest(url=url),self.assertRaises(ValueError):
                 public_destination(url,forbidden)
+
+    def test_pinned_connection(self):
+        from unittest.mock import Mock
+        from services.core.browser_egress import connect_public
+        sock=Mock()
+        sock.getpeername.return_value=("93.184.215.14",443)
+        factory=Mock(return_value=sock)
+        lookup=Mock(side_effect=resolver("93.184.215.14"))
+        result,destination=connect_public("https://example.com",lookup,factory)
+        self.assertIs(result,sock)
+        lookup.assert_called_once()
+        sock.connect.assert_called_once_with(("93.184.215.14",443))
+        sock.close.assert_not_called()
+
+    def test_restricted_connection_never_opens_socket(self):
+        from unittest.mock import Mock
+        from services.core.browser_egress import connect_public
+        factory=Mock()
+        with self.assertRaises(ValueError):
+            connect_public("https://example.com",resolver("127.0.0.1"),factory)
+        factory.assert_not_called()
+
+    def test_peer_mismatch_closes_socket(self):
+        from unittest.mock import Mock
+        from services.core.browser_egress import connect_public
+        sock=Mock()
+        sock.getpeername.return_value=("127.0.0.1",443)
+        with self.assertRaises(OSError):
+            connect_public("https://example.com",resolver("93.184.215.14"),Mock(return_value=sock))
+        sock.close.assert_called_once()
