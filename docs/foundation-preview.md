@@ -1,2 +1,16 @@
-# Foundation preview
-Run docker compose up --build -d from the repository root. Preview is bound to localhost:18080 only; use SSH port forwarding for remote access. No production DNS or existing services are changed. This is a read-only catalogue preview, not a production application. Original logo assets, authentication, tenant isolation, execution, billing and browser automation are not implemented yet. No runtime tests have been executed at commit time.
+# Private workspace preview
+
+Build and start the existing preview with `docker compose up --build -d --wait`.
+Compose builds one image for both the workspace API and worker. The worker starts
+after the workspace readiness check passes. The workspace binds to
+`127.0.0.1:18080`. Use an approved SSH tunnel for access from another machine.
+
+An already loaded, validated image can be used with
+`AADHI_PREVIEW_IMAGE=<image-tag> docker compose up -d --no-build --wait`.
+Use a unique version tag for each release candidate. For an image-only rollback,
+point the same command at a previously verified image compatible with the stored
+data. Database rollback and production cutover require separate validation.
+
+This environment supports the catalogue, customer accounts, approved plans,
+supported execution, recurring schedules, and offline browser sessions.
+See [requirements traceability](requirements-traceability.md) for release status.

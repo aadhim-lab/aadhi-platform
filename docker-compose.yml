@@ -1,6 +1,7 @@
 name: aadhi-fresh-preview
 services:
   workspace:
+    image: ${AADHI_PREVIEW_IMAGE:-aadhi-preview:local}
     build: .
     environment:
       AADHI_AI_PROVIDER: ${AADHI_AI_PROVIDER:-ollama}
@@ -15,8 +16,17 @@ services:
     volumes:
       - preview_data:/app/data
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
   worker:
-    build: .
+    image: ${AADHI_PREVIEW_IMAGE:-aadhi-preview:local}
+    pull_policy: never
+    depends_on:
+      workspace:
+        condition: service_healthy
     command: ["python","-m","services.core.worker"]
     environment:
       AADHI_AI_PROVIDER: ${AADHI_AI_PROVIDER:-ollama}

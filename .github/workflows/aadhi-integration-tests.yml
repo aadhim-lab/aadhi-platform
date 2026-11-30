@@ -100,6 +100,36 @@ jobs:
               raise AssertionError("Unauthenticated /api/me returned success")
           print("AADHI container ready, workspace served, 159 catalogue entries, unauthorized /api/me blocked")
           PY
+      - name: Smoke test private preview startup from one image
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AADHI_PREVIEW_IMAGE="aadhi-ci:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          project="aadhi-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          override="$(mktemp "$RUNNER_TEMP/aadhi-preview.XXXXXX.yml")"
+          cat > "$override" <<'YAML'
+          services:
+            workspace:
+              ports: !reset []
+          YAML
+          preview=(docker compose -p "$project" -f docker-compose.yml -f "$override")
+          cleanup() {
+            "${preview[@]}" down --volumes --timeout 5
+            rm -f -- "$override"
+          }
+          trap cleanup EXIT
+          "${preview[@]}" config --quiet
+          if ! "${preview[@]}" up -d --no-build --wait --wait-timeout 60; then
+            "${preview[@]}" logs --tail=40
+            exit 1
+          fi
+          workspace="$("${preview[@]}" ps -q workspace)"
+          worker="$("${preview[@]}" ps -q worker)"
+          test -n "$workspace"
+          test -n "$worker"
+          test "$(docker inspect --format '{{.Image}}' "$workspace")" = "$(docker inspect --format '{{.Image}}' "$worker")"
+          test "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$workspace")" = "0"
+          echo "Workspace and worker started from the same tested image without a published port"
       - name: Validate generated application fixtures in isolated sandbox
         shell: bash
         run: |
