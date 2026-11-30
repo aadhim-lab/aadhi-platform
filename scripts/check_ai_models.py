@@ -2,22 +2,52 @@
 import argparse
 import json
 import time
+from statistics import median
 from services.core.ai_gateway import available_models, generate
 
-def check(model):
+def check(model, *, timeout=90):
     start=time.monotonic()
     try:
-        answer=generate([{"role":"user","content":"Reply with the single word READY."}],model=model)
+        answer=generate([{"role":"user","content":"Reply with the single word READY."}],model=model,timeout=timeout)
         status="passed" if answer.strip().upper()=="READY" else "unexpected_response"
     except Exception:
         status="failed"
     return {"model":model,"status":status,"elapsed_ms":round((time.monotonic()-start)*1000)}
 
+def sample_model(model, *, samples, timeout, max_latency_ms=None):
+    results=[check(model,timeout=timeout) for _ in range(samples)]
+    latencies=[result["elapsed_ms"] for result in results]
+    passed=sum(
+        result["status"]=="passed" and
+        (max_latency_ms is None or result["elapsed_ms"]<=max_latency_ms)
+        for result in results
+    )
+    return {
+        "model":model,"status":"passed" if passed==samples else "failed",
+        "samples":samples,"passed_samples":passed,
+        "median_ms":median(latencies),"max_ms":max(latencies),
+        "max_latency_ms":max_latency_ms,"results":results,
+    }
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model",required=True,choices=available_models())
+    parser.add_argument("--samples",type=int,choices=range(1,11),default=1)
+    parser.add_argument("--timeout-seconds",type=int,default=90,
+                        help="HTTP socket timeout for each request (1–90 seconds)")
+    parser.add_argument("--max-latency-ms",type=int,
+                        help="Fail the probe if any sample exceeds this latency")
     args=parser.parse_args()
-    report=check(args.model)
+    if not 1<=args.timeout_seconds<=90:
+        parser.error("--timeout-seconds must be between 1 and 90")
+    if args.max_latency_ms is not None and args.max_latency_ms<1:
+        parser.error("--max-latency-ms must be positive")
+    if args.samples==1 and args.max_latency_ms is None:
+        report=check(args.model,timeout=args.timeout_seconds)
+    else:
+        report=sample_model(args.model,samples=args.samples,timeout=args.timeout_seconds,
+                            max_latency_ms=args.max_latency_ms)
     print(json.dumps(report))
     return 0 if report["status"]=="passed" else 1
 

@@ -15,3 +15,19 @@ version. Keep workers and outbound integrations stopped while checking tenant ac
 scheduled work and artifact integrity. Record the elapsed recovery time and the age
 of the backup. Infrastructure recovery across hosts, backup storage and retention,
 and the agreed recovery objectives require validation in the five-VPS environment.
+
+## Private inference staging check
+
+From an approved staging host, use the deployment's configured model route and
+run a low-volume probe against the private inference service.
+
+```sh
+python -m scripts.check_ai_models --model qwen3:8b --samples 5 --timeout-seconds 30
+```
+
+The probe sends a fixed synthetic prompt and reports status and elapsed time per
+sample, median and maximum latency. Supply `--max-latency-ms` once a staging
+latency target has been agreed. The command exits with a failure status when any
+sample fails or exceeds the supplied limit. Save the output alongside the staging
+evidence. These sequential samples measure basic reachability and response time.
+Concurrent capacity requires a separate staging load test.

@@ -19,7 +19,7 @@ class GatewayTests(unittest.TestCase):
                     self.send_header("Location","/unexpected")
                     self.end_headers()
                     return
-                body=json.dumps({"message":{"content":"Fixture answer" if outer.mode=="valid" else None}}).encode()
+                body=json.dumps({"message":{"content":"Fixture answer" if outer.mode=="valid" else "READY" if outer.mode=="ready" else None}}).encode()
                 self.send_response(200)
                 self.send_header("Content-Length",str(len(body)))
                 self.end_headers()
@@ -88,3 +88,26 @@ class GatewayTests(unittest.TestCase):
         from scripts.check_ai_models import check
         with patch("scripts.check_ai_models.generate",return_value=" READY "):
             self.assertEqual(check("fixture")["status"],"passed")
+
+    def test_operator_acceptance_samples_use_http(self):
+        from scripts.check_ai_models import sample_model
+        self.mode="ready"
+        report=sample_model("fixture",samples=3,timeout=2)
+        self.assertEqual(report["status"],"passed")
+        self.assertEqual(report["passed_samples"],3)
+        self.assertEqual(len(self.requests),3)
+
+    def test_operator_acceptance_rejects_slow_or_invalid_samples(self):
+        from scripts.check_ai_models import sample_model
+        outcomes=[
+            {"status":"passed","elapsed_ms":80},
+            {"status":"passed","elapsed_ms":150},
+            {"status":"unexpected_response","elapsed_ms":60},
+        ]
+        with patch("scripts.check_ai_models.check",side_effect=outcomes) as probe:
+            report=sample_model("fixture",samples=3,timeout=10,max_latency_ms=100)
+        self.assertEqual(report["status"],"failed")
+        self.assertEqual(report["passed_samples"],1)
+        self.assertEqual(report["median_ms"],80)
+        self.assertEqual(report["max_ms"],150)
+        probe.assert_called_with("fixture",timeout=10)

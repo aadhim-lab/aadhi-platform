@@ -28,7 +28,7 @@ def routes():
 def available_models():
     return _default_models()+list(routes())
 
-def generate(messages,model=None):
+def generate(messages,model=None,*,timeout=90):
     provider=os.environ.get("AADHI_AI_PROVIDER","ollama")
     base=os.environ.get("AADHI_AI_BASE_URL","http://127.0.0.1:11434").rstrip("/")
     model=model if model is not None else available_models()[0]
@@ -54,7 +54,7 @@ def generate(messages,model=None):
     endpoint=base+("/api/chat" if provider=="ollama" else "/chat/completions")
     payload={"model":model,"messages":messages,"stream":False}
     request=Request(endpoint,data=json.dumps(payload).encode(),headers=headers,method="POST")
-    with build_opener(NoRedirect()).open(request,timeout=90) as response:
+    with build_opener(NoRedirect()).open(request,timeout=timeout) as response:
         raw=response.read(2_000_001)
         if len(raw)>2_000_000:
             raise ValueError("Model response too large")
