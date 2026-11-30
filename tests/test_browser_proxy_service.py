@@ -1,3 +1,4 @@
+import base64
 import socket
 import threading
 import unittest
@@ -22,6 +23,10 @@ class ProxyServiceTests(unittest.TestCase):
                 self.assertEqual(calls,[])
                 self.assertIn(b"200",request(("CONNECT example.com:443 HTTP/1.1\r\nProxy-Authorization: Bearer "+token+"\r\n\r\n").encode()))
                 self.assertEqual(calls,["example.com:443"])
+                basic=base64.b64encode(("aadhi:"+token).encode())
+                self.assertIn(b"200",request(b"CONNECT example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic "+basic+b"\r\n\r\n"))
+                self.assertIn(b"407",request(b"CONNECT example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic invalid\r\n\r\n"))
+                self.assertEqual(calls,["example.com:443","example.com:443"])
                 self.assertEqual(request(b"GET / HTTP/1.1\r\n\r\n"),b"")
             finally:
                 server.shutdown()
