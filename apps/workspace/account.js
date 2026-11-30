@@ -1,6 +1,9 @@
 (()=> {
 const $=id=>document.getElementById(id);
-let token=null, generation=0, selectedAgent='';
+let token=null, generation=0, selectedAgent='', refreshOverview=null;
+document.addEventListener('aadhi-route',({detail})=>{
+ if(detail.signedIn&&detail.path==='/workspace')void refreshOverview?.();
+});
 const draftAgents=new Map();
 function setSession(signedIn){document.body.dataset.signedIn=String(signedIn);document.dispatchEvent(new Event('aadhi-session'));}
 const status=$('account-status');
@@ -24,12 +27,12 @@ async function api(path,method='GET',body){
  if(!r.ok){if(r.status===401&&requestToken&&token===requestToken)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
  return r.status===204?null:r.json();
 }
-function reset(){generation++;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+function reset(){generation++;refreshOverview=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
  for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
  if(!tenant)return;
- const updateOverview=controlPanel(tenant,g);
+ const updateOverview=refreshOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
  const canManage=['owner','admin'].includes(role);
  if(canManage)teamPanel(tenant,g,role==='owner');
