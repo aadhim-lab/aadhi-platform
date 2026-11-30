@@ -22,4 +22,6 @@ def summary(uid,tenant):
         usage=db.execute("SELECT requests FROM assistant_usage WHERE tenant_id=? AND day=?",(tenant,day)).fetchone()
         used=usage["requests"] if usage else 0
         assistant_usage={"used":used,"limit":limit,"remaining":max(0,limit-used),"reset_at":(day+1)*86400}
-        return {"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"scope":"tenant","browser_sessions_include_closed":True}
+        succeeded=runs.get("succeeded",0)
+        outcomes={"succeeded":succeeded,"decided":succeeded+runs.get("failed",0)}
+        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"scope":"tenant","browser_sessions_include_closed":True}

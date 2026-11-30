@@ -112,6 +112,13 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             page.get_by_role("button", name="Generate plan").click()
         self.assertEqual(response.value.status, 201)
         plan_id = response.value.json()["id"]
+        plan_section = page.locator(".plan-detail")
+        plan_section.locator("summary").click()
+        expect(plan_section.get_by_role("button", name="Download plan JSON")).to_be_hidden()
+        plan_section.locator("summary").click()
+        with page.expect_download() as exported:
+            plan_section.get_by_role("button", name="Download plan JSON").click()
+        self.assertEqual(json.loads(exported.value.path().read_text())["id"], plan_id)
         page.get_by_role("button", name="Approve", exact=True).click()
         page.get_by_label("Repeat every (minutes)").fill("15")
         page.get_by_role("button", name="Create schedule").click()
@@ -172,6 +179,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(panel).to_contain_text("Static structure passed")
         panel.get_by_text("index.html", exact=True).click()
         expect(panel.locator("pre")).to_have_text(markup)
+        with page.expect_download() as downloaded:
+            panel.get_by_role("button", name="Download file").click()
+        self.assertEqual(downloaded.value.suggested_filename, "index.html")
+        self.assertEqual(downloaded.value.path().read_text(), markup)
         expect(panel.get_by_role("heading", name="Generated preview")).to_have_count(0)
 
     def verify_member_permissions(self, page, account, email, password):

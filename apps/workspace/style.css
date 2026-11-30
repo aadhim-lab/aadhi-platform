@@ -164,3 +164,12 @@ main>section[hidden]{display:none}
 .control-panel .tower-details progress{width:100%;accent-color:var(--accent)}
 body[data-signed-in="true"] #account>h2{display:none}
 body[data-signed-in="true"] #account:has(.control-panel){background:transparent;border:0;padding:0;box-shadow:none}
+
+.plan-detail{padding:14px 0;border-bottom:1px solid var(--line)}
+.plan-detail summary,.application-item summary{cursor:pointer;font-weight:650;color:var(--accent)}
+.plan-detail button{margin:4px 8px 4px 0}
+.application-item details button{margin-top:8px}
+.tower-performance{padding:clamp(14px,2vw,22px);margin:0 0 14px;background:var(--bg);border:1px solid var(--line);border-radius:14px}
+.tower-performance h4{margin:0 0 6px}
+.tower-performance strong{display:block;font-size:clamp(1.35rem,3vw,2.25rem);line-height:1.2}
+.tower-performance p{margin:6px 0 0}

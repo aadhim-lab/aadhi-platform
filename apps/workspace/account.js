@@ -4,6 +4,13 @@ let token=null, generation=0, selectedAgent='';
 const draftAgents=new Map();
 function setSession(signedIn){document.body.dataset.signedIn=String(signedIn);document.dispatchEvent(new Event('aadhi-session'));}
 const status=$('account-status');
+function downloadFile(name, content, type){
+ const url=URL.createObjectURL(new Blob([content],{type}));
+ const link=document.createElement('a');
+ link.href=url;link.download=name;link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
 async function api(path,method='GET',body){
  const requestToken=token;
  const headers={};
@@ -219,7 +226,10 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  const plans=await api('tenants/'+encodeURIComponent(tenant)+'/jobs/'+encodeURIComponent(job.id)+'/plans');
  if(g!==generation)return;
  output.replaceChildren();
- for(const p of plans){const section=document.createElement('section');const heading=document.createElement('h4');heading.textContent='Plan: '+p.status;section.append(heading);const list=document.createElement('ol');for(const step of p.steps){const li=document.createElement('li');li.textContent='Agent '+step.agent_id+': '+step.task;list.append(li);}section.append(list);
+ for(const p of plans){const section=document.createElement('details');section.className='plan-detail';section.open=true;const heading=document.createElement('summary');heading.textContent='Plan: '+p.status;section.append(heading);const list=document.createElement('ol');for(const step of p.steps){const li=document.createElement('li');li.textContent='Agent '+step.agent_id+': '+step.task;list.append(li);}section.append(list);
+ const exportPlan=document.createElement('button');exportPlan.type='button';exportPlan.textContent='Download plan JSON';
+ exportPlan.onclick=()=>downloadFile('plan-'+p.id+'.json',JSON.stringify(p,null,2),'application/json');
+ section.append(exportPlan);
  if(p.status==='requires_review'&&canManage){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'&&canManage){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');if(g===generation)status.textContent='Execution queued';void updateOverview();}catch(e){if(g===generation)status.textContent=e.message;}};section.append(b);section.append(schedules.form(p.id),applications.generateButton(p.id));}output.append(section);}
  if(!plans.length)output.textContent='No plans generated. Select a planning mode and generate a plan.';
  if(focus)output.focus();
@@ -269,7 +279,8 @@ function applicationPanel(tenant,g,updateOverview){
     const evidence=document.createElement('p');evidence.textContent='SHA-256 '+bundle.digest;
     const checks=document.createElement('p');
     checks.textContent=reports.length?'Recorded static checks':'No static checks recorded.';
-    output.replaceChildren(evidence,checks);
+    const stored=document.createElement('p');stored.textContent='Saved in this organization’s Application Factory.';
+    output.replaceChildren(stored,evidence,checks);
     for(const report of reports){
      const line=document.createElement('p');
      line.textContent=(report.status==='static_passed'?'Static structure passed':'Static validation failed')+' · '+report.created_at;
@@ -279,7 +290,9 @@ function applicationPanel(tenant,g,updateOverview){
      const file=document.createElement('details');
      const label=document.createElement('summary');label.textContent=filename;
      const content=document.createElement('pre');content.textContent=source;
-     file.append(label,content);output.append(file);
+     const download=document.createElement('button');download.type='button';download.textContent='Download file';
+     download.onclick=()=>downloadFile(filename.split('/').at(-1),source,'application/octet-stream');
+     file.append(label,download,content);output.append(file);
     }
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
    finally{review.disabled=false;}
@@ -440,7 +453,15 @@ function controlPanel(tenant,g){
     };
     runGrid.append(link);
    }
-   output.append(runGrid);
+   const performance=document.createElement('section');performance.className='tower-performance';
+   const performanceTitle=document.createElement('h4');performanceTitle.textContent='Execution success rate';
+   const rate=document.createElement('strong');
+   const outcomes=data.execution_outcomes;
+   rate.textContent=outcomes.decided?new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(outcomes.succeeded/outcomes.decided):'No outcomes yet';
+   const caption=document.createElement('p');caption.textContent=outcomes.decided
+    ?outcomes.succeeded+' succeeded out of '+outcomes.decided+' succeeded or failed runs.'
+    :'The rate appears after a run succeeds or fails.';
+   performance.append(performanceTitle,rate,caption);output.append(performance,runGrid);
    const grid=document.createElement('div');grid.className='control-metrics';
    for(const [key,label] of Object.entries({jobs:'Requests',plans:'Plans',schedules:'Schedules',artifacts:'Applications',browser_sessions:'Browser sessions (all)'})){
     const metric=document.createElement('article');const number=document.createElement('strong');number.textContent=String(data.counts[key]);const caption=document.createElement('p');caption.textContent=label;metric.append(number,caption);grid.append(metric);
