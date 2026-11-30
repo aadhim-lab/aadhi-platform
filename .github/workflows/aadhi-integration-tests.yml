@@ -163,17 +163,43 @@ jobs:
               raise AssertionError("Unauthenticated /api/me returned success")
           print("AADHI container ready, workspace served, 159 catalogue entries, unauthorized /api/me blocked")
           PY
-      - name: Smoke test private preview startup from one image
+      - name: Verify private Compose deployment and model-backed execution
         shell: bash
         run: |
           set -euo pipefail
           export AADHI_PREVIEW_IMAGE="aadhi-ci:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           project="aadhi-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          export AADHI_SMOKE_FIXTURE="$PWD/integration_tests/compose_smoke.py"
           override="$(mktemp "$RUNNER_TEMP/aadhi-preview.XXXXXX.yml")"
           cat > "$override" <<'YAML'
           services:
             workspace:
               ports: !reset []
+              environment:
+                AADHI_AI_PROVIDER: ollama
+                AADHI_AI_BASE_URL: http://model-fixture:11434
+                AADHI_AI_MODEL: staging-fixture
+                AADHI_AI_ROUTES: "{}"
+            worker:
+              environment:
+                AADHI_AI_PROVIDER: ollama
+                AADHI_AI_BASE_URL: http://model-fixture:11434
+                AADHI_AI_MODEL: staging-fixture
+                AADHI_AI_ROUTES: "{}"
+            model-fixture:
+              image: ${AADHI_PREVIEW_IMAGE}
+              pull_policy: never
+              command: ["python", "/fixture.py", "serve"]
+              volumes:
+                - "${AADHI_SMOKE_FIXTURE}:/fixture.py:ro"
+              healthcheck:
+                test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:11434/', timeout=2).close()"]
+                interval: 2s
+                timeout: 3s
+                retries: 10
+          networks:
+            default:
+              internal: true
           YAML
           preview=(docker compose -p "$project" -f docker-compose.yml -f "$override")
           cleanup() {
@@ -193,6 +219,8 @@ jobs:
           test "$(docker inspect --format '{{.Image}}' "$workspace")" = "$(docker inspect --format '{{.Image}}' "$worker")"
           test "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$workspace")" = "0"
           echo "Workspace and worker started from the same tested image without a published port"
+          docker exec -i "$workspace" python - < integration_tests/compose_smoke.py |
+            tee test-reports/private-compose.log
       - name: Validate generated application fixtures in isolated sandbox
         shell: bash
         run: |

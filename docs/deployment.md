@@ -29,6 +29,14 @@ scheduled work and artifact integrity. Record the elapsed recovery time and the 
 of the backup. Infrastructure recovery across hosts, backup storage and retention,
 and the agreed recovery objectives require validation in the five-VPS environment.
 
+## Private Compose acceptance
+
+VPS 5 CI starts the workspace and worker from the same tested image on an
+internal Docker network without published ports. It uses an Ollama-compatible
+fixture to exercise sign-in, planning, approval, worker execution and result
+retrieval, then removes the disposable services and volume. The live Ollama
+path and persistent five-VPS staging deployment require separate validation.
+
 ## Private inference staging check
 
 From an approved staging host, use the deployment's configured model route and
