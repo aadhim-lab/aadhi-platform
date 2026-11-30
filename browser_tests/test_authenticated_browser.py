@@ -5,7 +5,7 @@ import uuid
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from services.core import artifacts, identity
+from services.core import artifacts, identity, runtime
 from playwright.sync_api import sync_playwright, expect
 from services.core.storage import connection
 
@@ -119,6 +119,15 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         schedules.get_by_role("button", name="Remove schedule").click()
         expect(schedules).to_contain_text("No recurring schedules yet.")
         expect(count).to_have_text("0")
+        page.get_by_role("button", name="Queue execution").click()
+        expect(page.locator("#account-status")).to_have_text("Execution queued")
+        self.assertTrue(runtime.run_once())
+        monitor = page.locator(".run-panel")
+        monitor.get_by_role("button", name="Refresh runs").click()
+        expect(monitor).to_contain_text("succeeded")
+        monitor.get_by_text("View step results", exact=True).click()
+        expect(monitor.locator("pre")).to_contain_text('"mean": 2')
+
         self.verify_application_bundle(page, account, plan_id)
 
     def verify_application_bundle(self, page, account, plan_id):

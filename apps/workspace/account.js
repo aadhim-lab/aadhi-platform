@@ -311,6 +311,30 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
     const line=document.createElement('p');
     line.textContent=row.id+' — '+row.status+' · completed steps: '+row.step;
     item.append(line);
+    if(row.error){
+     const error=document.createElement('p');error.textContent=row.error;item.append(error);
+    }
+    if(row.step>0){
+     const output=document.createElement('details');output.className='run-output';
+     const label=document.createElement('summary');label.textContent='View step results';
+     output.append(label);
+     output.addEventListener('toggle',()=>{
+      if(!output.open||output.childElementCount>1)return;
+      try{
+       const steps=JSON.parse(row.results);
+       if(!Array.isArray(steps)||!steps.length)throw Error('Missing results');
+       for(const [index,step] of steps.entries()){
+        const heading=document.createElement('h4');heading.textContent='Step '+(index+1);
+        const content=document.createElement('pre');content.textContent=JSON.stringify(step,null,2);
+        output.append(heading,content);
+       }
+      }catch{
+       const notice=document.createElement('p');notice.textContent='Stored results are unavailable.';
+       output.append(notice);
+      }
+     });
+     item.append(output);
+    }
     if(canManage&&['queued','running'].includes(row.status)){
      item.append(button('Cancel run',()=>change(base+'/runs/'+encodeURIComponent(row.id)+'/cancel')));
     }
