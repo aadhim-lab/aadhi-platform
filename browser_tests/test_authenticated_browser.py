@@ -103,22 +103,16 @@ class AuthenticatedBrowserTests(unittest.TestCase):
     def verify_recurring_schedule(self, page, tower, account):
         page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         drafts = page.locator("#draft")
-        drafts.locator("textarea").fill("Calculate descriptive statistics")
+        drafts.locator("textarea").fill("[1,2,3]")
+        drafts.get_by_role("button", name="Save task draft").click()
+        page.get_by_label("Planning mode").select_option("56")
         with page.expect_response(lambda response: (
-            response.url.endswith("/jobs") and response.request.method == "POST"
-        )) as draft:
-            drafts.get_by_role("button", name="Save task draft").click()
-        job_id = draft.value.json()["id"]
-        # Seed an approved numeric plan independently of any external model provider.
-        plan_id = str(uuid.uuid4())
-        with connection() as db:
-            db.execute(
-                "INSERT INTO plans(id,job_id,tenant_id,body,status,reviewed_by) VALUES (?,?,?,?,?,?)",
-                (plan_id, job_id, account["tenant_id"], json.dumps([{"agent_id": "56", "task": "[1,2,3]"}]),
-                 "approved", account["user_id"]),
-            )
-
-        page.get_by_role("button", name="View plans").click()
+            response.url.endswith("/plans") and response.request.method == "POST"
+        )) as response:
+            page.get_by_role("button", name="Generate plan").click()
+        self.assertEqual(response.value.status, 201)
+        plan_id = response.value.json()["id"]
+        page.get_by_role("button", name="Approve", exact=True).click()
         page.get_by_label("Repeat every (minutes)").fill("15")
         page.get_by_role("button", name="Create schedule").click()
         schedules = page.locator(".schedule-panel")

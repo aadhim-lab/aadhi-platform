@@ -12,14 +12,24 @@ def initialize():
         status TEXT NOT NULL CHECK(status IN ('requires_review','approved','rejected')),
         reviewed_by TEXT REFERENCES users(id))""")
 
-def create(uid,tenant,job,catalogue):
+def create(uid,tenant,job,catalogue,agent_id=None):
     with connection() as db:
         require_membership(db,uid,tenant)
         row=db.execute("SELECT description FROM jobs WHERE id=? AND tenant_id=?",(job,tenant)).fetchone()
         if not row:
             raise LookupError("Job not found")
         description=row["description"]
-    result=plan(description,catalogue)
+    if agent_id is None:
+        result=plan(description,catalogue)
+    else:
+        from .runtime import factory, numeric_analysis, transform_records, forecast
+        step={"agent_id":agent_id,"task":description,"status":"proposed"}
+        if factory().prepare({"status":"approved","steps":[step]})["status"]!="ready":
+            raise ValueError("Selected agent is unavailable")
+        validate={"55":transform_records,"56":numeric_analysis,"57":forecast}.get(agent_id)
+        if validate:
+            validate(description)
+        result={"status":"requires_review","steps":[step]}
     pid=str(uuid.uuid4())
     with connection() as db:
         require_membership(db,uid,tenant)

@@ -1,6 +1,7 @@
 (()=> {
 const $=id=>document.getElementById(id);
-let token=null, generation=0;
+let token=null, generation=0, selectedAgent='';
+const draftAgents=new Map();
 function setSession(signedIn){document.body.dataset.signedIn=String(signedIn);document.dispatchEvent(new Event('aadhi-session'));}
 const status=$('account-status');
 async function api(path,method='GET',body){
@@ -9,10 +10,14 @@ async function api(path,method='GET',body){
  if(token)headers.Authorization='Bearer '+token;
  if(body!==undefined)headers['Content-Type']='application/json';
  const r=await fetch('/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
+ if(r.status===422||r.status===502){
+  const error=await r.json().catch(()=>null);
+  if(typeof error?.detail==='string')throw Error(error.detail);
+ }
  if(!r.ok){if(r.status===401&&requestToken&&token===requestToken)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
  return r.status===204?null:r.json();
 }
-function reset(){generation++;token=null;setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+function reset(){generation++;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
  for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
@@ -181,9 +186,34 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  $('jobs').append(list);
  const jobs=await api('tenants/'+encodeURIComponent(tenant)+'/jobs');
  if(g!==generation)return;
- for(const job of jobs){const el=document.createElement('article');el.className='agent';el.textContent=job.description+'\nStatus: '+job.status;const controls=document.createElement('div');
- for(const [label,action] of [['Generate plan',async()=>{await api('tenants/'+encodeURIComponent(tenant)+'/jobs/'+encodeURIComponent(job.id)+'/plans','POST');void updateOverview();await showPlans();}],['View plans',()=>showPlans()]]){
- const b=document.createElement('button');b.textContent=label;b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await action();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});controls.append(b);}
+ const [catalogue,capabilities]=await Promise.all([api('agents'),api('agents/capabilities')]).catch(()=>[[],{supported:[]}]);
+ if(g!==generation)return;
+ const supported=new Set(capabilities.supported);
+ for(const job of jobs){
+ const el=document.createElement('article');el.className='agent task-card';
+ const description=document.createElement('p');description.textContent=job.description;
+ const badge=document.createElement('small');badge.className='task-state';badge.textContent=job.status;
+ const controls=document.createElement('div');controls.className='task-actions';
+ const picker=document.createElement('label');picker.textContent='Planning mode';
+ const selection=document.createElement('select');
+ selection.add(new Option('AI planner',''));
+ for(const agent of catalogue){
+  if(supported.has(String(agent.id)))selection.add(new Option(agent.name,String(agent.id)));
+ }
+ selection.value=draftAgents.get(job.id)||'';
+ if(selection.selectedIndex<0)selection.value='';
+ picker.append(selection);
+ const feedback=document.createElement('p');feedback.className='task-feedback';feedback.setAttribute('role','status');
+ el.append(badge,description,picker);
+ for(const [label,action] of [['Generate plan',async()=>{
+  const body=selection.value?{agent_id:selection.value}:undefined;
+  await api('tenants/'+encodeURIComponent(tenant)+'/jobs/'+encodeURIComponent(job.id)+'/plans','POST',body);
+  void updateOverview();await showPlans();
+ }],['View plans',()=>showPlans()]]){
+ const b=document.createElement('button');b.textContent=label;b.type='button';b.addEventListener('click',async()=>{
+  b.disabled=true;feedback.textContent=label==='Generate plan'?'Preparing plan…':'Loading plans…';
+  try{await action();feedback.textContent='';}catch(e){if(g===generation)feedback.textContent=e.message;}finally{b.disabled=false;}
+ });controls.append(b);}
  const output=document.createElement('div');
  async function showPlans(){
  const plans=await api('tenants/'+encodeURIComponent(tenant)+'/jobs/'+encodeURIComponent(job.id)+'/plans');
@@ -193,7 +223,7 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  if(p.status==='requires_review'&&canManage){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'&&canManage){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');if(g===generation)status.textContent='Execution queued';void updateOverview();}catch(e){if(g===generation)status.textContent=e.message;}};section.append(b);section.append(schedules.form(p.id),applications.generateButton(p.id));}output.append(section);}
  if(!plans.length)output.textContent='No plans generated.';
  }
- el.append(controls,output);list.append(el);}
+ el.append(controls,feedback,output);list.append(el);}
  if(!jobs.length)list.textContent='No task drafts yet.';
 }
 
@@ -606,7 +636,10 @@ document.addEventListener('aadhi-agent-draft',event=>{
   status.textContent='Sign in or create an account to try this agent.';
   $('login').elements.email.focus();
  }
- description.value=event.detail;
+ selectedAgent=event.detail.id;
+ $('draft-agent').textContent='Selected agent: '+event.detail.name;
+ description.placeholder=event.detail.example;
+
  if(token)description.focus();
 });
 form('register',async body=>{
@@ -640,7 +673,9 @@ form('login',async body=>{
  try{await loadOrganizations();
  $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='Signed in. Tasks are saved as drafts.';$('tenant').focus();await refresh();}catch(err){reset();throw err;}
 });
-form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);await refresh();});
+form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');const draft=await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);
+ if(selectedAgent)draftAgents.set(draft.id,selectedAgent);
+ selectedAgent='';$('draft-agent').textContent='';$('description').placeholder='Describe the work you want to do';await refresh();});
 $('tenant').addEventListener('change',()=>refresh().catch(e=>status.textContent=e.message));
 $('logout').addEventListener('click',async()=>{try{await api('logout','POST');reset();}catch(e){reset();status.textContent='Signed out locally; server session revocation could not be confirmed.';}});
 })();

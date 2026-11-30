@@ -35,7 +35,8 @@ function render(){
    action.onclick=event=>{
     event.preventDefault();
     navigate(document.body.dataset.signedIn==='true'?'/tasks':'/workspace');
-    document.dispatchEvent(new CustomEvent('aadhi-agent-draft',{detail:'Use agent '+a.id+' ('+(a.name||a.id)+').\n\nDescribe the task and include the required inputs: '}));
+    const examples={'55':'{"records":[{"sales":10}],"columns":["sales"]}','56':'[10, 20, 30]','57':'{"history":[10,20,30],"periods":2}'};
+    document.dispatchEvent(new CustomEvent('aadhi-agent-draft',{detail:{id:String(a.id),name:a.name||a.id,example:examples[a.id]||'Describe the task and the result you expect'}}));
    };
    card.append(action);
   }

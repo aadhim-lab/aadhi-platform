@@ -201,16 +201,23 @@ def create_job(tenant_id:str,body:Draft,uid=Depends(current_user)):
 class Review(BaseModel):
     decision: str
 
+class PlanRequest(BaseModel):
+    agent_id: str = Field(pattern=r"^[0-9]{1,3}$")
+
 @app.post("/api/tenants/{tenant_id}/jobs/{job_id}/plans",status_code=201)
-def generate_plan(tenant_id:str,job_id:str,uid=Depends(current_user)):
+def generate_plan(tenant_id:str,job_id:str,body:PlanRequest|None=None,uid=Depends(current_user)):
     try:
-        return plans.create(uid,tenant_id,job_id,agents())
+        return plans.create(uid,tenant_id,job_id,agents(),body.agent_id if body else None)
     except PermissionError:
         raise HTTPException(403,"Tenant access denied")
     except LookupError:
         raise HTTPException(404,"Job not found")
+    except ValueError:
+        if body:
+            raise HTTPException(422,"The agent is unavailable or the draft has invalid inputs.")
+        raise HTTPException(502,"AI planning could not produce a valid plan. Choose a specific agent or retry.")
     except Exception:
-        raise HTTPException(502,"Planning unavailable or invalid model response")
+        raise HTTPException(502,"AI planning is temporarily unavailable. Choose a specific agent or retry.")
 
 @app.get("/api/tenants/{tenant_id}/jobs/{job_id}/plans")
 def get_plans(tenant_id:str,job_id:str,uid=Depends(current_user)):
