@@ -120,6 +120,28 @@ def update_member_role(tenant_id:str,body:MemberRoleChange,uid=Depends(current_u
         raise HTTPException(404,"Team member not found")
     return Response(status_code=204)
 
+class InviteTeammate(BaseModel):
+    email: str = Field(min_length=3,max_length=254)
+
+class RedeemInvitation(BaseModel):
+    code: str = Field(min_length=43,max_length=64)
+
+@app.post("/api/tenants/{tenant_id}/invitations",status_code=201)
+def invite_teammate(tenant_id:str,body:InviteTeammate,uid=Depends(current_user)):
+    try:
+        return identity.create_invitation(uid,tenant_id,body.email)
+    except PermissionError:
+        raise HTTPException(403,"Invitation creation denied")
+    except ValueError as exc:
+        raise HTTPException(409,str(exc))
+
+@app.post("/api/invitations/redeem")
+def redeem_invitation(body:RedeemInvitation,uid=Depends(current_user)):
+    try:
+        return identity.accept_invitation(uid,body.code)
+    except LookupError:
+        raise HTTPException(404,"Invitation is invalid or expired")
+
 @app.get("/api/tenants/{tenant_id}/jobs")
 def list_jobs(tenant_id:str,uid=Depends(current_user)):
     try:

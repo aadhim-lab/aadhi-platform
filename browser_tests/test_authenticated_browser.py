@@ -175,9 +175,24 @@ class AuthenticatedBrowserTests(unittest.TestCase):
 
     def verify_owner_can_change_role(self, page, team, tenant):
         email = uuid.uuid4().hex + "@example.test"
-        person = identity.register(email, "browser-test-password", "Role change fixture")
-        with connection() as db:
-            db.execute("INSERT INTO memberships VALUES (?,?,?)", (tenant, person["user_id"], "member"))
+        identity.register(email, "browser-test-password", "Role change fixture")
+        team.get_by_label("Teammate email").fill(email)
+        team.get_by_role("button", name="Create invitation").click()
+        code_field = team.get_by_label("Invitation code")
+        expect(code_field).to_be_visible()
+        recipient = page.context.new_page()
+        try:
+            recipient.goto(BASE)
+            login = recipient.locator("#login")
+            login.locator("[name=email]").fill(email)
+            login.locator("[name=password]").fill("browser-test-password")
+            login.get_by_role("button", name="Sign in").click()
+            recipient.get_by_text("Join an organization", exact=True).click()
+            recipient.get_by_label("Invitation code").fill(code_field.input_value())
+            recipient.get_by_role("button", name="Join organization").click()
+            expect(recipient.locator("#tenant")).to_have_value(tenant)
+        finally:
+            recipient.close()
         team.get_by_role("button", name="Refresh team").click()
         row = team.locator("li").filter(has_text=email)
         expect(row.locator("strong")).to_have_text("member")

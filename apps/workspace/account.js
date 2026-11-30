@@ -11,7 +11,7 @@ async function api(path,method='GET',body){
  if(!r.ok){if(r.status===401&&requestToken&&token===requestToken)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
  return r.status===204?null:r.json();
 }
-function reset(){generation++;token=null;$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();$('jobs').replaceChildren();$('draft').reset();status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+function reset(){generation++;token=null;$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();$('jobs').replaceChildren();$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
  $('jobs').replaceChildren();
@@ -75,7 +75,32 @@ function teamPanel(tenant,g,canEdit){
   finally{if(latest())refresh.disabled=false;}
  }
  refresh.onclick=load;
- panel.append(title,refresh,message,list);$('jobs').append(panel);
+ panel.append(title,refresh,message,list);
+ if(canEdit){
+  const invite=document.createElement('form');
+  const label=document.createElement('label');label.textContent='Teammate email';
+  const input=document.createElement('input');input.type='email';input.required=true;input.maxLength=254;
+  const submit=document.createElement('button');submit.textContent='Create invitation';
+  const feedback=document.createElement('p');feedback.setAttribute('role','status');
+  const result=document.createElement('label');result.textContent='Invitation code';
+  const code=document.createElement('input');code.readOnly=true;result.append(code);result.hidden=true;
+  label.append(input);invite.append(label,submit,feedback,result);
+  invite.onsubmit=async e=>{
+   e.preventDefault();
+   if(g!==generation||submit.disabled)return;
+   submit.disabled=true;result.hidden=true;code.value='';feedback.textContent='';
+   try{
+    const invitation=await api('tenants/'+encodeURIComponent(tenant)+'/invitations','POST',{email:input.value});
+    if(g===generation){
+     code.value=invitation.code;result.hidden=false;
+     feedback.textContent='Share this one-time code with the teammate. It expires in 24 hours.';
+    }
+   }catch(e){if(g===generation)feedback.textContent=e.message;}
+   finally{submit.disabled=false;}
+  };
+  panel.append(invite);
+ }
+ $('jobs').append(panel);
  void load();
 }
 
@@ -435,9 +460,28 @@ form('register',async body=>{
  login.elements.password.focus();
  status.textContent='Account created. Sign in to continue.';
 });
+async function loadOrganizations(selected){
+ const me=await api('me');
+ const select=$('tenant');
+ select.replaceChildren();
+ for(const tenant of me.tenants){
+  const option=document.createElement('option');
+  option.value=tenant.id;option.dataset.role=tenant.role;
+  option.textContent=tenant.name+' ('+tenant.role+')';select.append(option);
+ }
+ if(selected)select.value=selected;
+}
+form('join-team',async body=>{
+ const result=await api('invitations/redeem','POST',{code:body.code.trim()});
+ await loadOrganizations(result.tenant_id);
+ $('join-team').parentElement.open=false;
+ status.textContent='Organization joined.';
+ $('tenant').focus();
+ await refresh();
+});
 form('login',async body=>{
  const result=await api('login','POST',body);token=result.access_token;
- try{const me=await api('me');$('tenant').replaceChildren();for(const t of me.tenants){const o=document.createElement('option');o.value=t.id;o.dataset.role=t.role;o.textContent=t.name+' ('+t.role+')';$('tenant').append(o);}
+ try{await loadOrganizations();
  $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;status.textContent='Signed in. Tasks are saved as drafts.';$('tenant').focus();await refresh();}catch(err){reset();throw err;}
 });
 form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);await refresh();});

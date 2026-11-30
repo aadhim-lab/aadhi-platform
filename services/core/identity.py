@@ -79,3 +79,49 @@ def change_member_role(actor_id, tenant_id, email, role):
             "UPDATE memberships SET role=? WHERE tenant_id=? AND user_id=?",
             (role,tenant_id,member["user_id"]),
         )
+
+
+def create_invitation(owner_id, tenant_id, email):
+    email=email.strip().lower()
+    if not email or "@" not in email or len(email)>254:
+        raise ValueError("Invalid invitation email")
+    code=secrets.token_urlsafe(32)
+    expires_at=int(time.time())+86400
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if require_membership(db,owner_id,tenant_id)!="owner":
+            raise PermissionError("Organization owner required")
+        if db.execute(
+            """SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id
+               WHERE m.tenant_id=? AND u.email=?""",
+            (tenant_id,email),
+        ).fetchone():
+            raise ValueError("Account is already a member")
+        db.execute(
+            """INSERT INTO team_invitations(tenant_id,email,token_hash,expires_at) VALUES (?,?,?,?)
+               ON CONFLICT(tenant_id,email) DO UPDATE SET
+               token_hash=excluded.token_hash,expires_at=excluded.expires_at""",
+            (tenant_id,email,digest(code),expires_at),
+        )
+    return {"code":code,"expires_at":expires_at}
+
+
+def accept_invitation(user_id, code):
+    token_hash=digest(code.strip())
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        invitation=db.execute(
+            """SELECT i.tenant_id FROM team_invitations i JOIN users u ON u.email=i.email
+               WHERE u.id=? AND i.token_hash=? AND i.expires_at>?""",
+            (user_id,token_hash,int(time.time())),
+        ).fetchone()
+        if not invitation:
+            raise LookupError("Invitation is invalid or expired")
+        tenant_id=invitation["tenant_id"]
+        db.execute(
+            """INSERT INTO memberships(tenant_id,user_id,role) VALUES (?,?,'member')
+               ON CONFLICT(tenant_id,user_id) DO NOTHING""",
+            (tenant_id,user_id),
+        )
+        db.execute("DELETE FROM team_invitations WHERE token_hash=?",(token_hash,))
+    return {"tenant_id":tenant_id}

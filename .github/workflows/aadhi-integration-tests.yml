@@ -103,7 +103,7 @@ jobs:
               raise SystemExit("Restored account could not sign in")
           try:
               uid = identity.authenticate(token)
-              tenant = expected["tenants"][0]["id"]
+              tenant = expected["artifacts"][0]["tenant_id"]
               artifact_id = expected["artifacts"][0]["id"]
               if (not runtime.list_runs(uid, tenant)
                       or not scheduling.list_schedules(uid, tenant)

@@ -30,8 +30,25 @@ class ApiTests(unittest.TestCase):
                         {"email":"alice@example.test","role":"owner"}
                     ])
                     bob=client.get("/api/me",headers=b).json()["user_id"]
+                    invitations=f"/api/tenants/{tenant}/invitations"
+                    redeem="/api/invitations/redeem"
+                    recipient={"email":"BOB@example.test"}
+                    self.assertEqual(client.post(invitations,json=recipient,headers=b).status_code,403)
+                    issued=client.post(invitations,json=recipient,headers=a)
+                    self.assertEqual(issued.status_code,201)
+                    code=issued.json()["code"]
+                    self.assertEqual(client.post(redeem,json={"code":code},headers=a).status_code,404)
                     with connection() as db:
-                        db.execute("INSERT INTO memberships VALUES (?,?,?)",(tenant,bob,"member"))
+                        db.execute("UPDATE team_invitations SET expires_at=0 WHERE tenant_id=?",(tenant,))
+                    self.assertEqual(client.post(redeem,json={"code":code},headers=b).status_code,404)
+                    reissued=client.post(invitations,json=recipient,headers=a)
+                    self.assertEqual(reissued.status_code,201)
+                    self.assertEqual(client.post(redeem,json={"code":code},headers=b).status_code,404)
+                    payload={"code":reissued.json()["code"]}
+                    self.assertEqual(client.post(redeem,json=payload,headers=b).json(),{"tenant_id":tenant})
+                    self.assertEqual(client.post(redeem,json=payload,headers=b).status_code,404)
+                    self.assertEqual(client.post(invitations,json=recipient,headers=a).status_code,409)
+                    self.assertIn({"id":tenant,"name":"alice","role":"member"},client.get("/api/me",headers=b).json()["tenants"])
                     promote={"email":"bob@example.test","role":"admin"}
                     self.assertEqual(client.patch(roster,json=promote,headers=b).status_code,403)
                     self.assertEqual(client.patch(roster,json=promote,headers=a).status_code,204)

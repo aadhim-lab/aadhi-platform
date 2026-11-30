@@ -40,6 +40,13 @@ def initialize(path=None):
             role TEXT NOT NULL CHECK(role IN ('owner','admin','member')),
             PRIMARY KEY(tenant_id,user_id)
         );
+        CREATE TABLE IF NOT EXISTS team_invitations (
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            email TEXT NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            expires_at INTEGER NOT NULL,
+            PRIMARY KEY(tenant_id,email)
+        );
         CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY,
             user_id TEXT NOT NULL REFERENCES users(id),

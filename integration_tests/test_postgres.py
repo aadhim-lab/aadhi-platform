@@ -16,6 +16,8 @@ class PostgreSQLTests(unittest.TestCase):
                     module.initialize()
                 a = identity.register("pg@example.test","long-password-pg","PG")
                 uid, tid = a["user_id"], a["tenant_id"]
+                invitation = identity.create_invitation(uid, tid, "pg-member@example.test")
+                pg_member = identity.register("pg-member@example.test","long-password-member","Member")
                 job = jobs.create_draft(uid,tid,"Analyze")
                 with storage.connection() as db:
                     db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
@@ -27,6 +29,9 @@ class PostgreSQLTests(unittest.TestCase):
                 with patch.dict(os.environ,{"AADHI_ASSISTANT_DAILY_LIMIT":"2"}), patch.object(assistant.time,"time",return_value=86400):
                     assistant.reserve_usage(uid,tid)
             migrate(path)
+            self.assertEqual(identity.accept_invitation(pg_member["user_id"],invitation["code"]),{"tenant_id":tid})
+            with self.assertRaises(LookupError):
+                identity.accept_invitation(pg_member["user_id"],invitation["code"])
             with patch.dict(os.environ,{"AADHI_ASSISTANT_DAILY_LIMIT":"2"}), patch.object(assistant.time,"time",return_value=86400):
                 assistant.reserve_usage(uid,tid)
                 with self.assertRaisesRegex(RuntimeError,"quota"):
