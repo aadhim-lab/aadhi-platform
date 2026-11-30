@@ -19,7 +19,7 @@ async function refresh(){
  const updateOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
  const canManage=['owner','admin'].includes(role);
- if(canManage)teamPanel(tenant,g);
+ if(canManage)teamPanel(tenant,g,role==='owner');
  const schedules=schedulePanel(tenant,g,canManage,updateOverview);
  const applications=applicationPanel(tenant,g,updateOverview);
  await Promise.all([
@@ -31,28 +31,48 @@ async function refresh(){
  ]);
 }
 
-function teamPanel(tenant,g){
+function teamPanel(tenant,g,canEdit){
+ const path='tenants/'+encodeURIComponent(tenant)+'/members';
  const panel=document.createElement('section');panel.className='agent team-panel';
  const title=document.createElement('h3');title.textContent='Organization team';
  const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Refresh team';
  const message=document.createElement('p');message.setAttribute('role','status');
  const list=document.createElement('ul');list.className='team-list';
+ let request=0;
  async function load(){
-  if(g!==generation||refresh.disabled)return;
+  if(g!==generation)return;
+  const current=++request;
+  const latest=()=>g===generation&&current===request;
   refresh.disabled=true;message.textContent='Loading team…';
   list.replaceChildren();
   try{
-   const members=await api('tenants/'+encodeURIComponent(tenant)+'/members');
-   if(g!==generation)return;
+   const members=await api(path);
+   if(!latest())return;
    for(const member of members){
     const item=document.createElement('li');
     const email=document.createElement('span');email.textContent=member.email;
     const role=document.createElement('strong');role.textContent=member.role;
-    item.append(email,role);list.append(item);
+    item.append(email,role);
+    if(canEdit&&member.role!=='owner'){
+     const nextRole=member.role==='admin'?'member':'admin';
+     const change=document.createElement('button');
+     change.type='button';change.textContent='Change to '+nextRole;
+     change.setAttribute('aria-label','Change '+member.email+' to '+nextRole);
+     change.onclick=async()=>{
+      if(g!==generation||change.disabled)return;
+      if(!confirm('Change '+member.email+' to '+nextRole+'?'))return;
+      change.disabled=true;
+      try{await api(path,'PATCH',{email:member.email,role:nextRole});await load();}
+      catch(e){if(g===generation)message.textContent='Role change failed: '+e.message;}
+      finally{change.disabled=false;}
+     };
+     item.append(change);
+    }
+    list.append(item);
    }
    message.textContent=members.length===1?'1 member':members.length+' members';
-  }catch(e){if(g===generation)message.textContent='Team unavailable: '+e.message;}
-  finally{refresh.disabled=false;}
+  }catch(e){if(latest())message.textContent='Team unavailable: '+e.message;}
+  finally{if(latest())refresh.disabled=false;}
  }
  refresh.onclick=load;
  panel.append(title,refresh,message,list);$('jobs').append(panel);

@@ -1,3 +1,4 @@
+from typing import Literal
 from contextlib import asynccontextmanager
 from pathlib import Path
 import json
@@ -104,6 +105,20 @@ def organization_members(tenant_id:str,uid=Depends(current_user)):
         return identity.list_members(uid,tenant_id)
     except PermissionError:
         raise HTTPException(403,"Team access denied")
+
+class MemberRoleChange(BaseModel):
+    email: str = Field(min_length=3,max_length=254)
+    role: Literal["member","admin"]
+
+@app.patch("/api/tenants/{tenant_id}/members",status_code=204)
+def update_member_role(tenant_id:str,body:MemberRoleChange,uid=Depends(current_user)):
+    try:
+        identity.change_member_role(uid,tenant_id,body.email,body.role)
+    except PermissionError:
+        raise HTTPException(403,"Role change denied")
+    except LookupError:
+        raise HTTPException(404,"Team member not found")
+    return Response(status_code=204)
 
 @app.get("/api/tenants/{tenant_id}/jobs")
 def list_jobs(tenant_id:str,uid=Depends(current_user)):

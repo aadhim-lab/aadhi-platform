@@ -5,7 +5,7 @@ import uuid
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from services.core import artifacts
+from services.core import artifacts, identity
 from playwright.sync_api import sync_playwright, expect
 from services.core.storage import connection
 
@@ -44,6 +44,8 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             team = page.locator(".team-panel")
                             expect(team).to_contain_text(email)
                             expect(team.locator("li strong")).to_have_text("owner")
+                            if width == 360:
+                                self.verify_owner_can_change_role(page, team, account["tenant_id"])
                             tower=page.locator(".control-panel")
                             expect(tower).to_contain_text("Automation not stopped")
                             expect(page.get_by_role("status").filter(has_text="Runs unavailable")).to_be_visible()
@@ -170,3 +172,18 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         page.get_by_role("button", name="Sign out").click()
         expect(panel).to_have_count(0)
         self.assertEqual(page.request.get(f"{base}/browser/sessions", headers=headers).status, 401)
+
+    def verify_owner_can_change_role(self, page, team, tenant):
+        email = uuid.uuid4().hex + "@example.test"
+        person = identity.register(email, "browser-test-password", "Role change fixture")
+        with connection() as db:
+            db.execute("INSERT INTO memberships VALUES (?,?,?)", (tenant, person["user_id"], "member"))
+        team.get_by_role("button", name="Refresh team").click()
+        row = team.locator("li").filter(has_text=email)
+        expect(row.locator("strong")).to_have_text("member")
+        page.once("dialog", lambda dialog: dialog.accept())
+        row.get_by_role("button", name=f"Change {email} to admin").click()
+        expect(row.locator("strong")).to_have_text("admin")
+        page.once("dialog", lambda dialog: dialog.accept())
+        row.get_by_role("button", name=f"Change {email} to member").click()
+        expect(row.locator("strong")).to_have_text("member")

@@ -57,3 +57,25 @@ def list_members(user_id, tenant_id):
             (tenant_id,),
         )
         return [dict(row) for row in rows]
+
+
+def change_member_role(actor_id, tenant_id, email, role):
+    if role not in ("member","admin"):
+        raise ValueError("Unsupported role")
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if require_membership(db,actor_id,tenant_id)!="owner":
+            raise PermissionError("Organization owner required")
+        member=db.execute(
+            """SELECT m.user_id,m.role FROM memberships m JOIN users u ON u.id=m.user_id
+               WHERE m.tenant_id=? AND u.email=?""",
+            (tenant_id,email.strip().lower()),
+        ).fetchone()
+        if not member:
+            raise LookupError("Team member not found")
+        if member["role"]=="owner":
+            raise PermissionError("Owner membership is protected")
+        db.execute(
+            "UPDATE memberships SET role=? WHERE tenant_id=? AND user_id=?",
+            (role,tenant_id,member["user_id"]),
+        )
