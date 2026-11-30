@@ -1,4 +1,5 @@
 import os
+import re
 import uuid
 import unittest
 from pathlib import Path
@@ -27,11 +28,22 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             register.locator("[name=password]").fill(password)
                             register.get_by_role("button").click()
                             expect(page.locator("#account-status")).to_have_text("Account created. Sign in to continue.")
+                            runs_url = re.compile(r"/api/tenants/[^/]+/runs$")
+                            page.route(runs_url, lambda route: route.fulfill(status=503))
                             login=page.locator("#login")
                             login.locator("[name=email]").fill(email)
                             login.locator("[name=password]").fill(password)
                             login.get_by_role("button").click()
                             tower=page.locator(".control-panel")
+                            expect(tower).to_contain_text("Automation not stopped")
+                            expect(page.get_by_role("status").filter(has_text="Runs unavailable")).to_be_visible()
+                            page.unroute(runs_url)
+                            page.get_by_role("button", name="Refresh runs").click()
+                            expect(page.get_by_text("No execution runs yet.")).to_be_visible()
+                            page.once("dialog", lambda dialog: dialog.accept())
+                            page.get_by_role("button", name="Emergency stop").click()
+                            expect(tower).to_contain_text("Automation stopped")
+                            page.get_by_role("button", name="Resume automation").click()
                             expect(tower).to_contain_text("Automation not stopped")
                             expect(tower.locator(".control-metrics article")).to_have_count(5)
                             expect(tower.locator(".control-metrics article").filter(has_text="Browser sessions (all)").locator("strong")).to_have_text("0")
@@ -39,7 +51,6 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             expect(panel).to_contain_text("No browser sessions yet.")
                             panel.get_by_role("button",name="Reserve session").click()
                             expect(panel.locator(".browser-session")).to_have_count(1)
-                            tower.get_by_role("button",name="Refresh overview").click()
                             expect(tower.locator(".control-metrics article").filter(has_text="Browser sessions (all)").locator("strong")).to_have_text("1")
                             panel.get_by_role("button",name="Execution history").click()
                             expect(panel).to_contain_text("No execution reports.")
