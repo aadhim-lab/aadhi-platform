@@ -43,8 +43,23 @@ def transform_records(task):
                 raise ValueError("Expected bounded scalar values")
     return {"scope":"column_projection","count":len(rows),"columns":columns,"records":[{c:row[c] for c in columns} for row in rows]}
 
+def forecast(task):
+    """Explicit baseline forecast using least-squares linear trend."""
+    if not isinstance(task,str) or len(task)>10000:
+        raise ValueError("Invalid forecast input")
+    data=json.loads(task)
+    if not isinstance(data,dict) or set(data)!={"history","periods"}:
+        raise ValueError("Expected history and periods")
+    values,periods=data["history"],data["periods"]
+    if type(periods) is not int or not 1<=periods<=30 or not isinstance(values,list) or not 3<=len(values)<=500:
+        raise ValueError("Invalid forecast dimensions")
+    if any(type(v) not in (int,float) or abs(v)>1e100 or not math.isfinite(v) for v in values):
+        raise ValueError("Expected finite bounded history")
+    slope,intercept=statistics.linear_regression(range(len(values)),values)
+    return {"scope":"linear_trend_baseline","history_count":len(values),"forecast":[intercept+slope*i for i in range(len(values),len(values)+periods)],"slope":slope}
+
 def factory():
-    return AgentFactory([Capability("55",transform_records), Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
+    return AgentFactory([Capability("57",forecast), Capability("55",transform_records), Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
 
 def initialize():
     with connection() as db:
