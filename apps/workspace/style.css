@@ -118,3 +118,12 @@ nav a[aria-current]{background:var(--bg);box-shadow:inset 3px 0 var(--accent)}
 .tower-details section{min-width:0;border:1px solid var(--line);border-radius:12px;padding:14px}
 .tower-details h4{margin:0 0 8px}
 .tower-details ul{padding-left:20px;margin:0}
+
+nav a[aria-current="page"]{background:var(--bg);box-shadow:inset 3px 0 var(--accent)}
+nav a[hidden],#tenant-workspace[hidden]{display:none}
+#tenant-workspace{margin-bottom:12px}
+#account-status{font-size:.9rem;color:var(--muted)}
+#account-status:empty{display:none}
+#task-page #draft{margin-bottom:20px}
+#task-page #schedule-content{margin-top:20px}
+main>section[hidden]{display:none}

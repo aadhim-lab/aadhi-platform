@@ -17,7 +17,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
                             page = context.new_page()
                             errors=[]
                             page.on("pageerror", lambda error: errors.append(str(error)))
-                            page.goto(BASE, wait_until="domcontentloaded")
+                            page.goto(BASE+"/agents", wait_until="domcontentloaded")
                             logo = page.get_by_role("link", name="AADHI Workspace home").locator("img")
                             expect(logo).to_be_visible()
                             expect(logo).to_have_js_property("complete", True)

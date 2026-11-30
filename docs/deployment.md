@@ -82,3 +82,14 @@ binds to loopback.
 The current manual tunnel must stay connected for model access. Persistent
 tunnel credentials and deployment runner access are still staging prerequisites
 for unattended releases.
+
+### Automated private staging releases
+
+The GitHub staging workflow can roll out a verified `main` revision after the
+VPS 5 and hosted browser workflows pass. It runs on a dedicated VPS 1 runner
+with the `aadhi-vps1-staging` label. Before enabling it, provision that runner
+with access to the staging Docker project and ensure the VPS 2 tunnel stays
+available on VPS 1 loopback. Set the repository variable
+`AADHI_STAGING_AUTO_DEPLOY` to `true` only after those prerequisites are verified.
+Existing Compose project and volume names are reused. Public domains and DNS
+continue through their separate deployment and acceptance steps.

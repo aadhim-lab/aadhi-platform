@@ -1,0 +1,65 @@
+name: AADHI private staging rollout
+on:
+  workflow_run:
+    workflows: ["AADHI VPS integration"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: aadhi-vps1-staging
+  cancel-in-progress: false
+jobs:
+  staging:
+    if: >-
+      vars.AADHI_STAGING_AUTO_DEPLOY == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: [self-hosted, Linux, aadhi-vps1-staging]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Confirm both acceptance workflows passed for the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import time
+          from urllib.request import Request, urlopen
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["VERIFIED_SHA"]
+          base = os.environ["GITHUB_API_URL"] + "/repos/" + repo
+
+          def read(path):
+              request = Request(base + path, headers={
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json",
+              })
+              with urlopen(request, timeout=15) as response:
+                  return json.load(response)
+
+          deadline = time.monotonic() + 300
+          while time.monotonic() < deadline:
+              if read("/branches/main")["commit"]["sha"] != sha:
+                  raise SystemExit("A newer main revision is available; this rollout was superseded.")
+              runs = read("/actions/workflows/preview-tests.yml/runs?event=push&head_sha=" + sha)["workflow_runs"]
+              if runs and runs[0]["status"] == "completed":
+                  if runs[0]["conclusion"] != "success":
+                      raise SystemExit("Hosted browser and regression checks did not pass.")
+                  break
+              time.sleep(15)
+          else:
+              raise SystemExit("Hosted browser and regression checks did not finish in time.")
+          PY
+      - name: Deploy the verified revision to VPS 1
+        run: bash scripts/deploy_staging.sh

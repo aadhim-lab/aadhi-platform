@@ -30,9 +30,11 @@ function render(){
    const el=document.createElement(tag);el.textContent=value;card.append(el);
   }
   if(runnable){
-   const action=document.createElement('a');action.href='#account';action.textContent='Try in workspace';action.className='agent-action';
+   const action=document.createElement('a');action.href=document.body.dataset.signedIn==='true'?'/tasks':'/workspace';action.dataset.page='';action.textContent='Try in workspace';action.className='agent-action';
    action.setAttribute('aria-label','Try '+(a.name||a.id));
-   action.onclick=()=>{
+   action.onclick=event=>{
+    event.preventDefault();
+    navigate(document.body.dataset.signedIn==='true'?'/tasks':'/workspace');
     document.dispatchEvent(new CustomEvent('aadhi-agent-draft',{detail:'Use agent '+a.id+' ('+(a.name||a.id)+').\n\nDescribe the task and include the required inputs: '}));
    };
    card.append(action);
@@ -46,16 +48,32 @@ fetch('/api/agents').then(r=>{if(!r.ok)throw Error('Request failed');return r.js
 fetch('/api/agents/capabilities').then(r=>{if(!r.ok)throw Error();return r.json();})
  .then(data=>{supported=new Set(data.supported);if(agents.length)render();}).catch(()=>{});
 
+const pages={'/':'overview','/workspace':'account','/agents':'catalogue','/browser':'ai-browser','/tasks':'task-page','/runs':'run-page','/applications':'application-page','/team':'team-page'};
+const privatePages=new Set(['/tasks','/runs','/applications','/team']);
+const legacy={'#overview':'/','#account':'/workspace','#catalogue':'/agents','#ai-browser':'/browser'};
 function showProduct(){
- const browser=location.hash==='#ai-browser';
- document.querySelector('#ai-browser').hidden=!browser;
- for(const id of ['overview','account','catalogue']){
-  document.getElementById(id).hidden=browser;
- }
+ const requested=legacy[location.hash]||location.pathname;
+ const signedIn=document.body.dataset.signedIn==='true';
+ const path=privatePages.has(requested)&&!signedIn?'/workspace':requested;
+ const visible=pages[path]||pages['/'];
+ for(const id of Object.values(pages))document.getElementById(id).hidden=id!==visible;
  for(const link of document.querySelectorAll('nav a')){
-  if(link.hash===(location.hash||'#overview'))link.setAttribute('aria-current','location');
+  if(link.hasAttribute('data-auth'))link.hidden=!signedIn;
+  if(link.getAttribute('href')===path)link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
  }
 }
+function navigate(path){
+ if(location.pathname!==path||location.hash)history.pushState(null,'',path);
+ showProduct();
+ window.scrollTo(0,0);
+}
+document.addEventListener('click',event=>{
+ const link=event.target.closest('a[data-page]');
+ if(!link||event.defaultPrevented||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;
+ event.preventDefault();navigate(link.getAttribute('href'));
+});
+window.addEventListener('popstate',showProduct);
 window.addEventListener('hashchange',showProduct);
+document.addEventListener('aadhi-session',showProduct);
 showProduct();

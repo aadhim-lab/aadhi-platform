@@ -23,7 +23,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             page=context.new_page()
                             errors=[]
                             page.on("pageerror",lambda error:errors.append(str(error)))
-                            page.goto(BASE)
+                            page.goto(BASE+'/workspace')
                             email=uuid.uuid4().hex+"@example.test"
                             password="browser-test-password"
                             register=page.locator("#register")
@@ -41,13 +41,18 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             expect(login.locator("[name=password]")).to_be_focused()
                             login.locator("[name=password]").fill(password)
                             login.get_by_role("button").click()
+                            page.get_by_role("link", name="Team", exact=True).click()
                             team = page.locator(".team-panel")
                             expect(team).to_contain_text(email)
                             expect(team.locator("li strong")).to_have_text("owner")
                             if width == 360:
                                 self.verify_owner_can_change_role(page, team, account["tenant_id"])
+                            page.get_by_role("link", name="Control Tower", exact=True).click()
                             tower=page.locator(".control-panel")
                             expect(tower).to_contain_text("Automation not stopped")
+                            page.get_by_role("link", name="Execution Monitoring", exact=True).click()
+                            expect(page).to_have_url(re.compile(r"/runs$"))
+                            expect(tower).to_be_hidden()
                             expect(page.get_by_role("status").filter(has_text="Runs unavailable")).to_be_visible()
                             page.unroute(runs_url)
                             page.get_by_role("button", name="Refresh runs").click()
@@ -57,6 +62,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             expect(tower).to_contain_text("Automation stopped")
                             page.get_by_role("button", name="Resume automation").click()
                             expect(tower).to_contain_text("Automation not stopped")
+                            page.get_by_role("link", name="Control Tower", exact=True).click()
                             expect(tower.locator(".control-metrics article")).to_have_count(5)
                             expect(tower.locator(".control-metrics article").filter(has_text="Browser sessions (all)").locator("strong")).to_have_text("0")
                             page.get_by_role("button", name="AI assistant").click()
@@ -95,6 +101,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                 browser.close()
 
     def verify_recurring_schedule(self, page, tower, account):
+        page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         drafts = page.locator("#draft")
         drafts.locator("textarea").fill("Calculate descriptive statistics")
         with page.expect_response(lambda response: (
@@ -125,15 +132,19 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         schedules.get_by_role("button", name="Remove schedule").click()
         expect(schedules).to_contain_text("No recurring schedules yet.")
         expect(count).to_have_text("0")
+        page.get_by_role("link", name="Control Tower", exact=True).click()
         expect(tower.get_by_text("No upcoming schedules.")).to_be_visible()
+        page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         page.get_by_role("button", name="Queue execution").click()
         expect(page.locator("#account-status")).to_have_text("Execution queued")
         self.assertTrue(runtime.run_once())
+        page.get_by_role("link", name="Execution Monitoring", exact=True).click()
         monitor = page.locator(".run-panel")
         monitor.get_by_role("button", name="Refresh runs").click()
         expect(monitor).to_contain_text("succeeded")
         monitor.get_by_text("View step results", exact=True).click()
         expect(monitor.locator("pre")).to_contain_text('"mean": 2')
+        page.get_by_role("link", name="Control Tower", exact=True).click()
         tower.get_by_role("button", name="View failed runs").click()
         expect(monitor.get_by_label("Run status")).to_have_value("failed")
         expect(monitor).to_contain_text("No failed runs.")
@@ -153,7 +164,9 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             "digest": bundle["digest"], "status": "static_passed",
             "scope": "static_structure_only", "exit_code": 0,
         })
+        page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         expect(page.get_by_role("button", name="Generate application source")).to_be_visible()
+        page.get_by_role("link", name="Application Factory", exact=True).click()
         panel = page.get_by_role("heading", name="Application Factory").locator("..")
         panel.get_by_role("button", name="Refresh applications").click()
         expect(panel).to_contain_text(bundle["id"])
@@ -178,6 +191,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(page.locator(".team-panel")).to_have_count(0)
         expect(page.get_by_role("button", name="Emergency stop")).to_have_count(0)
         expect(page.get_by_role("button", name="Resume automation")).to_have_count(0)
+        page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         page.get_by_role("button", name="View plans").click()
         expect(page.get_by_text("Plan: approved")).to_be_visible()
         expect(page.get_by_role("button", name="Queue execution")).to_have_count(0)
@@ -213,7 +227,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(code_field).to_be_visible()
         recipient = page.context.new_page()
         try:
-            recipient.goto(BASE)
+            recipient.goto(BASE+'/workspace')
             login = recipient.locator("#login")
             login.locator("[name=email]").fill(email)
             login.locator("[name=password]").fill("browser-test-password")

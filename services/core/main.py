@@ -6,6 +6,7 @@ import sqlite3
 from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower
 
@@ -364,5 +365,15 @@ def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user))
 @app.get("/api/tenants/{tenant_id}/control-summary")
 def customer_control_summary(tenant_id:str,uid=Depends(current_user)):
     return automation_call(control_tower.summary,uid,tenant_id)
+
+@app.get("/workspace",include_in_schema=False)
+@app.get("/agents",include_in_schema=False)
+@app.get("/browser",include_in_schema=False)
+@app.get("/tasks",include_in_schema=False)
+@app.get("/runs",include_in_schema=False)
+@app.get("/applications",include_in_schema=False)
+@app.get("/team",include_in_schema=False)
+def workspace_page():
+    return FileResponse(ROOT / "apps/workspace/index.html")
 
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")

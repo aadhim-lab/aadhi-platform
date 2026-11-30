@@ -1,6 +1,7 @@
 (()=> {
 const $=id=>document.getElementById(id);
 let token=null, generation=0;
+function setSession(signedIn){document.body.dataset.signedIn=String(signedIn);document.dispatchEvent(new Event('aadhi-session'));}
 const status=$('account-status');
 async function api(path,method='GET',body){
  const requestToken=token;
@@ -11,10 +12,10 @@ async function api(path,method='GET',body){
  if(!r.ok){if(r.status===401&&requestToken&&token===requestToken)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
  return r.status===204?null:r.json();
 }
-function reset(){generation++;token=null;$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();$('jobs').replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+function reset(){generation++;token=null;setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
- $('jobs').replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
+ for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
  if(!tenant)return;
  const updateOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
@@ -171,7 +172,7 @@ function teamPanel(tenant,g,canEdit){
   panel.append(audit);
   void loadInvitations();
  }
- $('jobs').append(panel);
+ $('team-content').append(panel);
  void load();
 }
 
@@ -275,7 +276,7 @@ function applicationPanel(tenant,g,updateOverview){
   return control;
  }
  refresh.onclick=load;
- panel.append(title,intro,refresh,message,list);$('jobs').append(panel);
+ panel.append(title,intro,refresh,message,list);$('application-content').append(panel);
  void load();
  return {generateButton};
 }
@@ -364,7 +365,7 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
   button('Resume automation',()=>change(base+'/control/resume'))
  );
  results.textContent='Loading runs…';
- panel.append(title,controls,results);$('jobs').append(panel);
+ panel.append(title,controls,results);$('run-content').append(panel);
  await runs();
 }
 
@@ -396,7 +397,8 @@ function controlPanel(tenant,g){
     link.append(value,name);
     link.onclick=()=>{
      if(g!==generation)return;
-     const filter=$('jobs').querySelector('.run-status');
+     navigate('/runs');
+     const filter=$('run-content').querySelector('.run-status');
      if(!filter)return;
      filter.value=key;filter.dispatchEvent(new Event('change'));filter.focus();
     };
@@ -438,7 +440,7 @@ function controlPanel(tenant,g){
   finally{if(active())refreshButton.disabled=false;}
  }
  live.textContent='Loading overview…';
- refreshButton.onclick=load;masthead.append(heading,refreshButton);panel.append(masthead,live,output);$('jobs').append(panel);
+ refreshButton.onclick=load;masthead.append(heading,refreshButton);panel.append(masthead,live,output);$('tower-content').append(panel);
  void load();
  return load;
 }
@@ -510,7 +512,7 @@ function schedulePanel(tenant,g,canManage,updateOverview){
   return form;
  }
  refreshButton.onclick=load;
- panel.append(title,refreshButton,message,list);$('jobs').append(panel);
+ panel.append(title,refreshButton,message,list);$('schedule-content').append(panel);
  void load();
  return {form};
 }
@@ -636,7 +638,7 @@ form('join-team',async body=>{
 form('login',async body=>{
  const result=await api('login','POST',body);token=result.access_token;
  try{await loadOrganizations();
- $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;status.textContent='Signed in. Tasks are saved as drafts.';$('tenant').focus();await refresh();}catch(err){reset();throw err;}
+ $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='Signed in. Tasks are saved as drafts.';$('tenant').focus();await refresh();}catch(err){reset();throw err;}
 });
 form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);await refresh();});
 $('tenant').addEventListener('change',()=>refresh().catch(e=>status.textContent=e.message));
