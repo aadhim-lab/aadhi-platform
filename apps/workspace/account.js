@@ -17,16 +17,19 @@ async function refresh(){
  $('jobs').replaceChildren();
  if(!tenant)return;
  const updateOverview=controlPanel(tenant,g);
+ const role=$('tenant').selectedOptions[0]?.dataset.role;
+ const canManage=['owner','admin'].includes(role);
+ const schedules=schedulePanel(tenant,g,canManage,updateOverview);
  await Promise.all([
-  showJobs(tenant,g,updateOverview).catch(e=>{
-   if(g===generation)status.textContent='Task drafts unavailable: '+e.message;
-  }),
   monitorPanel(tenant,g,updateOverview),
-  browserPanel(tenant,g,updateOverview)
+  browserPanel(tenant,g,updateOverview),
+  showJobs(tenant,g,updateOverview,schedules,canManage).catch(e=>{
+   if(g===generation)status.textContent='Task drafts unavailable: '+e.message;
+  })
  ]);
 }
 
-async function showJobs(tenant,g,updateOverview){
+async function showJobs(tenant,g,updateOverview,schedules,canManage){
  const list=document.createElement('div');list.className='cards task-drafts';
  $('jobs').append(list);
  const jobs=await api('tenants/'+encodeURIComponent(tenant)+'/jobs');
@@ -40,7 +43,7 @@ async function showJobs(tenant,g,updateOverview){
  if(g!==generation)return;
  output.replaceChildren();
  for(const p of plans){const section=document.createElement('section');const heading=document.createElement('h4');heading.textContent='Plan: '+p.status;section.append(heading);const list=document.createElement('ol');for(const step of p.steps){const li=document.createElement('li');li.textContent='Agent '+step.agent_id+': '+step.task;list.append(li);}section.append(list);
- if(p.status==='requires_review'){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');if(g===generation)status.textContent='Execution queued';void updateOverview();}catch(e){if(g===generation)status.textContent=e.message;}};section.append(b);}output.append(section);}
+ if(p.status==='requires_review'){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');if(g===generation)status.textContent='Execution queued';void updateOverview();}catch(e){if(g===generation)status.textContent=e.message;}};section.append(b);if(canManage)section.append(schedules.form(p.id));}output.append(section);}
  if(!plans.length)output.textContent='No plans generated.';
  }
  el.append(controls,output);list.append(el);}
@@ -142,6 +145,78 @@ function controlPanel(tenant,g){
  return load;
 }
 
+function schedulePanel(tenant,g,canManage,updateOverview){
+ const base='tenants/'+encodeURIComponent(tenant);
+ const panel=document.createElement('section');panel.className='agent schedule-panel';
+ const title=document.createElement('h3');title.textContent='Recurring schedules';
+ const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.textContent='Refresh schedules';
+ const message=document.createElement('p');message.setAttribute('role','status');
+ const list=document.createElement('ul');list.className='schedule-list';
+ const active=()=>g===generation;
+ let request=0;
+ async function load(){
+  const current=++request;
+  refreshButton.disabled=true;
+  message.textContent='Loading schedules…';
+  try{
+   const rows=await api(base+'/schedules');
+   if(!active()||current!==request)return;
+   list.replaceChildren();
+   message.textContent=rows.length?'':'No recurring schedules yet.';
+   for(const row of rows){
+    const item=document.createElement('li');
+    const details=document.createElement('div');
+    const interval=document.createElement('strong');
+    interval.textContent='Every '+(row.interval_seconds%60===0?row.interval_seconds/60+' min':row.interval_seconds+' sec');
+    const next=document.createElement('p');
+    next.textContent='Scheduled for '+new Date(row.next_at*1000).toLocaleString();
+    const plan=document.createElement('small');plan.textContent='Plan '+row.plan_id;
+    details.append(interval,next,plan);item.append(details);
+    if(canManage){
+     const remove=document.createElement('button');remove.type='button';remove.textContent='Remove schedule';
+     remove.onclick=async()=>{
+      if(!active()||!confirm('Remove this recurring schedule?'))return;
+      remove.disabled=true;
+      try{
+       await api(base+'/schedules/'+encodeURIComponent(row.id),'DELETE');
+       if(active()){void updateOverview();await load();}
+      }catch(e){if(active())message.textContent=e.message;}
+      finally{remove.disabled=false;}
+     };
+     item.append(remove);
+    }
+    list.append(item);
+   }
+  }catch(e){if(active()&&current===request)message.textContent='Schedules unavailable: '+e.message;}
+  finally{if(active()&&current===request)refreshButton.disabled=false;}
+ }
+ function form(planId){
+  const form=document.createElement('form');form.className='schedule-form';
+  const label=document.createElement('label');label.textContent='Repeat every (minutes)';
+  const interval=document.createElement('input');
+  interval.type='number';interval.min='5';interval.max='43200';interval.step='1';interval.value='60';interval.required=true;
+  label.append(interval);
+  const submit=document.createElement('button');submit.type='submit';submit.textContent='Create schedule';
+  const feedback=document.createElement('p');feedback.setAttribute('role','status');
+  form.append(label,submit,feedback);
+  form.onsubmit=async e=>{
+   e.preventDefault();
+   if(!active()||submit.disabled)return;
+   submit.disabled=true;feedback.textContent='';
+   try{
+    await api(base+'/plans/'+encodeURIComponent(planId)+'/schedule','POST',{interval_seconds:interval.valueAsNumber*60});
+    if(active()){feedback.textContent='Schedule created.';void updateOverview();await load();}
+   }catch(e){if(active())feedback.textContent=e.message;}
+   finally{submit.disabled=false;}
+  };
+  return form;
+ }
+ refreshButton.onclick=load;
+ panel.append(title,refreshButton,message,list);$('jobs').append(panel);
+ void load();
+ return {form};
+}
+
 async function browserPanel(tenant,g,updateOverview){
  const panel=document.createElement('section');panel.className='agent browser-panel';
  const heading=document.createElement('h3');heading.textContent='AI Browser — offline preview';
@@ -220,7 +295,7 @@ function form(id,action){
 form('register',async body=>{await api('register','POST',body);status.textContent='Account created. Sign in to continue.';});
 form('login',async body=>{
  const result=await api('login','POST',body);token=result.access_token;
- try{const me=await api('me');$('tenant').replaceChildren();for(const t of me.tenants){const o=document.createElement('option');o.value=t.id;o.textContent=t.name+' ('+t.role+')';$('tenant').append(o);}
+ try{const me=await api('me');$('tenant').replaceChildren();for(const t of me.tenants){const o=document.createElement('option');o.value=t.id;o.dataset.role=t.role;o.textContent=t.name+' ('+t.role+')';$('tenant').append(o);}
  $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;status.textContent='Signed in. Tasks are saved as drafts.';await refresh();}catch(err){reset();throw err;}
 });
 form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);await refresh();});

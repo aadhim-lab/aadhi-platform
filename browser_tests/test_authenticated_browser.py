@@ -1,9 +1,11 @@
+import json
 import os
 import re
 import uuid
 import unittest
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from services.core.storage import connection
 
 BASE=os.environ.get("AADHI_TEST_URL","http://127.0.0.1:18081")
 
@@ -26,7 +28,9 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             register.locator("[name=tenant_name]").fill("Browser acceptance")
                             register.locator("[name=email]").fill(email)
                             register.locator("[name=password]").fill(password)
-                            register.get_by_role("button").click()
+                            with page.expect_response(lambda response: response.url.endswith("/api/register")) as registration:
+                                register.get_by_role("button").click()
+                            account = registration.value.json()
                             expect(page.locator("#account-status")).to_have_text("Account created. Sign in to continue.")
                             runs_url = re.compile(r"/api/tenants/[^/]+/runs$")
                             page.route(runs_url, lambda route: route.fulfill(status=503))
@@ -54,6 +58,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             expect(tower.locator(".control-metrics article").filter(has_text="Browser sessions (all)").locator("strong")).to_have_text("1")
                             panel.get_by_role("button",name="Execution history").click()
                             expect(panel).to_contain_text("No execution reports.")
+                            self.verify_recurring_schedule(page, tower, account)
                             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                             Path("test-reports").mkdir(exist_ok=True)
                             panel.screenshot(path=f"test-reports/auth-browser-{width}-light.png")
@@ -73,3 +78,34 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             context.close()
             finally:
                 browser.close()
+
+    def verify_recurring_schedule(self, page, tower, account):
+        drafts = page.locator("#draft")
+        drafts.locator("textarea").fill("Calculate descriptive statistics")
+        with page.expect_response(lambda response: (
+            response.url.endswith("/jobs") and response.request.method == "POST"
+        )) as draft:
+            drafts.get_by_role("button", name="Save task draft").click()
+        job_id = draft.value.json()["id"]
+        # Seed an approved numeric plan independently of any external model provider.
+        plan_id = str(uuid.uuid4())
+        with connection() as db:
+            db.execute(
+                "INSERT INTO plans(id,job_id,tenant_id,body,status,reviewed_by) VALUES (?,?,?,?,?,?)",
+                (plan_id, job_id, account["tenant_id"], json.dumps([{"agent_id": "56", "task": "[1,2,3]"}]),
+                 "approved", account["user_id"]),
+            )
+
+        page.get_by_role("button", name="View plans").click()
+        page.get_by_label("Repeat every (minutes)").fill("15")
+        page.get_by_role("button", name="Create schedule").click()
+        schedules = page.locator(".schedule-panel")
+        expect(schedules).to_contain_text("Every 15 min")
+        expect(schedules).to_contain_text(plan_id)
+        count = tower.locator(".control-metrics article").filter(has_text="Schedules").locator("strong")
+        expect(count).to_have_text("1")
+
+        page.once("dialog", lambda dialog: dialog.accept())
+        schedules.get_by_role("button", name="Remove schedule").click()
+        expect(schedules).to_contain_text("No recurring schedules yet.")
+        expect(count).to_have_text("0")
