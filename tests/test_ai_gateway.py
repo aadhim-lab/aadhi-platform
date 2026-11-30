@@ -111,3 +111,29 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(report["median_ms"],80)
         self.assertEqual(report["max_ms"],150)
         probe.assert_called_with("fixture",timeout=10)
+
+    def test_operator_reports_warmup_separately(self):
+        from scripts.check_ai_models import sample_model
+        from unittest.mock import call
+
+        warmup={"status":"passed","elapsed_ms":31000}
+        measured={"status":"passed","elapsed_ms":400}
+        with patch("scripts.check_ai_models.check",side_effect=[warmup,measured,measured]) as probe:
+            report=sample_model("fixture",samples=2,timeout=10,
+                                max_latency_ms=1000,warmup_timeout=120)
+        self.assertEqual(probe.call_args_list,[
+            call("fixture",timeout=120),call("fixture",timeout=10),call("fixture",timeout=10),
+        ])
+        self.assertEqual(report["warmup"],warmup)
+        self.assertEqual(report["status"],"passed")
+        self.assertEqual(report["median_ms"],400)
+
+    def test_operator_stops_after_failed_warmup(self):
+        from scripts.check_ai_models import sample_model
+
+        with patch("scripts.check_ai_models.check",return_value={"status":"failed","elapsed_ms":120000}) as probe:
+            report=sample_model("fixture",samples=3,timeout=10,warmup_timeout=120)
+        probe.assert_called_once_with("fixture",timeout=120)
+        self.assertEqual(report["status"],"failed")
+        self.assertEqual(report["results"],[])
+        self.assertIsNone(report["median_ms"])

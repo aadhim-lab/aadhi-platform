@@ -22,12 +22,21 @@ From an approved staging host, use the deployment's configured model route and
 run a low-volume probe against the private inference service.
 
 ```sh
-python -m scripts.check_ai_models --model qwen3:8b --samples 5 --timeout-seconds 30
+python -m scripts.check_ai_models --model qwen3:8b --samples 5 --timeout-seconds 30 --warmup-timeout-seconds 120
 ```
 
 The probe sends a fixed synthetic prompt and reports status and elapsed time per
-sample, median and maximum latency. Supply `--max-latency-ms` once a staging
+sample, median and maximum latency. The optional warm-up request is reported
+separately and is excluded from the latency threshold and measured samples.
+If warm-up fails, the probe exits before sending measured samples. Supply `--max-latency-ms` once a staging
 latency target has been agreed. The command exits with a failure status when any
 sample fails or exceeds the supplied limit. Save the output alongside the staging
 evidence. These sequential samples measure basic reachability and response time.
 Concurrent capacity requires a separate staging load test.
+
+On 30 November 2026, an operator verified local Ollama inference for `qwen3:8b`
+on VPS 2. The short request with thinking disabled took 31.11 seconds cold
+(30.48 seconds of model load) and 0.377 seconds warm (22 of 23 prompt tokens
+cached). These results describe those two local requests. The AADHI gateway
+uses its configured generation defaults. Verify the gateway path over the
+private staging network and assess concurrent capacity separately.
