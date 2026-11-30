@@ -38,6 +38,8 @@ python -m pip install -r requirements.txt httpx==0.28.1
 python -m unittest discover -s tests -v
 node --check apps/workspace/app.js
 node --check apps/workspace/account.js
+npm --prefix apps/workspace ci
+npm --prefix apps/workspace run build
 ```
 
 The [hosted workflow](.github/workflows/preview-tests.yml) runs Chromium acceptance

@@ -12,3 +12,5 @@ coverage/
 inventory.local.*
 
 infra/postgres/db-password.txt
+
+/apps/workspace/workspace-react.js

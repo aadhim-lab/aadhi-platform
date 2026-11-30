@@ -141,3 +141,17 @@ main>section[hidden]{display:none}
 .join-organization{margin-block:8px 14px}
 .join-organization form{display:grid;gap:8px;max-width:420px;margin-top:8px}
 .join-organization input{display:block;width:100%}
+
+.studio-intro{padding:clamp(24px,5vw,52px);border-radius:20px;color:#fff;background:linear-gradient(120deg,#1c2550,#4934a2);margin-bottom:24px}
+.studio-intro h1{font-size:clamp(2rem,5vw,3.5rem);line-height:1.03;letter-spacing:-.045em;margin:0}
+.studio-intro p{margin:12px 0 0;color:#e5e1ff}
+.studio-toolbar{display:flex;align-items:end;flex-wrap:wrap;gap:12px 24px;padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.studio-toolbar label{margin:0;font-weight:650}
+.studio-toolbar label:first-child{flex:1 1 225px;min-width:0}
+.studio-toolbar input[type="search"]{display:block;width:100%;margin-top:4px}
+.studio-toggle{display:flex;align-items:center;gap:8px;min-height:44px}
+.studio-toggle input{width:18px;height:18px}
+.studio-card{display:flex;flex-direction:column;align-items:flex-start;border-top:3px solid var(--line)}
+.studio-card small{color:var(--muted);font-size:.78rem;font-weight:700}
+.studio-status{font-size:.86rem;margin:0 0 12px}
+.studio-card .agent-action{margin-top:auto}

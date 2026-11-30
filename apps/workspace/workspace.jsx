@@ -1,0 +1,105 @@
+import React, {useEffect, useState} from 'react';
+import {createRoot} from 'react-dom/client';
+
+const links = [
+  ['/', 'Overview'], ['/workspace', 'Control Tower'], ['/agents', 'Agent Studio'],
+  ['/tasks', 'Tasks & schedules', true], ['/runs', 'Execution Monitoring', true],
+  ['/applications', 'Application Factory', true], ['/team', 'Team', true],
+  ['/browser', 'AI Browser'],
+];
+
+function Navigation() {
+  const [route, setRoute] = useState({path: location.pathname, signedIn: false});
+  useEffect(() => {
+    const onRoute = event => setRoute(event.detail);
+    document.addEventListener('aadhi-route', onRoute);
+    showProduct();
+    return () => document.removeEventListener('aadhi-route', onRoute);
+  }, []);
+  return <nav aria-label="Workspace">
+    {links.map(([path, name, restricted]) => (
+      (!restricted || route.signedIn) && <a key={path} data-page href={path}
+        aria-current={path === route.path ? 'page' : undefined}>{name}</a>
+    ))}
+  </nav>;
+}
+
+async function loadJson(path, signal) {
+  const response = await fetch(path, {signal});
+  if (!response.ok) throw new Error('Catalogue request failed');
+  return response.json();
+}
+
+const examples = {
+  '55': '{"records":[{"sales":10}],"columns":["sales"]}',
+  '56': '[10, 20, 30]',
+  '57': '{"history":[10,20,30],"periods":2}',
+};
+
+function Studio() {
+  const [catalogue, setCatalogue] = useState(null);
+  const [query, setQuery] = useState('');
+  const [onlyReady, setOnlyReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const request = new AbortController();
+    Promise.all([
+      loadJson('/api/agents', request.signal),
+      loadJson('/api/agents/capabilities', request.signal),
+    ]).then(([data, capabilities]) => {
+      setCatalogue({agents: Array.isArray(data) ? data : data.agents, supported: new Set(capabilities.supported)});
+    }).catch(error => {
+      if (error.name !== 'AbortError') setFailed(true);
+    });
+    return () => request.abort();
+  }, [attempt]);
+
+  const matches = catalogue?.agents.filter(agent =>
+    (!onlyReady || catalogue.supported.has(String(agent.id))) &&
+    JSON.stringify(agent).toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+
+  function tryAgent(agent) {
+    const id = String(agent.id);
+    navigate(document.body.dataset.signedIn === 'true' ? '/tasks' : '/workspace');
+    document.dispatchEvent(new CustomEvent('aadhi-agent-draft', {detail: {
+      id, name: agent.name || id, example: examples[id] || 'Describe the task and the result you expect',
+    }}));
+  }
+
+  return <>
+    <div className="studio-intro">
+      <h1>Agent Studio</h1>
+      <p>Find a specialist for your task, then prepare a run for review.</p>
+    </div>
+    <div className="studio-toolbar">
+      <label htmlFor="search">Search agents
+        <input id="search" type="search" placeholder="Name or category" value={query}
+          onChange={event => setQuery(event.target.value)} />
+      </label>
+      <label className="studio-toggle">
+        <input type="checkbox" checked={onlyReady} onChange={event => setOnlyReady(event.target.checked)} />
+        Available to run
+      </label>
+    </div>
+    <p id="status" role="status">{failed ? 'Catalogue unavailable.' :
+      catalogue ? matches.length + ' of ' + catalogue.agents.length + ' registered roles' : 'Loading catalogue…'}</p>
+    {failed && <button type="button" onClick={() => {setFailed(false);setAttempt(attempt + 1);}}>Retry catalogue</button>}
+    <div id="agents" className="cards">
+      {matches.map(agent => {
+        const available = catalogue.supported.has(String(agent.id));
+        return <article className="agent studio-card" key={agent.id} data-available={available}>
+          <small>{agent.category || 'Agent'}</small>
+          <h3>{agent.name || agent.id}</h3>
+          <p className="studio-status">{available ? 'Available for approved runs' : 'Planned capability'}</p>
+          {available && <button className="agent-action" type="button"
+            aria-label={'Try ' + (agent.name || agent.id)} onClick={() => tryAgent(agent)}>Try in workspace</button>}
+        </article>;
+      })}
+    </div>
+  </>;
+}
+
+createRoot(document.getElementById('workspace-sidebar')).render(<Navigation />);
+createRoot(document.getElementById('studio-root')).render(<Studio />);

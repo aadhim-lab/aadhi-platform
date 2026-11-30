@@ -12,3 +12,6 @@
 !agents/catalogue.json
 **/__pycache__
 **/*.pyc
+
+**/node_modules
+apps/workspace/workspace-react.js
