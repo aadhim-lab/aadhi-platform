@@ -1,4 +1,5 @@
 """Preview proxy service; never expose publicly or enable by default."""
+import base64
 import hmac
 import re
 import socketserver
@@ -41,6 +42,7 @@ class ProxyServer(socketserver.ThreadingMixIn,socketserver.TCPServer):
         if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}",token):
             raise ValueError("Strong proxy token required")
         self.authorization=("Bearer "+token).encode("ascii")
+        self.basic_authorization=b"Basic "+base64.b64encode(("aadhi:"+token).encode("ascii"))
         self.tunnel=handler
         self.slots=threading.BoundedSemaphore(8)
         super().__init__(("127.0.0.1",port),ProxyRequest)
@@ -65,8 +67,9 @@ class ProxyRequest(socketserver.BaseRequestHandler):
     def handle(self):
         try:
             authority,auth=read_request(self.request)
-            if not hmac.compare_digest(auth.encode("ascii"),self.server.authorization):
-                self.request.sendall(b"HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+            provided=auth.encode("ascii")
+            if not (hmac.compare_digest(provided,self.server.authorization) or hmac.compare_digest(provided,self.server.basic_authorization)):
+                self.request.sendall(b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"AADHI\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
                 return
             self.server.tunnel(self.request,authority)
         except (ValueError,OSError):
