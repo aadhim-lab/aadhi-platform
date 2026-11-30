@@ -2527,3 +2527,39 @@ The final platform must be reliable, secure, maintainable, scalable and suitable
 Start by inspecting the latest GitHub source code and CI execution results, then implement the next pending requirement.
 
 Do not restart development from scratch.
+
+## 42. Original AI Platform Browser Plan — Mandatory Scope Clarification
+
+AADHI is an integrated AI-native browser, universal AI platform, autonomous agent platform and application development ecosystem.
+
+### 42.1 Native AI Browser
+
+Support both a web-accessible AI workspace with secure remote browser execution and a native Chromium-based desktop browser. Native delivery is mandatory and can be phased. The desktop browser includes integrated AI, agent automation, session management, navigation, tabs, downloads, history and privacy controls. Windows is the proposed first release, followed by macOS and Linux according to the approved roadmap.
+
+### 42.2 Universal AI Hub
+
+Provide one interface for supported AI providers. Support customer-provided credentials (Bring Your Own Key), AADHI services through subscriptions and usage allowances, and private or customer-hosted models. Let customers select permitted models according to requirements, subscriptions and budgets while retaining provider-specific capabilities.
+
+### 42.3 Desktop and computer automation
+
+Support desktop application interaction, mouse and keyboard operations, authorized screen understanding, file and document operations, desktop workflows, existing application integration, repetitive business processes, approved local scripts, and remote or customer-hosted execution. Use a separately authorized local or remote runtime with scoped access to computers, credentials, private files and administrative functions. Require appropriate authorization for sensitive and destructive operations.
+
+### 42.4 Unified automation architecture
+
+Use shared orchestration, permissions, monitoring and execution where practical for browser and desktop tools, APIs, database connectors, MCP, files, schedules, events, conditions, multi-agent workflows and customer-hosted gateways.
+
+### 42.5 Independent agent execution
+
+Server-hosted agents must continue authorized operations when the browser closes, the user logs out, or the customer's computer shuts down. Show which local operations require an active device and handle disconnections safely.
+
+### 42.6 Single integrated product ecosystem
+
+Integrate the AI Browser, Universal AI Hub, AI Assistant, Master Orchestrator, Agent Studio, Agent Factory, Application Factory, Automation Engine, Integration Hub, Knowledge and Memory Services, Marketplace, Customer and Global Control Towers, and Subscription and Licensing Services. Normal hosted use must work without customers installing or configuring the individual backend components.
+
+### 42.7 Extensibility
+
+Support registration of new capabilities, connectors and models, along with custom agents. The platform must accommodate future requirements beyond the initial 159 roles, providers, integrations and application templates without a platform redesign.
+
+### 42.8 Scope preservation
+
+Deliver the native browser, desktop automation, multi-provider selection and independent execution incrementally within the existing repository and with appropriate security controls. Keep requirements from both the original browser plan and the master handoff in the traceability matrix. Explicitly track open requirements.

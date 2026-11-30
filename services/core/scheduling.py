@@ -45,7 +45,7 @@ def tick():
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         now=time.time()
-        rows=db.execute("SELECT * FROM schedules WHERE next_at<=? AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop) LIMIT 20",(now,)).fetchall()
+        rows=db.execute("SELECT * FROM schedules WHERE next_at<=? AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop) ORDER BY next_at, id LIMIT 20",(now,)).fetchall()
         for r in rows:
             try:
                 spawn(db,r["tenant_id"],r["plan_id"],r["owner"])

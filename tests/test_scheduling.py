@@ -1,5 +1,9 @@
+import json
 import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from services.core import storage,plans,runtime,identity,jobs,scheduling
@@ -31,3 +35,50 @@ class SchedulingTests(unittest.TestCase):
                 scheduling.event(uid,tid,"p","event-2")
             runtime.control(uid,tid,"resume")
             self.assertNotEqual(first,scheduling.event(uid,tid,"p","event-2"))
+
+    def test_cloud_worker_executes_schedule_after_logout(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            os.environ, {"AADHI_DB_PATH": folder + "/worker.db", "AADHI_DATABASE_URL": ""}
+        ):
+            storage.initialize()
+            plans.initialize()
+            runtime.initialize()
+            scheduling.initialize()
+            password = "long-worker-test-password"
+            account = identity.register("worker@example.test", password, "Worker test")
+            user, tenant = account["user_id"], account["tenant_id"]
+            token = identity.login("worker@example.test", password)
+            job = jobs.create_draft(user, tenant, "Analyze three numbers")
+            steps = json.dumps([{"agent_id": "56", "task": "[1,2,3]"}])
+            with storage.connection() as db:
+                db.execute(
+                    "INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
+                    ("worker-plan", job, tenant, steps, "approved"),
+                )
+            schedule = scheduling.schedule(user, tenant, "worker-plan", 300)
+            with storage.connection() as db:
+                db.execute("UPDATE schedules SET next_at=0 WHERE id=?", (schedule["id"],))
+            identity.logout(token)
+            self.assertIsNone(identity.authenticate(token))
+
+            with subprocess.Popen([sys.executable, "-m", "services.core.worker"]) as worker:
+                try:
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline:
+                        self.assertIsNone(worker.poll(), "Worker exited before executing the schedule")
+                        runs = runtime.list_runs(user, tenant)
+                        if runs and runs[0]["status"] == "succeeded":
+                            self.assertEqual(len(runs), 1)
+                            self.assertEqual(runs[0]["step"], 1)
+                            self.assertTrue(json.loads(runs[0]["results"]))
+                            break
+                        time.sleep(0.05)
+                    else:
+                        self.fail("The standalone worker did not complete the due schedule")
+                finally:
+                    worker.terminate()
+                    try:
+                        worker.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        worker.kill()
+                        worker.wait()
