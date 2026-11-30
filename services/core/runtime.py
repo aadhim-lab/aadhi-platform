@@ -92,6 +92,25 @@ def claim():
         db.execute("UPDATE execution_queue SET status='running',attempts=attempts+1,lease_until=?,lease_token=? WHERE id=?",(now+180,token,row["id"]))
         return {**dict(row),"lease_token":token,"attempts":row["attempts"]+1}
 
+def resolve_task(body,index,results):
+    """Only explicit same-run engineering-to-analytics column bindings."""
+    step=body["steps"][index]
+    if str(step["agent_id"])!="56":
+        return body
+    task=json.loads(step["task"])
+    if not isinstance(task,dict):
+        return body
+    if set(task)!={"from_step","column"} or type(task["from_step"]) is not int or not 0<=task["from_step"]<index or not isinstance(task["column"],str):
+        raise ValueError("Invalid result binding")
+    source=task["from_step"]
+    if str(body["steps"][source]["agent_id"])!="55" or len(results)!=index:
+        raise ValueError("Invalid source step")
+    previous=results[source]
+    if previous.get("scope")!="column_projection" or task["column"] not in previous["columns"]:
+        raise ValueError("Invalid source column")
+    resolved=json.dumps([record[task["column"]] for record in previous["records"]])
+    return {**body,"steps":[{**s,"task":resolved} if i==index else s for i,s in enumerate(body["steps"])]}
+
 def run_once(registry=None):
     registry=registry or factory()
     row=claim()
@@ -99,8 +118,9 @@ def run_once(registry=None):
         return False
     try:
         body=json.loads(row["body"])
-        result=registry.execute_step(body,row["step"])
-        results=json.loads(row["results"])+[result]
+        previous=json.loads(row["results"])
+        result=registry.execute_step(resolve_task(body,row["step"],previous),row["step"])
+        results=previous+[result]
         encoded=json.dumps(results)
         if len(encoded)>2_000_000:
             raise ValueError("Result limit exceeded")
