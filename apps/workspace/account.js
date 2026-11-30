@@ -11,7 +11,7 @@ async function api(path,method='GET',body){
  if(!r.ok){if(r.status===401&&requestToken&&token===requestToken)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
  return r.status===204?null:r.json();
 }
-function reset(){generation++;token=null;$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();$('jobs').replaceChildren();$('draft').reset();status.textContent='Sign in to manage task drafts.';}
+function reset(){generation++;token=null;$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();$('jobs').replaceChildren();$('draft').reset();status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
  $('jobs').replaceChildren();
@@ -22,7 +22,7 @@ async function refresh(){
  const schedules=schedulePanel(tenant,g,canManage,updateOverview);
  const applications=applicationPanel(tenant,g,updateOverview);
  await Promise.all([
-  monitorPanel(tenant,g,updateOverview),
+  monitorPanel(tenant,g,updateOverview,canManage),
   browserPanel(tenant,g,updateOverview),
   showJobs(tenant,g,updateOverview,schedules,applications,canManage).catch(e=>{
    if(g===generation)status.textContent='Task drafts unavailable: '+e.message;
@@ -44,7 +44,7 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  if(g!==generation)return;
  output.replaceChildren();
  for(const p of plans){const section=document.createElement('section');const heading=document.createElement('h4');heading.textContent='Plan: '+p.status;section.append(heading);const list=document.createElement('ol');for(const step of p.steps){const li=document.createElement('li');li.textContent='Agent '+step.agent_id+': '+step.task;list.append(li);}section.append(list);
- if(p.status==='requires_review'){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');if(g===generation)status.textContent='Execution queued';void updateOverview();}catch(e){if(g===generation)status.textContent=e.message;}};section.append(b);if(canManage)section.append(schedules.form(p.id),applications.generateButton(p.id));}output.append(section);}
+ if(p.status==='requires_review'&&canManage){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'&&canManage){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');if(g===generation)status.textContent='Execution queued';void updateOverview();}catch(e){if(g===generation)status.textContent=e.message;}};section.append(b);section.append(schedules.form(p.id),applications.generateButton(p.id));}output.append(section);}
  if(!plans.length)output.textContent='No plans generated.';
  }
  el.append(controls,output);list.append(el);}
@@ -135,7 +135,7 @@ function applicationPanel(tenant,g,updateOverview){
  return {generateButton};
 }
 
-async function monitorPanel(tenant,g,updateOverview){
+async function monitorPanel(tenant,g,updateOverview,canManage){
  const base='tenants/'+encodeURIComponent(tenant);
  const panel=document.createElement('section');panel.className='agent run-panel';
  const title=document.createElement('h3');title.textContent='Execution monitoring';
@@ -166,7 +166,7 @@ async function monitorPanel(tenant,g,updateOverview){
     const line=document.createElement('p');
     line.textContent=row.id+' — '+row.status+' · completed steps: '+row.step;
     item.append(line);
-    if(['queued','running'].includes(row.status)){
+    if(canManage&&['queued','running'].includes(row.status)){
      item.append(button('Cancel run',()=>change(base+'/runs/'+encodeURIComponent(row.id)+'/cancel')));
     }
     results.append(item);
@@ -178,8 +178,8 @@ async function monitorPanel(tenant,g,updateOverview){
   void updateOverview();
   await runs();
  }
- controls.append(
-  button('Refresh runs',runs),
+ controls.append(button('Refresh runs',runs));
+ if(canManage)controls.append(
   button('Emergency stop',async()=>{
    if(confirm('Cancel active runs and stop new execution for this organization?')){
     await change(base+'/control/stop');
@@ -373,15 +373,23 @@ async function browserPanel(tenant,g,updateOverview){
 
 function form(id,action){
  $(id).addEventListener('submit',async e=>{
- e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;
- try{await action(Object.fromEntries(new FormData(f)));f.reset();}catch(err){status.textContent=err.message;}finally{b.disabled=false;}
+ e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');
+ if(b.disabled)return;
+ b.disabled=true;f.setAttribute('aria-busy','true');
+ try{await action(Object.fromEntries(new FormData(f)));f.reset();}catch(err){status.textContent=err.message;}finally{b.disabled=false;f.removeAttribute('aria-busy');}
  });
 }
-form('register',async body=>{await api('register','POST',body);status.textContent='Account created. Sign in to continue.';});
+form('register',async body=>{
+ await api('register','POST',body);
+ const login=$('login');
+ login.elements.email.value=body.email;
+ login.elements.password.focus();
+ status.textContent='Account created. Sign in to continue.';
+});
 form('login',async body=>{
  const result=await api('login','POST',body);token=result.access_token;
  try{const me=await api('me');$('tenant').replaceChildren();for(const t of me.tenants){const o=document.createElement('option');o.value=t.id;o.dataset.role=t.role;o.textContent=t.name+' ('+t.role+')';$('tenant').append(o);}
- $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;status.textContent='Signed in. Tasks are saved as drafts.';await refresh();}catch(err){reset();throw err;}
+ $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;status.textContent='Signed in. Tasks are saved as drafts.';$('tenant').focus();await refresh();}catch(err){reset();throw err;}
 });
 form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);await refresh();});
 $('tenant').addEventListener('change',()=>refresh().catch(e=>status.textContent=e.message));

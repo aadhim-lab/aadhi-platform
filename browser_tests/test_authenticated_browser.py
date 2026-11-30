@@ -37,7 +37,8 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             runs_url = re.compile(r"/api/tenants/[^/]+/runs$")
                             page.route(runs_url, lambda route: route.fulfill(status=503))
                             login=page.locator("#login")
-                            login.locator("[name=email]").fill(email)
+                            expect(login.locator("[name=email]")).to_have_value(email)
+                            expect(login.locator("[name=password]")).to_be_focused()
                             login.locator("[name=password]").fill(password)
                             login.get_by_role("button").click()
                             tower=page.locator(".control-panel")
@@ -75,6 +76,8 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             expect(page.locator("#tenant-workspace")).to_be_hidden()
                             expect(panel).to_have_count(0)
                             expect(tower).to_have_count(0)
+                            if width == 360:
+                                self.verify_member_permissions(page, account, email, password)
                             self.assertEqual(errors,[])
                         finally:
                             context.close()
@@ -134,3 +137,31 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         panel.get_by_text("index.html", exact=True).click()
         expect(panel.locator("pre")).to_have_text(markup)
         expect(panel.get_by_role("heading", name="Generated preview")).to_have_count(0)
+
+    def verify_member_permissions(self, page, account, email, password):
+        tenant, user = account["tenant_id"], account["user_id"]
+        with connection() as db:
+            db.execute("UPDATE memberships SET role='member' WHERE tenant_id=? AND user_id=?", (tenant, user))
+        login = page.locator("#login")
+        login.locator("[name=email]").fill(email)
+        login.locator("[name=password]").fill(password)
+        with page.expect_response(lambda response: response.url.endswith("/api/login")) as response:
+            login.get_by_role("button", name="Sign in").click()
+        token = response.value.json()["access_token"]
+        expect(page.locator("#tenant option:checked")).to_contain_text("(member)")
+        expect(page.get_by_role("button", name="Emergency stop")).to_have_count(0)
+        expect(page.get_by_role("button", name="Resume automation")).to_have_count(0)
+        page.get_by_role("button", name="View plans").click()
+        expect(page.get_by_text("Plan: approved")).to_be_visible()
+        expect(page.get_by_role("button", name="Queue execution")).to_have_count(0)
+        expect(page.get_by_role("button", name="Generate application source")).to_have_count(0)
+
+        base = f"{BASE}/api/tenants/{tenant}"
+        headers = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(page.request.post(f"{base}/control/stop", headers=headers).status, 403)
+        panel = page.locator(".browser-panel")
+        panel.get_by_role("button", name="Reserve session").click()
+        expect(panel.get_by_role("button", name="Close session")).to_have_count(1)
+        page.get_by_role("button", name="Sign out").click()
+        expect(panel).to_have_count(0)
+        self.assertEqual(page.request.get(f"{base}/browser/sessions", headers=headers).status, 401)

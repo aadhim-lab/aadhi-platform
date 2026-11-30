@@ -71,3 +71,10 @@ input,textarea,select{min-width:0}
 .application-item details{margin-top:12px}
 .application-item summary{cursor:pointer;color:var(--accent)}
 .application-item pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--bg);border-radius:10px}
+
+.auth-card{padding:clamp(16px,3vw,24px);border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+.auth-card h3{margin:0 0 4px}
+.field-hint{display:block;margin-top:6px;color:var(--muted);font-size:.875rem}
+.tenant-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.tenant-toolbar>div{flex:1 1 230px;min-width:0}
+.tenant-toolbar label{font-weight:650}
