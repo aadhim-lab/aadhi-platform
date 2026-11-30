@@ -89,3 +89,16 @@ input,textarea,select{min-width:0}
 
 .run-controls{align-items:end}
 .run-controls label{margin:0}
+
+.layout>aside{background:var(--panel);border-right:1px solid var(--line)}
+nav a[aria-current]{background:var(--bg);box-shadow:inset 3px 0 var(--accent)}
+.agent[data-available="true"]{border-top:3px solid var(--accent)}
+.agent-action{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+#ai-browser[hidden],main>section[hidden]{display:none}
+#ai-browser .browser-shell{grid-template-columns:minmax(0,1fr)}
+.assistant-launcher{position:fixed;z-index:2;right:clamp(12px,3vw,36px);bottom:16px;background:var(--accent);color:var(--bg);font-weight:700;box-shadow:0 8px 24px #0003}
+.assistant-dialog{width:min(calc(100% - 32px),520px);max-height:85dvh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:clamp(16px,4vw,28px)}
+.assistant-dialog::backdrop{background:#0d153680}
+.assistant-dialog form{display:grid;gap:12px}
+.assistant-dialog form[hidden]{display:none}
+.assistant-dialog textarea,.assistant-dialog select{width:100%;font:inherit}

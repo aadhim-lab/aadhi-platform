@@ -78,6 +78,16 @@ def readiness():
 def agents():
     return json.loads((ROOT / "agents/catalogue.json").read_text(encoding="utf-8"))
 
+@app.get("/api/agents/capabilities")
+def agent_capabilities():
+    registry=runtime.factory()
+    return {
+        "supported": [
+            str(agent["id"]) for agent in agents()
+            if registry.prepare({"status":"approved","steps":[{"agent_id":str(agent["id"])}]})["status"]=="ready"
+        ]
+    }
+
 @app.post("/api/register", status_code=201)
 def register(body: Registration):
     try:
