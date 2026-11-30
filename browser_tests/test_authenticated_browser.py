@@ -188,7 +188,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             login.locator("[name=password]").fill("browser-test-password")
             login.get_by_role("button", name="Sign in").click()
             recipient.get_by_text("Join an organization", exact=True).click()
-            recipient.get_by_label("Invitation code").fill(code_field.input_value())
+            recipient.locator("#join-team").get_by_label("Invitation code").fill(code_field.input_value())
             recipient.get_by_role("button", name="Join organization").click()
             expect(recipient.locator("#tenant")).to_have_value(tenant)
         finally:
