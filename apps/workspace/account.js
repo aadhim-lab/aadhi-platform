@@ -20,16 +20,17 @@ async function refresh(){
  const role=$('tenant').selectedOptions[0]?.dataset.role;
  const canManage=['owner','admin'].includes(role);
  const schedules=schedulePanel(tenant,g,canManage,updateOverview);
+ const applications=applicationPanel(tenant,g,updateOverview);
  await Promise.all([
   monitorPanel(tenant,g,updateOverview),
   browserPanel(tenant,g,updateOverview),
-  showJobs(tenant,g,updateOverview,schedules,canManage).catch(e=>{
+  showJobs(tenant,g,updateOverview,schedules,applications,canManage).catch(e=>{
    if(g===generation)status.textContent='Task drafts unavailable: '+e.message;
   })
  ]);
 }
 
-async function showJobs(tenant,g,updateOverview,schedules,canManage){
+async function showJobs(tenant,g,updateOverview,schedules,applications,canManage){
  const list=document.createElement('div');list.className='cards task-drafts';
  $('jobs').append(list);
  const jobs=await api('tenants/'+encodeURIComponent(tenant)+'/jobs');
@@ -43,11 +44,95 @@ async function showJobs(tenant,g,updateOverview,schedules,canManage){
  if(g!==generation)return;
  output.replaceChildren();
  for(const p of plans){const section=document.createElement('section');const heading=document.createElement('h4');heading.textContent='Plan: '+p.status;section.append(heading);const list=document.createElement('ol');for(const step of p.steps){const li=document.createElement('li');li.textContent='Agent '+step.agent_id+': '+step.task;list.append(li);}section.append(list);
- if(p.status==='requires_review'){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');if(g===generation)status.textContent='Execution queued';void updateOverview();}catch(e){if(g===generation)status.textContent=e.message;}};section.append(b);if(canManage)section.append(schedules.form(p.id));}output.append(section);}
+ if(p.status==='requires_review'){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');if(g===generation)status.textContent='Execution queued';void updateOverview();}catch(e){if(g===generation)status.textContent=e.message;}};section.append(b);if(canManage)section.append(schedules.form(p.id),applications.generateButton(p.id));}output.append(section);}
  if(!plans.length)output.textContent='No plans generated.';
  }
  el.append(controls,output);list.append(el);}
  if(!jobs.length)list.textContent='No task drafts yet.';
+}
+
+function applicationPanel(tenant,g,updateOverview){
+ const base='tenants/'+encodeURIComponent(tenant);
+ const path=base+'/artifacts';
+ const active=()=>g===generation;
+ const panel=document.createElement('section');panel.className='agent application-panel';
+ const title=document.createElement('h3');title.textContent='Application Factory';
+ const intro=document.createElement('p');
+ intro.textContent='Inspect generated source and recorded static checks. Run or deploy source only after the required review and validation.';
+ const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Refresh applications';
+ const message=document.createElement('p');message.setAttribute('role','status');
+ const list=document.createElement('div');list.className='application-list';
+ let request=0;
+ async function load(){
+  if(!active())return;
+  const current=++request;
+  const latest=()=>active()&&current===request;
+  refresh.disabled=true;message.textContent='Loading applications…';
+  try{
+   const rows=await api(path);
+   if(!latest())return;
+   list.replaceChildren(...rows.map(applicationCard));
+   message.textContent=rows.length?'':'No generated applications yet.';
+  }catch(e){if(latest())message.textContent='Applications unavailable: '+e.message;}
+  finally{if(latest())refresh.disabled=false;}
+ }
+ function applicationCard(row){
+  const item=document.createElement('article');item.className='application-item';
+  const name=document.createElement('h4');name.textContent='Source bundle '+row.id;
+  const review=document.createElement('button');review.type='button';review.textContent='Inspect bundle';
+  const output=document.createElement('div');output.setAttribute('aria-live','polite');
+  review.onclick=async()=>{
+   if(!active())return;
+   review.disabled=true;output.textContent='Loading source and checks…';
+   const artifact=path+'/'+encodeURIComponent(row.id);
+   try{
+    const [bundle,reports]=await Promise.all([api(artifact),api(artifact+'/validations')]);
+    if(!active()||!item.isConnected)return;
+    const files=JSON.parse(bundle.files);
+    const evidence=document.createElement('p');evidence.textContent='SHA-256 '+bundle.digest;
+    const checks=document.createElement('p');
+    checks.textContent=reports.length?'Recorded static checks':'No static checks recorded.';
+    output.replaceChildren(evidence,checks);
+    for(const report of reports){
+     const line=document.createElement('p');
+     line.textContent=(report.status==='static_passed'?'Static structure passed':'Static validation failed')+' · '+report.created_at;
+     output.append(line);
+    }
+    for(const [filename,source] of Object.entries(files)){
+     const file=document.createElement('details');
+     const label=document.createElement('summary');label.textContent=filename;
+     const content=document.createElement('pre');content.textContent=source;
+     file.append(label,content);output.append(file);
+    }
+   }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
+   finally{review.disabled=false;}
+  };
+  item.append(name,review,output);
+  return item;
+ }
+ function generateButton(planId){
+  const button=document.createElement('button');button.type='button';button.textContent='Generate application source';
+  const feedback=document.createElement('p');feedback.setAttribute('role','status');
+  const control=document.createElement('div');
+  button.onclick=async()=>{
+   if(!active())return;
+   button.disabled=true;feedback.textContent='Generating application source…';
+   try{
+    const result=await api(base+'/plans/'+encodeURIComponent(planId)+'/artifacts','POST');
+    if(active()){
+     feedback.textContent='Source bundle generated: '+result.id;
+     void updateOverview();await load();
+    }
+   }catch(e){if(active())feedback.textContent='Source generation failed: '+e.message;}
+   finally{button.disabled=false;}
+  };
+  control.append(button,feedback);
+  return control;
+ }
+ refresh.onclick=load;
+ panel.append(title,intro,refresh,message,list);$('jobs').append(panel);
+ void load();
+ return {generateButton};
 }
 
 async function monitorPanel(tenant,g,updateOverview){

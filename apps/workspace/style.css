@@ -63,3 +63,11 @@ input,textarea,select{min-width:0}
  .hero{grid-template-columns:minmax(0,1fr)}
  .hero-mark{display:none}
 }
+
+.application-panel{grid-column:1/-1;min-width:0}
+.application-list{display:grid;gap:12px}
+.application-item{padding:12px;border:1px solid var(--line);border-radius:10px}
+.application-item h4{margin-top:0}
+.application-item details{margin-top:12px}
+.application-item summary{cursor:pointer;color:var(--accent)}
+.application-item pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--bg);border-radius:10px}

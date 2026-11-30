@@ -4,6 +4,8 @@ import re
 import uuid
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from services.core import artifacts
 from playwright.sync_api import sync_playwright, expect
 from services.core.storage import connection
 
@@ -109,3 +111,26 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         schedules.get_by_role("button", name="Remove schedule").click()
         expect(schedules).to_contain_text("No recurring schedules yet.")
         expect(count).to_have_text("0")
+        self.verify_application_bundle(page, account, plan_id)
+
+    def verify_application_bundle(self, page, account, plan_id):
+        tenant, user = account["tenant_id"], account["user_id"]
+        markup = "<h1>Generated preview</h1>"
+        with patch.object(artifacts, "blueprint", return_value={"title": "Preview"}), patch.object(
+            artifacts, "source", return_value={"files": {"index.html": markup}}
+        ):
+            bundle = artifacts.create(user, tenant, plan_id)
+        artifacts.record_validation(user, tenant, bundle["id"], {
+            "digest": bundle["digest"], "status": "static_passed",
+            "scope": "static_structure_only", "exit_code": 0,
+        })
+        expect(page.get_by_role("button", name="Generate application source")).to_be_visible()
+        panel = page.get_by_role("heading", name="Application Factory").locator("..")
+        panel.get_by_role("button", name="Refresh applications").click()
+        expect(panel).to_contain_text(bundle["id"])
+        panel.get_by_role("button", name="Inspect bundle").click()
+        expect(panel).to_contain_text(bundle["digest"])
+        expect(panel).to_contain_text("Static structure passed")
+        panel.get_by_text("index.html", exact=True).click()
+        expect(panel.locator("pre")).to_have_text(markup)
+        expect(panel.get_by_role("heading", name="Generated preview")).to_have_count(0)
