@@ -231,9 +231,9 @@ def execute_plan(tenant_id:str,plan_id:str,uid=Depends(current_user)):
         raise HTTPException(409,"Plan contains unavailable capabilities")
 
 @app.get("/api/tenants/{tenant_id}/runs")
-def execution_runs(tenant_id:str,uid=Depends(current_user)):
+def execution_runs(tenant_id:str,uid=Depends(current_user),status:Literal['queued','running','succeeded','failed','cancelled'] | None=None):
     try:
-        return runtime.list_runs(uid,tenant_id)
+        return runtime.list_runs(uid,tenant_id,status=status)
     except PermissionError:
         raise HTTPException(403,"Tenant access denied")
 

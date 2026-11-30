@@ -149,10 +149,15 @@ def run_once(registry=None):
             db.execute("UPDATE execution_queue SET status=?,available_at=?,lease_until=NULL,lease_token=NULL,error='Capability execution failed' WHERE id=? AND lease_token=?",(status,time.time()+min(60,2**row["attempts"]),row["id"],row["lease_token"]))
     return True
 
-def list_runs(uid,tenant):
+def list_runs(uid,tenant,*,status=None):
     with connection() as db:
         require_membership(db,uid,tenant)
-        return [dict(r) for r in db.execute("SELECT id,plan_id,status,step,attempts,error,results FROM execution_queue WHERE tenant_id=? ORDER BY available_at DESC LIMIT 100",(tenant,))]
+        query="SELECT id,plan_id,status,step,attempts,error,results FROM execution_queue WHERE tenant_id=?"
+        params=(tenant,)
+        if status is not None:
+            query+=" AND status=?"
+            params+=(status,)
+        return [dict(row) for row in db.execute(query+" ORDER BY available_at DESC,id LIMIT 100",params)]
 
 def control(uid,tenant,action,rid=None):
     with connection() as db:

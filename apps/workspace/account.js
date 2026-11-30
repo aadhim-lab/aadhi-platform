@@ -285,6 +285,12 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
  const panel=document.createElement('section');panel.className='agent run-panel';
  const title=document.createElement('h3');title.textContent='Execution monitoring';
  const controls=document.createElement('div');controls.className='run-controls';
+ const filterLabel=document.createElement('label');filterLabel.textContent='Run status';
+ const filter=document.createElement('select');filter.className='run-status';
+ for(const [value,label] of [['','All statuses'],['queued','Queued'],['running','Running'],['succeeded','Succeeded'],['failed','Failed'],['cancelled','Cancelled']]){
+  const option=document.createElement('option');option.value=value;option.textContent=label;filter.append(option);
+ }
+ filterLabel.append(filter);
  const results=document.createElement('div');results.setAttribute('role','status');
  let request=0;
  function button(label,action){
@@ -302,10 +308,10 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
   const current=++request;
   const active=()=>g===generation&&current===request;
   try{
-   const rows=await api(base+'/runs');
+   const rows=await api(base+'/runs'+(filter.value?'?status='+encodeURIComponent(filter.value):''));
    if(!active())return;
    results.replaceChildren();
-   if(!rows.length)results.textContent='No execution runs yet.';
+   if(!rows.length)results.textContent=filter.value?'No '+filter.value+' runs.':'No execution runs yet.';
    for(const row of rows){
     const item=document.createElement('div');
     const line=document.createElement('p');
@@ -347,7 +353,8 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
   void updateOverview();
   await runs();
  }
- controls.append(button('Refresh runs',runs));
+ filter.onchange=runs;
+ controls.append(filterLabel,button('Refresh runs',runs));
  if(canManage)controls.append(
   button('Emergency stop',async()=>{
    if(confirm('Cancel active runs and stop new execution for this organization?')){
@@ -390,6 +397,16 @@ function controlPanel(tenant,g){
    const reset=document.createElement('p');reset.textContent='Resets: '+new Date(usage.reset_at*1000).toISOString().replace('T',' ').slice(0,16)+' UTC';
    usagePanel.append(usageTitle,usageText,meter,reset);output.append(usagePanel);
    const runs=document.createElement('p');runs.textContent=['queued','running','succeeded','failed','cancelled'].map(key=>key+': '+(data.runs[key]||0)).join(' · ');output.append(runs);
+   const failures=document.createElement('button');failures.type='button';failures.textContent='View failed runs';
+   failures.onclick=()=>{
+    if(g!==generation)return;
+    const filter=$('jobs').querySelector('.run-status');
+    if(!filter)return;
+    filter.value='failed';
+    filter.dispatchEvent(new Event('change'));
+    filter.focus();
+   };
+   output.append(failures);
   }catch(e){if(active())output.textContent='Overview unavailable: '+e.message;}
   finally{if(active())refreshButton.disabled=false;}
  }

@@ -86,3 +86,6 @@ input,textarea,select{min-width:0}
 .run-output{margin:10px 0 16px;padding:12px;border:1px solid var(--line);border-radius:10px}
 .run-output summary{cursor:pointer;color:var(--accent)}
 .run-output pre{max-height:20rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);padding:12px;border-radius:8px}
+
+.run-controls{align-items:end}
+.run-controls label{margin:0}

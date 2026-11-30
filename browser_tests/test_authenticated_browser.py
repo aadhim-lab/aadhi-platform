@@ -127,6 +127,11 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(monitor).to_contain_text("succeeded")
         monitor.get_by_text("View step results", exact=True).click()
         expect(monitor.locator("pre")).to_contain_text('"mean": 2')
+        tower.get_by_role("button", name="View failed runs").click()
+        expect(monitor.get_by_label("Run status")).to_have_value("failed")
+        expect(monitor).to_contain_text("No failed runs.")
+        monitor.get_by_label("Run status").select_option("succeeded")
+        expect(monitor).to_contain_text("succeeded")
 
         self.verify_application_bundle(page, account, plan_id)
 
