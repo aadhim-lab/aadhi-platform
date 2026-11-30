@@ -197,7 +197,7 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  if(g!==generation)return;
  const supported=new Set(capabilities.supported);
  for(const job of jobs){
- const el=document.createElement('article');el.className='agent task-card';
+ const el=document.createElement('article');el.className='agent task-card';el.dataset.jobId=job.id;
  const description=document.createElement('p');description.textContent=job.description;
  const badge=document.createElement('small');badge.className='task-state';badge.textContent=job.status;
  const controls=document.createElement('div');controls.className='task-actions';
@@ -217,7 +217,9 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
   await api('tenants/'+encodeURIComponent(tenant)+'/jobs/'+encodeURIComponent(job.id)+'/plans','POST',body);
   void updateOverview();await showPlans(true);
  }],['View plans',()=>showPlans(true)]]){
- const b=document.createElement('button');b.textContent=label;b.type='button';b.addEventListener('click',async()=>{
+ const b=document.createElement('button');b.textContent=label;b.type='button';
+ if(label==='View plans')b.dataset.viewPlans='';
+ b.addEventListener('click',async()=>{
   b.disabled=true;feedback.textContent=label==='Generate plan'?'Preparing plan…':'Loading plans…';
   try{await action();feedback.textContent='';}catch(e){if(g===generation)feedback.textContent=e.message;}finally{b.disabled=false;}
  });controls.append(b);}
@@ -491,7 +493,23 @@ function controlPanel(tenant,g){
     schedulePanel.append(empty);
    }
    const details=document.createElement('div');details.className='tower-details';
-   details.append(schedulePanel,usagePanel);output.append(details);
+   const approvals=document.createElement('section');approvals.className='tower-approvals';
+   const approvalTitle=document.createElement('h4');approvalTitle.textContent='Plans awaiting review';approvals.append(approvalTitle);
+   for(const plan of data.pending_approvals){
+    const action=document.createElement('button');action.type='button';action.className='approval-link';
+    action.textContent=plan.description;action.onclick=()=>{
+     navigate('/tasks');
+     const card=$('jobs').querySelector('[data-job-id="'+CSS.escape(plan.job_id)+'"]');
+     const view=card?.querySelector('[data-view-plans]');
+     if(view){view.focus();view.click();}
+     else status.textContent='Find the draft in Tasks & schedules and select View plans.';
+    };
+    approvals.append(action);
+   }
+   if(!data.pending_approvals.length){
+    const empty=document.createElement('p');empty.textContent='No plans awaiting review.';approvals.append(empty);
+   }
+   details.append(approvals,schedulePanel,usagePanel);output.append(details);
    live.textContent='';
   }catch(e){if(active())live.textContent='Overview unavailable: '+e.message;}
   finally{if(active())refreshButton.disabled=false;}

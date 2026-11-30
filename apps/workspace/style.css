@@ -173,3 +173,15 @@ body[data-signed-in="true"] #account:has(.control-panel){background:transparent;
 .tower-performance h4{margin:0 0 6px}
 .tower-performance strong{display:block;font-size:clamp(1.35rem,3vw,2.25rem);line-height:1.2}
 .tower-performance p{margin:6px 0 0}
+
+:root[data-theme="dark"]{--bg:#080e22;--panel:#111b34;--line:#2c3c62;--ink:#f2f5ff;--muted:#b9c6e1;--accent:#91adff}
+:root[data-theme="dark"] .layout>aside{background:linear-gradient(175deg,#111d38,#0b1228)}
+:root[data-theme="dark"] nav a[aria-current="page"]{background:linear-gradient(110deg,#17438c,#392879);color:#fff}
+:root[data-theme="dark"] .control-panel{background:linear-gradient(135deg,#15213f,#101930)}
+:root[data-theme="dark"] .tower-performance{background:linear-gradient(120deg,#142d52,#271e54)}
+.tower-details{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.approval-link{display:block;width:100%;text-align:left;overflow-wrap:anywhere;margin-top:8px}
+.tower-runs button[data-run-status="succeeded"]{border-top:3px solid #27a986}
+.tower-runs button[data-run-status="running"]{border-top:3px solid #4789e7}
+.tower-runs button[data-run-status="queued"]{border-top:3px solid #d79c43}
+.tower-runs button[data-run-status="failed"]{border-top:3px solid #d76b7b}

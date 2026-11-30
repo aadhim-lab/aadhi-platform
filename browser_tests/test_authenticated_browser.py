@@ -119,6 +119,9 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         with page.expect_download() as exported:
             plan_section.get_by_role("button", name="Download plan JSON").click()
         self.assertEqual(json.loads(exported.value.path().read_text())["id"], plan_id)
+        page.get_by_role("link", name="Control Tower", exact=True).click()
+        tower.locator(".tower-approvals").get_by_role("button", name="[1,2,3]", exact=True).click()
+        expect(page).to_have_url(re.compile(r"/tasks$"))
         page.get_by_role("button", name="Approve", exact=True).click()
         page.get_by_label("Repeat every (minutes)").fill("15")
         page.get_by_role("button", name="Create schedule").click()

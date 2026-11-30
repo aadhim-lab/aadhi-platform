@@ -15,6 +15,12 @@ def summary(uid,tenant):
             """SELECT next_at,interval_seconds FROM schedules WHERE tenant_id=?
                ORDER BY next_at,id LIMIT 3""",(tenant,)
         )]
+        pending_approvals=[dict(row) for row in db.execute(
+            """SELECT p.id,p.job_id,j.description FROM plans p
+               JOIN jobs j ON j.id=p.job_id AND j.tenant_id=p.tenant_id
+               WHERE p.tenant_id=? AND p.status='requires_review'
+               ORDER BY j.created_at DESC,p.id LIMIT 5""",(tenant,)
+        )]
         day=int(time.time()//86400)
         limit=int(os.environ.get("AADHI_ASSISTANT_DAILY_LIMIT","100"))
         if not 1<=limit<=100000:
@@ -24,4 +30,4 @@ def summary(uid,tenant):
         assistant_usage={"used":used,"limit":limit,"remaining":max(0,limit-used),"reset_at":(day+1)*86400}
         succeeded=runs.get("succeeded",0)
         outcomes={"succeeded":succeeded,"decided":succeeded+runs.get("failed",0)}
-        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"scope":"tenant","browser_sessions_include_closed":True}
+        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"scope":"tenant","browser_sessions_include_closed":True}
