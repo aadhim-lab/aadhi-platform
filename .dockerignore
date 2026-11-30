@@ -1,0 +1,14 @@
+# The runtime image needs only its build recipe, dependencies, and runtime source.
+**
+!Dockerfile
+!requirements.txt
+!services
+!services/core
+!services/core/**
+!apps
+!apps/workspace
+!apps/workspace/**
+!agents
+!agents/catalogue.json
+**/__pycache__
+**/*.pyc

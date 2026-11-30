@@ -1,6 +1,19 @@
 const root=document.documentElement;
 const theme=document.querySelector('#theme');
-theme.addEventListener('click',()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';});
+const themeKey='aadhi-workspace-theme';
+function applyTheme(value){
+ root.dataset.theme=value;
+ theme.setAttribute('aria-pressed',String(value==='dark'));
+}
+let savedTheme;
+try{savedTheme=localStorage.getItem(themeKey);}catch{}
+applyTheme(savedTheme==='dark'||savedTheme==='light'?savedTheme:
+ (window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+theme.addEventListener('click',()=>{
+ const value=root.dataset.theme==='dark'?'light':'dark';
+ applyTheme(value);
+ try{localStorage.setItem(themeKey,value);}catch{}
+});
 const search=document.querySelector('#search'), status=document.querySelector('#status'), grid=document.querySelector('#agents');
 let agents=[];
 function render(){

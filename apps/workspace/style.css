@@ -50,3 +50,16 @@ input,textarea,select{min-width:0}
 .schedule-list li{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding:12px;border:1px solid var(--line);border-radius:10px}
 .schedule-list p,.schedule-form p{margin:4px 0}
 .schedule-form{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+
+.brand{display:inline-flex;align-items:center;min-height:44px}
+.brand img{display:block;width:clamp(128px,20vw,192px);height:auto}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:clamp(20px,4vw,46px)}
+.hero h1{max-width:19ch;margin-top:0}
+.hero-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;margin-top:24px}
+.hero-link{display:inline-flex;align-items:center;min-height:44px;color:white;font-weight:650;text-underline-offset:4px}
+.hero :focus-visible{outline-color:white}
+.hero-mark{display:block;width:clamp(100px,14vw,144px);height:auto;padding:18px;background:#fff;border-radius:20px;box-sizing:content-box}
+@media(max-width:760px){
+ .hero{grid-template-columns:minmax(0,1fr)}
+ .hero-mark{display:none}
+}

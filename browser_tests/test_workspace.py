@@ -12,18 +12,26 @@ class WorkspaceBrowserTests(unittest.TestCase):
             try:
                 for width in (360, 768, 1024, 1440):
                     with self.subTest(width=width):
-                        context = browser.new_context(viewport={"width":width,"height":900})
+                        context = browser.new_context(viewport={"width":width,"height":900}, color_scheme="light")
                         try:
                             page = context.new_page()
                             errors=[]
                             page.on("pageerror", lambda error: errors.append(str(error)))
                             page.goto(BASE, wait_until="domcontentloaded")
+                            logo = page.get_by_role("link", name="AADHI Workspace home").locator("img")
+                            expect(logo).to_be_visible()
+                            expect(logo).to_have_js_property("complete", True)
+                            self.assertGreater(logo.evaluate("(logo) => logo.naturalWidth"), 0)
                             expect(page.locator("#status")).to_have_text("159 of 159 registered roles")
                             expect(page.locator("#agents article")).to_have_count(159)
                             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                             page.locator("#theme").click()
                             expect(page.locator("html")).to_have_attribute("data-theme","dark")
                             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                            page.reload(wait_until="domcontentloaded")
+                            expect(page.locator("html")).to_have_attribute("data-theme","dark")
+                            expect(page.locator("#theme")).to_have_attribute("aria-pressed","true")
+                            expect(page.locator("#agents article")).to_have_count(159)
                             page.locator("#search").fill("zzzz-no-matching-agent")
                             expect(page.locator("#agents article")).to_have_count(0)
                             expect(page.locator("#status")).to_have_text("0 of 159 registered roles")
