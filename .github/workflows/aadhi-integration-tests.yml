@@ -58,6 +58,61 @@ jobs:
           export AADHI_DATABASE_URL="postgresql://postgres:$password@127.0.0.1:$port/aadhi_test"
           echo "::add-mask::$AADHI_DATABASE_URL"
           "$RUNNER_TEMP/aadhi-venv-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/bin/python" -m unittest discover -s integration_tests -v 2>&1 | tee test-reports/postgres.log
+          docker exec "$name" createdb -U postgres aadhi_restore
+          docker exec "$name" pg_dump -U postgres --format=custom --no-owner --no-privileges aadhi_test |
+            docker exec -i "$name" pg_restore -U postgres --exit-on-error --single-transaction --no-owner --no-privileges -d aadhi_restore
+          "$RUNNER_TEMP/aadhi-venv-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/bin/python" - <<'PYTHON' | tee test-reports/postgres-recovery.log
+          import os
+          from urllib.parse import urlsplit, urlunsplit
+
+          from services.core import artifacts, identity, runtime, scheduling, storage
+
+          tables = {
+              "tenants": "id",
+              "users": "id",
+              "memberships": "tenant_id,user_id",
+              "sessions": "token_hash",
+              "jobs": "id",
+              "plans": "id",
+              "execution_queue": "id",
+              "schedules": "id",
+              "events": "tenant_id,event_id",
+              "artifacts": "id",
+              "artifact_validations": "id",
+              "assistant_usage": "tenant_id,day",
+          }
+          with storage.connection() as db:
+              expected = {
+                  table: db.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall()
+                  for table, order in tables.items()
+              }
+          for table in set(tables) - {"sessions"}:
+              if not expected[table]:
+                  raise SystemExit(f"Missing recovery fixture in {table}")
+
+          source = urlsplit(os.environ["AADHI_DATABASE_URL"])
+          os.environ["AADHI_DATABASE_URL"] = urlunsplit(source._replace(path="/aadhi_restore"))
+          with storage.connection() as db:
+              for table, order in tables.items():
+                  restored = db.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall()
+                  if restored != expected[table]:
+                      raise SystemExit(f"Recovery mismatch in {table}")
+
+          token = identity.login("pg@example.test", "long-password-pg")
+          if not token:
+              raise SystemExit("Restored account could not sign in")
+          try:
+              uid = identity.authenticate(token)
+              tenant = expected["tenants"][0]["id"]
+              artifact_id = expected["artifacts"][0]["id"]
+              if (not runtime.list_runs(uid, tenant)
+                      or not scheduling.list_schedules(uid, tenant)
+                      or not artifacts.list_validations(uid, tenant, artifact_id)):
+                  raise SystemExit("Restored application reads failed")
+          finally:
+              identity.logout(token)
+          print(f"Restored and compared {len(tables)} tables; account and application reads passed")
+          PYTHON
       - name: Validate and build Docker image
         if: success()
         run: |
