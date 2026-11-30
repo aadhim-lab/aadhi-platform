@@ -159,12 +159,15 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             "scope": "static_structure_only", "exit_code": 0,
         })
         page.get_by_role("link", name="Tasks & schedules", exact=True).click()
-        expect(page.get_by_role("button", name="Generate application source")).to_be_visible()
-        page.get_by_role("link", name="Application Factory", exact=True).click()
+        artifact_post = re.compile(r"/plans/[^/]+/artifacts$")
+        page.route(artifact_post, lambda route: route.fulfill(status=201, json=bundle))
+        try:
+            page.get_by_role("button", name="Generate application source").click()
+            expect(page).to_have_url(re.compile(r"/applications$"))
+        finally:
+            page.unroute(artifact_post)
         panel = page.get_by_role("heading", name="Application Factory").locator("..")
-        panel.get_by_role("button", name="Refresh applications").click()
         expect(panel).to_contain_text(bundle["id"])
-        panel.get_by_role("button", name="Inspect bundle").click()
         expect(panel).to_contain_text(bundle["digest"])
         expect(panel).to_contain_text("Static structure passed")
         panel.get_by_text("index.html", exact=True).click()

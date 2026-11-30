@@ -208,20 +208,21 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  for(const [label,action] of [['Generate plan',async()=>{
   const body=selection.value?{agent_id:selection.value}:undefined;
   await api('tenants/'+encodeURIComponent(tenant)+'/jobs/'+encodeURIComponent(job.id)+'/plans','POST',body);
-  void updateOverview();await showPlans();
- }],['View plans',()=>showPlans()]]){
+  void updateOverview();await showPlans(true);
+ }],['View plans',()=>showPlans(true)]]){
  const b=document.createElement('button');b.textContent=label;b.type='button';b.addEventListener('click',async()=>{
   b.disabled=true;feedback.textContent=label==='Generate plan'?'Preparing plan…':'Loading plans…';
   try{await action();feedback.textContent='';}catch(e){if(g===generation)feedback.textContent=e.message;}finally{b.disabled=false;}
  });controls.append(b);}
- const output=document.createElement('div');
- async function showPlans(){
+ const output=document.createElement('div');output.className='plan-results';output.tabIndex=-1;
+ async function showPlans(focus=false){
  const plans=await api('tenants/'+encodeURIComponent(tenant)+'/jobs/'+encodeURIComponent(job.id)+'/plans');
  if(g!==generation)return;
  output.replaceChildren();
  for(const p of plans){const section=document.createElement('section');const heading=document.createElement('h4');heading.textContent='Plan: '+p.status;section.append(heading);const list=document.createElement('ol');for(const step of p.steps){const li=document.createElement('li');li.textContent='Agent '+step.agent_id+': '+step.task;list.append(li);}section.append(list);
  if(p.status==='requires_review'&&canManage){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'&&canManage){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');if(g===generation)status.textContent='Execution queued';void updateOverview();}catch(e){if(g===generation)status.textContent=e.message;}};section.append(b);section.append(schedules.form(p.id),applications.generateButton(p.id));}output.append(section);}
- if(!plans.length)output.textContent='No plans generated.';
+ if(!plans.length)output.textContent='No plans generated. Select a planning mode and generate a plan.';
+ if(focus)output.focus();
  }
  el.append(controls,feedback,output);list.append(el);}
  if(!jobs.length)list.textContent='No task drafts yet.';
@@ -253,7 +254,7 @@ function applicationPanel(tenant,g,updateOverview){
   finally{if(latest())refresh.disabled=false;}
  }
  function applicationCard(row){
-  const item=document.createElement('article');item.className='application-item';
+  const item=document.createElement('article');item.className='application-item';item.dataset.artifactId=row.id;
   const name=document.createElement('h4');name.textContent='Source bundle '+row.id;
   const review=document.createElement('button');review.type='button';review.textContent='Inspect bundle';
   const output=document.createElement('div');output.setAttribute('aria-live','polite');
@@ -297,7 +298,12 @@ function applicationPanel(tenant,g,updateOverview){
     const result=await api(base+'/plans/'+encodeURIComponent(planId)+'/artifacts','POST');
     if(active()){
      feedback.textContent='Source bundle generated: '+result.id;
-     void updateOverview();await load();
+      void updateOverview();await load();
+     if(!active())return;
+     navigate('/applications');
+     const generated=list.querySelector('[data-artifact-id="'+CSS.escape(result.id)+'"]');
+     if(generated){generated.querySelector('button').click();generated.querySelector('button').focus();}
+     else message.textContent='Source saved. Refresh applications to locate bundle '+result.id+'.';
     }
    }catch(e){if(active())feedback.textContent='Source generation failed: '+e.message;}
    finally{button.disabled=false;}
@@ -639,6 +645,7 @@ document.addEventListener('aadhi-agent-draft',event=>{
  selectedAgent=event.detail.id;
  $('draft-agent').textContent='Selected agent: '+event.detail.name;
  description.placeholder=event.detail.example;
+ if(event.detail.sample)description.value=event.detail.sample;
 
  if(token)description.focus();
 });

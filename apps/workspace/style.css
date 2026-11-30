@@ -155,3 +155,12 @@ main>section[hidden]{display:none}
 .studio-card small{color:var(--muted);font-size:.78rem;font-weight:700}
 .studio-status{font-size:.86rem;margin:0 0 12px}
 .studio-card .agent-action{margin-top:auto}
+
+.brand-lockup{display:inline-flex;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.brand-lockup img{width:clamp(108px,12vw,155px)}
+.plan-results:not(:empty){padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);scroll-margin:24px}
+.control-panel .tower-runs button{width:100%;padding:clamp(10px,2vw,18px)}
+.control-panel .tower-runs button[data-run-status="failed"] strong{color:var(--accent)}
+.control-panel .tower-details progress{width:100%;accent-color:var(--accent)}
+body[data-signed-in="true"] #account>h2{display:none}
+body[data-signed-in="true"] #account:has(.control-panel){background:transparent;border:0;padding:0;box-shadow:none}

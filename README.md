@@ -68,3 +68,18 @@ validation.
 VPS 5 validates the private preview in CI. Local Ollama inference passed on
 VPS 2. AADHI gateway inference over the private network, VPS 4 isolation,
 and distributed load and recovery tests remain open before production cutover.
+
+### Test business agents
+
+In Agent Studio, choose **Try in workspace** on CRM Agent or ERP Agent.
+The task editor opens with synthetic records. Save the draft, generate the
+selected-agent plan, approve it as an owner or admin, and queue execution.
+Open **Execution Monitoring → Refresh runs → View step results** for counts
+by opportunity stage or purchase-order status. You can replace the sample
+JSON with a sanitized export using the same fields. The preview processes
+only those records and makes no CRM or ERP connection.
+
+In **Tasks & schedules**, use **View plans** on the relevant draft. From an
+approved plan, **Generate application source** opens the saved bundle in
+**Application Factory**. The bundle contains inspectable source files and
+any recorded static checks.

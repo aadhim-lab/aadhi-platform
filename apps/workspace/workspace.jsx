@@ -30,6 +30,10 @@ async function loadJson(path, signal) {
   return response.json();
 }
 
+const businessSamples = {
+  '26': [{id: 'OPP-01', stage: 'qualified'}, {id: 'OPP-02', stage: 'proposal'}],
+  '27': [{id: 'PO-01', status: 'open'}, {id: 'PO-02', status: 'closed'}],
+};
 const examples = {
   '55': '{"records":[{"sales":10}],"columns":["sales"]}',
   '56': '[10, 20, 30]',
@@ -64,7 +68,7 @@ function Studio() {
     const id = String(agent.id);
     navigate(document.body.dataset.signedIn === 'true' ? '/tasks' : '/workspace');
     document.dispatchEvent(new CustomEvent('aadhi-agent-draft', {detail: {
-      id, name: agent.name || id, example: examples[id] || 'Describe the task and the result you expect',
+      id, name: agent.name || id, sample: businessSamples[id] ? JSON.stringify(businessSamples[id], null, 2) : '', example: examples[id] || 'Describe the task and the result you expect',
     }}));
   }
 
@@ -92,7 +96,7 @@ function Studio() {
         return <article className="agent studio-card" key={agent.id} data-available={available}>
           <small>{agent.category || 'Agent'}</small>
           <h3>{agent.name || agent.id}</h3>
-          <p className="studio-status">{available ? 'Available for approved runs' : 'Planned capability'}</p>
+          <p className="studio-status">{businessSamples[agent.id] ? 'Sample data preview · read-only' : available ? 'Available for approved runs' : 'Planned capability'}</p>
           {available && <button className="agent-action" type="button"
             aria-label={'Try ' + (agent.name || agent.id)} onClick={() => tryAgent(agent)}>Try in workspace</button>}
         </article>;

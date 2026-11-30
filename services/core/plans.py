@@ -3,6 +3,7 @@ import uuid
 from .storage import connection
 from .identity import require_membership
 from .orchestrator import plan
+from .business_preview import crm_preview, erp_preview
 
 def initialize():
     with connection() as db:
@@ -26,7 +27,7 @@ def create(uid,tenant,job,catalogue,agent_id=None):
         step={"agent_id":agent_id,"task":description,"status":"proposed"}
         if factory().prepare({"status":"approved","steps":[step]})["status"]!="ready":
             raise ValueError("Selected agent is unavailable")
-        validate={"55":transform_records,"56":numeric_analysis,"57":forecast}.get(agent_id)
+        validate={"26":crm_preview,"27":erp_preview,"55":transform_records,"56":numeric_analysis,"57":forecast}.get(agent_id)
         if validate:
             validate(description)
         result={"status":"requires_review","steps":[step]}
