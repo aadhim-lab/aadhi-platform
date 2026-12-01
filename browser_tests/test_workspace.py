@@ -17,6 +17,13 @@ class WorkspaceBrowserTests(unittest.TestCase):
                             page = context.new_page()
                             errors=[]
                             page.on("pageerror", lambda error: errors.append(str(error)))
+                            page.goto(BASE+"/", wait_until="domcontentloaded")
+                            expect(page.locator("#landing-title")).to_be_visible()
+                            page.get_by_role("link", name="Open workspace").click()
+                            self.assertTrue(page.url.endswith("/app"))
+                            expect(page.locator("#login")).to_be_visible()
+                            page.goto(BASE+"/control-tower", wait_until="domcontentloaded")
+                            expect(page.get_by_role("link", name="Control Tower")).to_have_attribute("aria-current", "page")
                             page.goto(BASE+"/agents", wait_until="domcontentloaded")
                             logo = page.get_by_role("link", name="AADHI Workspace home").locator("img")
                             expect(logo).to_be_visible()

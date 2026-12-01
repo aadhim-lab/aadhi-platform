@@ -2,10 +2,12 @@ import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 
 const links = [
-  ['/', 'Overview'], ['/workspace', 'Control Tower'], ['/agents', 'Agent Studio'],
-  ['/tasks', 'Tasks & schedules', true], ['/runs', 'Execution Monitoring', true],
-  ['/applications', 'Application Factory', true], ['/team', 'Team', true],
-  ['/browser', 'AI Browser'],
+  ['/', 'Overview', '⌂'], ['/browser', 'AI Browser', '◎'],
+  ['/agents', 'Agent Studio', '◇'], ['/automation', 'Tasks & schedules', '↳', '/tasks', true],
+  ['/factory', 'Application Factory', '▤', '/applications', true],
+  ['/control-tower', 'Control Tower', '◉', '/workspace'],
+  ['/runs', 'Execution Monitoring', '▷', '/runs', true],
+  ['/settings', 'Team', '⚙', '/team', true],
 ];
 
 function Navigation() {
@@ -17,9 +19,9 @@ function Navigation() {
     return () => document.removeEventListener('aadhi-route', onRoute);
   }, []);
   return <nav aria-label="Workspace">
-    {links.map(([path, name, restricted]) => (
+    {links.map(([path, name, icon, routePath = path, restricted]) => (
       (!restricted || route.signedIn) && <a key={path} data-page href={path}
-        aria-current={path === route.path ? 'page' : undefined}>{name}</a>
+        aria-current={routePath === route.path ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{icon}</span>{name}</a>
     ))}
   </nav>;
 }

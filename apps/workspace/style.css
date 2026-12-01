@@ -207,3 +207,27 @@ body[data-signed-in="true"] #account:has(.control-panel){background:transparent;
 .tower-performance{display:flex;flex-direction:column;justify-content:center}
 @media(max-width:1060px){.tower-execution{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:440px){.tower-breakdown{grid-template-columns:minmax(0,1fr)}}
+
+/* Main landing and shared product navigation */
+body>header{padding:10px clamp(14px,3vw,32px)}
+.brand-lockup{padding:4px 9px;border-radius:8px}
+.brand-lockup img{width:clamp(115px,11vw,146px)}
+.layout>aside{padding:16px 10px;background:#0d1730;border-color:#243450}
+#workspace-sidebar nav{gap:4px}
+#workspace-sidebar a{display:flex;align-items:center;gap:8px;color:#e5ebff;padding:8px 10px;font-size:.9rem}
+#workspace-sidebar a:hover{background:#1c2c50}
+#workspace-sidebar a[aria-current="page"]{background:linear-gradient(105deg,#243c9b,#6434cf);color:#fff}
+.nav-icon{width:20px;flex:none;text-align:center;color:#c2cfff;font-size:1.15rem}
+.landing{
+ display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;margin:0;
+ padding:clamp(32px,6vw,84px) clamp(14px,4vw,42px) 20px;
+ background:radial-gradient(ellipse at 50% 105%,#6936ec 0,transparent 52%),linear-gradient(145deg,#101b3c,#0a0e24 62%,#291547);
+}
+.landing .landing-wordmark{max-width:75%;height:auto;padding:8px;background:#fff;border-radius:10px}
+.landing h1{max-width:23ch;margin:0;text-wrap:balance}
+.landing p{margin:0;color:#dce5ff}
+.landing .hero-actions{justify-content:center;margin-top:8px}
+.landing .cta{background:#6d40de;color:#fff}
+.landing-products{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 12px;width:100%;margin-top:18px;padding-top:10px;border-top:1px solid #9286be70}
+.landing-products a{color:#eef0ff}
+@media(max-width:760px){.layout>aside{padding:8px 10px}.landing h1 br{display:none}}

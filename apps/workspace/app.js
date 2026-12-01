@@ -15,12 +15,14 @@ theme.addEventListener('click',()=>{
  try{localStorage.setItem(themeKey,value);}catch{}
 });
 const pages={'/':'overview','/workspace':'account','/agents':'catalogue','/browser':'ai-browser','/tasks':'task-page','/runs':'run-page','/applications':'application-page','/team':'team-page'};
+const productRoutes={'/app':'/workspace','/control-tower':'/workspace','/automation':'/tasks','/factory':'/applications','/settings':'/team'};
 const privatePages=new Set(['/tasks','/runs','/applications','/team']);
 const legacy={'#overview':'/','#account':'/workspace','#catalogue':'/agents','#ai-browser':'/browser'};
 function showProduct(){
- const requested=legacy[location.hash]||location.pathname;
+ const requested=legacy[location.hash]||productRoutes[location.pathname]||location.pathname;
  const signedIn=document.body.dataset.signedIn==='true';
  const path=privatePages.has(requested)&&!signedIn?'/workspace':requested;
+ document.body.dataset.page=path;
  const visible=pages[path]||pages['/'];
  for(const id of Object.values(pages))document.getElementById(id).hidden=id!==visible;
  document.dispatchEvent(new CustomEvent('aadhi-route',{detail:{path,signedIn}}));

@@ -373,6 +373,11 @@ def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user))
 def customer_control_summary(tenant_id:str,uid=Depends(current_user)):
     return automation_call(control_tower.summary,uid,tenant_id)
 
+@app.get("/app",include_in_schema=False)
+@app.get("/control-tower",include_in_schema=False)
+@app.get("/automation",include_in_schema=False)
+@app.get("/factory",include_in_schema=False)
+@app.get("/settings",include_in_schema=False)
 @app.get("/workspace",include_in_schema=False)
 @app.get("/agents",include_in_schema=False)
 @app.get("/browser",include_in_schema=False)
