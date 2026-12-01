@@ -208,7 +208,7 @@ function planRevisionEditor(plan,catalogue,supported,g,onSave){
  const available=catalogue.filter(agent=>supported.has(String(agent.id)));
  const add=document.createElement('button');add.type='button';add.textContent='Add step';
  const save=document.createElement('button');save.textContent='Save for review';
- const note=document.createElement('p');note.textContent='The original plan stays available. Each step in the revision takes its own input.';
+ const note=document.createElement('p');note.textContent='Connect Data Analytics to an earlier column projection, or enter each step’s input directly.';
  function render(){
   rows.replaceChildren();
   add.disabled=steps.length>=20;
@@ -220,12 +220,30 @@ function planRevisionEditor(plan,catalogue,supported,g,onSave){
    select.add(new Option('Select an available agent',''));
    for(const agent of available)select.add(new Option(agent.name,String(agent.id)));
    select.value=supported.has(step.agent_id)?step.agent_id:'';
-   select.onchange=()=>{step.agent_id=select.value;};
+   select.onchange=()=>{step.agent_id=select.value;render();rows.children[index].querySelector('select').focus();};
    agentLabel.append(select);
    const taskLabel=document.createElement('label');taskLabel.textContent='Task input';
    const task=document.createElement('textarea');task.required=true;task.maxLength=10000;task.rows=3;task.value=step.task;
    task.oninput=()=>{step.task=task.value;};
    taskLabel.append(task);
+   const binding=document.createElement('details');binding.className='step-binding';
+   const bindingTitle=document.createElement('summary');bindingTitle.textContent='Connect earlier output';
+   const sourceLabel=document.createElement('label');sourceLabel.textContent='Source step';
+   const source=document.createElement('select');source.add(new Option('Select a projection step',''));
+   steps.slice(0,index).forEach((previous,position)=>{
+    if(previous.agent_id==='55')source.add(new Option('Step '+(position+1)+' · '+(available.find(agent=>String(agent.id)==='55')?.name||'Column projection'),position));
+   });
+   binding.hidden=step.agent_id!=='56'||source.options.length<2;
+   sourceLabel.append(source);
+   const columnLabel=document.createElement('label');columnLabel.textContent='Projected column';
+   const column=document.createElement('input');column.type='text';columnLabel.append(column);
+   const connect=document.createElement('button');connect.type='button';connect.textContent='Use column output';
+   connect.onclick=()=>{
+    if(source.value===''||!column.value.trim()){feedback.textContent='Select a source step and enter its column name.';return;}
+    task.value=step.task=JSON.stringify({from_step:Number(source.value),column:column.value.trim()});
+    feedback.textContent='Connected to step '+(Number(source.value)+1)+'. The connection follows the source when steps move.';
+   };
+   binding.append(bindingTitle,sourceLabel,columnLabel,connect);
    const controls=document.createElement('div');controls.className='task-actions';
    for(const [label,disabled,action] of [
     ['Move up',index===0,()=>steps.splice(index-1,0,steps.splice(index,1)[0])],
@@ -233,10 +251,30 @@ function planRevisionEditor(plan,catalogue,supported,g,onSave){
     ['Remove step',steps.length===1,()=>steps.splice(index,1)],
    ]){
     const button=document.createElement('button');button.type='button';button.textContent=label;button.disabled=disabled;
-    button.onclick=()=>{action();render();rows.children[Math.min(index,steps.length-1)].querySelector('select').focus();};
+    button.onclick=()=>{
+     const previousOrder=[...steps];
+     action();
+     const connections=[];
+     for(const target of steps){
+      if(target.agent_id!=='56')continue;
+      try{
+       const input=JSON.parse(target.task);
+       if(!Number.isInteger(input?.from_step))continue;
+       const sourceIndex=steps.indexOf(previousOrder[input.from_step]);
+       if(sourceIndex<0||sourceIndex>=steps.indexOf(target)){
+        steps.splice(0,steps.length,...previousOrder);
+        feedback.textContent='Clear the connection before removing or moving its source after the dependent step.';
+        return;
+       }
+       connections.push([target,{...input,from_step:sourceIndex}]);
+      }catch{continue;}
+     }
+     for(const [target,input] of connections)target.task=JSON.stringify(input);
+     render();rows.children[Math.min(index,steps.length-1)].querySelector('select').focus();
+    };
     controls.append(button);
    }
-   row.append(legend,agentLabel,taskLabel,controls);rows.append(row);
+   row.append(legend,agentLabel,taskLabel,binding,controls);rows.append(row);
   });
  }
  add.onclick=()=>{steps.push({agent_id:'',task:''});render();rows.lastElementChild.querySelector('select').focus();};

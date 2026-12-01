@@ -58,6 +58,19 @@ def manual_step(agent_id,task):
         validate(task)
     return step
 
+def revision_steps(steps):
+    from .runtime import resolve_task, transform_records
+    validated=[]
+    projections=[]
+    for step in steps:
+        index=len(validated)
+        body={"steps":validated+[step]}
+        resolved=resolve_task(body,index,projections)["steps"][index]
+        sanitized=manual_step(resolved["agent_id"],resolved["task"])
+        validated.append({**sanitized,"task":step["task"]})
+        projections.append(transform_records(step["task"]) if step["agent_id"]=="55" else None)
+    return validated
+
 def revise(uid,tenant,pid,steps):
     revision=str(uuid.uuid4())
     with connection() as db:
@@ -66,7 +79,7 @@ def revise(uid,tenant,pid,steps):
         row=db.execute("SELECT job_id FROM plans WHERE id=? AND tenant_id=? AND status='requires_review'",(pid,tenant)).fetchone()
         if not row:
             raise LookupError("Pending plan not found")
-        body=[manual_step(step["agent_id"],step["task"]) for step in steps]
+        body=revision_steps(steps)
         db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
                    (revision,row["job_id"],tenant,json.dumps(body),"requires_review"))
     return {"id":revision,"status":"requires_review","steps":body}

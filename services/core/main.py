@@ -241,7 +241,7 @@ def revise_plan(tenant_id:str,plan_id:str,body:PlanRevision,uid=Depends(current_
     except LookupError:
         raise HTTPException(404,"Pending plan not found")
     except ValueError:
-        raise HTTPException(422,"Use available agents and valid standalone inputs for each step.")
+        raise HTTPException(422,"Check agent availability, step inputs, and any connection to an earlier projection step.")
 
 @app.post("/api/tenants/{tenant_id}/plans/{plan_id}/review")
 def review_plan(tenant_id:str,plan_id:str,body:Review,uid=Depends(current_user)):
