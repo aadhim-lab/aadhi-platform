@@ -23,7 +23,7 @@ function showProduct(){
  const signedIn=document.body.dataset.signedIn==='true';
  const path=privatePages.has(requested)&&!signedIn?'/workspace':requested;
  document.body.dataset.page=path;
- const visible=pages[path]||pages['/'];
+ const visible=/^\/agents\/\d+$/.test(path)?pages['/agents']:(pages[path]||pages['/']);
  for(const id of Object.values(pages))document.getElementById(id).hidden=id!==visible;
  document.dispatchEvent(new CustomEvent('aadhi-route',{detail:{path,signedIn}}));
 }

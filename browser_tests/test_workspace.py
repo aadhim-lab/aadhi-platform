@@ -54,6 +54,14 @@ class WorkspaceBrowserTests(unittest.TestCase):
                             page.locator("#theme").click()
                             expect(page.locator("html")).to_have_attribute("data-theme","light")
                             page.screenshot(path=f"test-reports/workspace-{width}-light.png")
+                            page.get_by_role("link", name="View Data Analytics Agent", exact=True).click()
+                            expect(page.get_by_role("heading", name="Data Analytics Agent", exact=True)).to_be_visible()
+                            expect(page.get_by_role("button", name="Prepare agent task")).to_be_visible()
+                            page.reload(wait_until="domcontentloaded")
+                            expect(page.get_by_role("heading", name="Data Analytics Agent", exact=True)).to_be_visible()
+                            page.locator("#theme").click()
+                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                            page.screenshot(path=f"test-reports/agent-detail-{width}-dark.png")
                         finally:
                             context.close()
             finally:

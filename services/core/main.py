@@ -389,4 +389,10 @@ def customer_control_summary(tenant_id:str,uid=Depends(current_user)):
 def workspace_page():
     return FileResponse(ROOT / "apps/workspace/index.html")
 
+@app.get("/agents/{agent_id:int}",include_in_schema=False)
+def agent_detail_page(agent_id:int):
+    if not any(agent["id"] == agent_id for agent in agents()):
+        raise HTTPException(404,"Agent role not found")
+    return workspace_page()
+
 app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")

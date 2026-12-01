@@ -269,3 +269,8 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .studio-category select{width:100%;min-width:0}
 .studio-counts>div{min-width:0;overflow-wrap:anywhere}
 @media(max-width:480px){.studio-toolbar label{flex:1 1 100%;min-width:0}}
+
+.agent-library-back{display:inline-flex;align-items:center;min-height:44px;margin-bottom:10px}
+.agent-detail-link{display:inline-flex;align-items:center;min-height:44px;margin-bottom:6px}
+.agent-detail h2{margin:0 0 8px}
+.agent-detail pre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:8px}

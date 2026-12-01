@@ -22,7 +22,7 @@ function Navigation() {
   return <nav aria-label="Workspace">
     {links.map(([path, name, icon, routePath = path, restricted]) => (
       (!restricted || route.signedIn) && <a key={path} data-page href={path}
-        aria-current={routePath === route.path ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{icon}</span>{name}</a>
+        aria-current={routePath === route.path || (routePath === '/agents' && route.path.startsWith('/agents/')) ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{icon}</span>{name}</a>
     ))}
   </nav>;
 }
@@ -44,12 +44,19 @@ const examples = {
 };
 
 function Studio() {
+  const [path, setPath] = useState(location.pathname);
   const [catalogue, setCatalogue] = useState(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [onlyReady, setOnlyReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const onRoute = event => setPath(event.detail.path);
+    document.addEventListener('aadhi-route', onRoute);
+    return () => document.removeEventListener('aadhi-route', onRoute);
+  }, []);
 
   useEffect(() => {
     const request = new AbortController();
@@ -76,6 +83,32 @@ function Studio() {
     document.dispatchEvent(new CustomEvent('aadhi-agent-draft', {detail: {
       id, name: agent.name || id, sample: businessSamples[id] ? JSON.stringify(businessSamples[id], null, 2) : '', example: examples[id] || 'Describe the task and the result you expect',
     }}));
+  }
+
+  const detailId = path.match(/^\/agents\/(\d+)$/)?.[1];
+  if (detailId) {
+    const agent = catalogue?.agents.find(role => String(role.id) === detailId);
+    const available = catalogue?.supported.has(detailId);
+    return <>
+      <a data-page className="agent-library-back" href="/agents">← Agent library</a>
+      {failed && <p role="alert">Agent catalogue unavailable. Reload to retry.</p>}
+      {!failed && !catalogue && <p role="status">Loading role…</p>}
+      {catalogue && !agent && <p role="status">Agent role not found.</p>}
+      {agent && <>
+        <div className="studio-intro"><p>{agent.category}</p><h1>{agent.name}</h1></div>
+        <section className="agent agent-detail" aria-labelledby="agent-capabilities">
+          <h2 id="agent-capabilities">Execution capability</h2>
+          {available ? <>
+            <p>Prepare a task draft with this agent selected. Review the plan before queuing or scheduling it.</p>
+            {businessSamples[detailId] && <>
+              <h3>Read-only sample input</h3>
+              <pre>{JSON.stringify(businessSamples[detailId], null, 2)}</pre>
+            </>}
+            <button className="agent-action" type="button" onClick={() => tryAgent(agent)}>Prepare agent task</button>
+          </> : <p>This role is registered in the catalogue. Execution support is pending.</p>}
+        </section>
+      </>}
+    </>;
   }
 
   return <>
@@ -119,6 +152,8 @@ function Studio() {
           <span className="studio-agent-icon" aria-hidden="true">{(agent.name || 'A').charAt(0)}</span><small>{agent.category || 'Agent'}</small>
           <h3>{agent.name || agent.id}</h3>
           <p className="studio-status">{businessSamples[agent.id] ? 'Sample data preview · read-only' : available ? 'Available for approved runs' : 'Planned capability'}</p>
+          <a data-page className="agent-detail-link" href={'/agents/' + agent.id}
+            aria-label={'View ' + agent.name}>View details</a>
           {available && <button className="agent-action" type="button"
             aria-label={'Try ' + (agent.name || agent.id)} onClick={() => tryAgent(agent)}>Try in workspace</button>}
         </article>;
