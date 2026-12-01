@@ -274,3 +274,21 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .agent-detail-link{display:inline-flex;align-items:center;min-height:44px;margin-bottom:6px}
 .agent-detail h2{margin:0 0 8px}
 .agent-detail pre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:8px}
+
+/* Shared navigation and page layout */
+.skip-content{position:absolute;top:8px;left:12px;z-index:10;padding:10px 14px;background:var(--panel);border-radius:8px;transform:translateY(-150%)}
+.skip-content:focus{transform:none}
+.layout>main{align-self:start;margin:0 auto;padding:clamp(14px,2.2vw,32px)}
+#workspace-sidebar nav{gap:14px}
+.nav-group{display:grid;gap:3px;min-width:0}
+.nav-group-title{margin:3px 10px 2px;color:#aebcde;font-size:.72rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
+#workspace-sidebar a:focus-visible{outline-color:#c4d0ff}
+@media(min-width:761px){
+ #workspace-sidebar nav{position:sticky;top:12px}
+}
+@media(max-width:760px){
+ #workspace-sidebar nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+ #workspace-sidebar a{padding:6px;gap:4px;font-size:.8rem;overflow-wrap:anywhere}
+ .nav-group-title{margin-inline:6px}
+ .nav-icon{width:15px;font-size:.95rem}
+}

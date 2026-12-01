@@ -1,14 +1,20 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 
-const links = [
-  ['/', 'Overview', '⌂'], ['/app', 'Workspace', '▦', '/app', true], ['/browser', 'AI Browser', '◎'],
-  ['/agents', 'Agent Studio', '◇'], ['/automation', 'Tasks & schedules', '↳', '/tasks', true],
-  ['/factory', 'Application Factory', '▤', '/applications', true],
-  ['/control-tower', 'Control Tower', '◉', '/workspace'],
-  ['/ai-hub', 'AI Hub', '✦', '/ai-hub', true],
-  ['/runs', 'Execution Monitoring', '▷', '/runs', true],
-  ['/settings', 'Team', '⚙', '/team', true],
+const navigationGroups = [
+  ['Workspace', [
+    ['/', 'Overview', '⌂'], ['/app', 'Workspace', '▦', '/app', true],
+    ['/browser', 'AI Browser', '◎'], ['/ai-hub', 'AI Hub', '✦', '/ai-hub', true],
+  ]],
+  ['Build', [
+    ['/agents', 'Agent Studio', '◇'], ['/automation', 'Tasks & schedules', '↳', '/tasks', true],
+    ['/factory', 'Application Factory', '▤', '/applications', true],
+  ]],
+  ['Operate', [
+    ['/control-tower', 'Control Tower', '◉', '/workspace'],
+    ['/runs', 'Execution Monitoring', '▷', '/runs', true],
+    ['/settings', 'Team', '⚙', '/team', true],
+  ]],
 ];
 
 function Navigation() {
@@ -20,9 +26,17 @@ function Navigation() {
     return () => document.removeEventListener('aadhi-route', onRoute);
   }, []);
   return <nav aria-label="Workspace">
-    {links.map(([path, name, icon, routePath = path, restricted]) => (
-      (!restricted || route.signedIn) && <a key={path} data-page href={path}
-        aria-current={routePath === route.path || (routePath === '/agents' && route.path.startsWith('/agents/')) ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{icon}</span>{name}</a>
+    {navigationGroups.map(([group, links]) => (
+      <div className="nav-group" key={group} role="group" aria-label={group}>
+        <span className="nav-group-title" aria-hidden="true">{group}</span>
+        {links.filter(link => !link[4] || route.signedIn).map(([path, name, icon, routePath = path]) => {
+          const active = routePath === route.path ||
+            (routePath === '/agents' && route.path.startsWith('/agents/'));
+          return <a key={path} data-page href={path} aria-current={active ? 'page' : undefined}>
+            <span className="nav-icon" aria-hidden="true">{icon}</span>{name}
+          </a>;
+        })}
+      </div>
     ))}
   </nav>;
 }
