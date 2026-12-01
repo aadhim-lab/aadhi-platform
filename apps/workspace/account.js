@@ -210,6 +210,7 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  const [catalogue,capabilities]=await Promise.all([api('agents'),api('agents/capabilities')]).catch(()=>[[],{supported:[]}]);
  if(g!==generation)return;
  const supported=new Set(capabilities.supported);
+ const agentNames=new Map(catalogue.map(agent=>[String(agent.id),agent.name]));
  for(const job of jobs){
  const el=document.createElement('article');el.className='agent task-card';el.dataset.jobId=job.id;
  const description=document.createElement('p');description.textContent=job.description;
@@ -242,7 +243,20 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  const plans=await api('tenants/'+encodeURIComponent(tenant)+'/jobs/'+encodeURIComponent(job.id)+'/plans');
  if(g!==generation)return;
  output.replaceChildren();
- for(const p of plans){const section=document.createElement('details');section.className='plan-detail';section.open=true;const heading=document.createElement('summary');heading.textContent='Plan: '+p.status;section.append(heading);const list=document.createElement('ol');for(const step of p.steps){const li=document.createElement('li');li.textContent='Agent '+step.agent_id+': '+step.task;list.append(li);}section.append(list);
+ for(const p of plans){
+ const section=document.createElement('details');section.className='plan-detail';section.open=true;
+ const heading=document.createElement('summary');heading.textContent='Plan: '+p.status.replaceAll('_',' ');
+ section.append(heading);
+ const list=document.createElement('ol');list.className='plan-flow';list.setAttribute('aria-label','Planned execution steps');
+ for(const [index,step] of p.steps.entries()){
+  const item=document.createElement('li');
+  const number=document.createElement('span');number.className='plan-flow-position';number.textContent=index+1;number.setAttribute('aria-hidden','true');
+  const content=document.createElement('div');content.className='plan-flow-content';
+  const name=document.createElement('strong');name.textContent=agentNames.get(String(step.agent_id))||'Agent '+step.agent_id;
+  const task=document.createElement('p');task.textContent=step.task;
+  content.append(name,task);item.append(number,content);list.append(item);
+ }
+ section.append(list);
  const exportPlan=document.createElement('button');exportPlan.type='button';exportPlan.textContent='Download plan JSON';
  exportPlan.onclick=()=>downloadFile('plan-'+p.id+'.json',JSON.stringify(p,null,2),'application/json');
  section.append(exportPlan);

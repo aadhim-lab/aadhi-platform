@@ -363,3 +363,10 @@ body>header{padding:10px clamp(14px,3vw,32px)}
  .access-layout:has(.access-invites){grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
  .access-audit{grid-column:1/-1}
 }
+
+.plan-flow{list-style:none;padding:0;margin:12px 0;display:grid;gap:10px}
+.plan-flow li{position:relative;display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;align-items:start}
+.plan-flow li:not(:last-child)::after{content:"";position:absolute;top:30px;bottom:-10px;inset-inline-start:15px;width:2px;background:var(--line)}
+.plan-flow-position{z-index:1;display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:#5938bf;color:#fff;font-weight:700}
+.plan-flow-content{min-width:0;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--panel);overflow-wrap:anywhere}
+.plan-flow-content p{margin:4px 0 0}

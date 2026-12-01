@@ -128,6 +128,11 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertEqual(response.value.status, 201)
         plan_id = response.value.json()["id"]
         plan_section = page.locator(".plan-detail")
+        expect(plan_section.locator(".plan-flow li")).to_have_count(1)
+        expect(plan_section.locator(".plan-flow strong")).to_have_text("Data Analytics Agent")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        Path("test-reports").mkdir(exist_ok=True)
+        plan_section.screenshot(path=f"test-reports/automation-plan-{page.viewport_size['width']}.png")
         plan_section.locator("summary").click()
         expect(plan_section.get_by_role("button", name="Download plan JSON")).to_be_hidden()
         plan_section.locator("summary").click()
