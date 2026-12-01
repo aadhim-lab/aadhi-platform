@@ -133,9 +133,9 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         Path("test-reports").mkdir(exist_ok=True)
         plan_section.screenshot(path=f"test-reports/automation-plan-{page.viewport_size['width']}.png")
-        plan_section.locator("summary").click()
+        plan_section.locator(":scope > summary").click()
         expect(plan_section.get_by_role("button", name="Download plan JSON")).to_be_hidden()
-        plan_section.locator("summary").click()
+        plan_section.locator(":scope > summary").click()
         with page.expect_download() as exported:
             plan_section.get_by_role("button", name="Download plan JSON").click()
         self.assertEqual(json.loads(exported.value.path().read_text())["id"], plan_id)
