@@ -151,6 +151,13 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             "background-image", re.compile(r"conic-gradient")
         )
         expect(tower.get_by_role("button", name="View succeeded runs")).to_contain_text("1")
+        if page.viewport_size["width"] == 1440:
+            page.locator("#theme").click()
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            Path("test-reports").mkdir(exist_ok=True)
+            page.screenshot(path="test-reports/AADHI-Control-Tower.png", full_page=True)
+            page.locator("#theme").click()
+            expect(page.locator("html")).to_have_attribute("data-theme", "light")
         tower.get_by_role("button", name="View failed runs").click()
         expect(monitor.get_by_label("Run status")).to_have_value("failed")
         expect(monitor).to_contain_text("No failed runs.")
