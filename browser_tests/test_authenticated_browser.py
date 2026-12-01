@@ -182,7 +182,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             expect(page).to_have_url(re.compile(r"/applications$"))
         finally:
             page.unroute(artifact_post)
-        panel = page.get_by_role("heading", name="Application Factory").locator("..")
+        panel = page.get_by_role("heading", name="Generated applications", exact=True).locator("..")
         expect(panel).to_contain_text(bundle["id"])
         expect(panel).to_contain_text(bundle["digest"])
         expect(panel).to_contain_text("Static structure passed")

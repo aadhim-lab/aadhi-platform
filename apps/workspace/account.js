@@ -250,7 +250,7 @@ function applicationPanel(tenant,g,updateOverview){
  const path=base+'/artifacts';
  const active=()=>g===generation;
  const panel=document.createElement('section');panel.className='agent application-panel';
- const title=document.createElement('h3');title.textContent='Application Factory';
+ const title=document.createElement('h3');title.textContent='Generated applications';
  const intro=document.createElement('p');
  intro.textContent='Inspect generated source and recorded static checks. Run or deploy source only after the required review and validation.';
  const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Refresh applications';
