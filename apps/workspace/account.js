@@ -478,6 +478,13 @@ function controlPanel(tenant,g){
    output.replaceChildren();
    const state=document.createElement('p');state.className='tower-state';state.dataset.stopped=String(data.automation_stopped);
    state.textContent=data.automation_stopped?'Automation stopped':'Automation enabled';output.append(state);
+   function openRuns(runStatus){
+    if(g!==generation)return;
+    navigate('/runs');
+    const filter=$('run-content').querySelector('.run-status');
+    if(!filter)return;
+    filter.value=runStatus;filter.dispatchEvent(new Event('change'));filter.focus();
+   }
    const runGrid=document.createElement('div');runGrid.className='tower-runs';
    const statuses=[
     ['succeeded','Succeeded','var(--run-succeeded)'],['running','Running','var(--run-running)'],
@@ -498,13 +505,7 @@ function controlPanel(tenant,g){
     link.setAttribute('aria-label','View '+key+' runs');
     const dot=document.createElement('span');dot.className='tower-run-dot';dot.style.backgroundColor=color;dot.setAttribute('aria-hidden','true');
     link.append(dot,name,value);
-    link.onclick=()=>{
-     if(g!==generation)return;
-     navigate('/runs');
-     const filter=$('run-content').querySelector('.run-status');
-     if(!filter)return;
-     filter.value=key;filter.dispatchEvent(new Event('change'));filter.focus();
-    };
+    link.onclick=()=>openRuns(key);
     runGrid.append(link);
    }
    const performance=document.createElement('section');performance.className='tower-performance';
@@ -577,7 +578,23 @@ function controlPanel(tenant,g){
    if(!data.pending_approvals.length){
     const empty=document.createElement('p');empty.textContent='No plans awaiting review.';approvals.append(empty);
    }
-   details.append(approvals,schedulePanel,usagePanel);output.append(details);
+   const activity=document.createElement('section');activity.className='tower-activity';
+   const activityTitle=document.createElement('h4');activityTitle.textContent='Runs to watch';
+   activity.append(activityTitle);
+   if(!data.attention_runs.length){
+    const empty=document.createElement('p');empty.textContent='No failed, running, or queued executions.';activity.append(empty);
+   }
+   for(const row of data.attention_runs){
+    const item=document.createElement('button');item.type='button';item.className='tower-activity-row';
+    const information=document.createElement('span');
+    const id=document.createElement('strong');id.textContent=row.id;
+    const steps=document.createElement('small');steps.textContent=row.step+' completed steps';
+    information.append(id,steps);
+    const state=document.createElement('span');state.className='run-state';state.dataset.status=row.status;state.textContent=row.status;
+    item.append(information,state);item.onclick=()=>openRuns(row.status);
+    activity.append(item);
+   }
+   details.append(activity,approvals,schedulePanel,usagePanel);output.append(details);
    live.textContent='';
   }catch(e){if(active()){live.textContent='Overview unavailable: '+e.message;$('workspace-summary-status').textContent=live.textContent;}}
   finally{if(active())refreshButton.disabled=false;}

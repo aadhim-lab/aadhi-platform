@@ -331,3 +331,8 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .workspace-priorities span{color:var(--muted);font-size:.875rem}
 .tower-state[data-stopped="false"]{border-color:#299e89}
 @media(max-width:600px){.workspace-priorities{grid-template-columns:minmax(0,1fr)}}
+
+.tower-activity-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;width:100%;text-align:left;margin-top:6px;background:var(--bg);padding:8px 10px}
+.tower-activity-row strong,.tower-activity-row small{display:block;overflow-wrap:anywhere}
+.tower-activity-row strong{font-size:.82rem}
+.tower-activity-row small{color:var(--muted)}

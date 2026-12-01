@@ -7,6 +7,12 @@ def summary(uid,tenant):
     with connection() as db:
         require_membership(db,uid,tenant)
         runs={r["status"]:r["total"] for r in db.execute("SELECT status,COUNT(*) AS total FROM execution_queue WHERE tenant_id=? GROUP BY status",(tenant,))}
+        attention_runs=[dict(row) for row in db.execute(
+            """SELECT id,status,step FROM execution_queue
+               WHERE tenant_id=? AND status IN ('failed','running','queued')
+               ORDER BY CASE status WHEN 'failed' THEN 0 WHEN 'running' THEN 1 ELSE 2 END,
+                        available_at DESC,id LIMIT 5""",(tenant,)
+        )]
         counts={}
         for table in ("jobs","plans","schedules","artifacts","browser_sessions"):
             counts[table]=db.execute("SELECT COUNT(*) AS total FROM "+table+" WHERE tenant_id=?",(tenant,)).fetchone()["total"]
@@ -33,4 +39,4 @@ def summary(uid,tenant):
         assistant_usage={"used":used,"limit":limit,"remaining":max(0,limit-used),"reset_at":(day+1)*86400}
         succeeded=runs.get("succeeded",0)
         outcomes={"succeeded":succeeded,"decided":succeeded+runs.get("failed",0)}
-        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"pending_approval_count":pending_approval_count,"scope":"tenant","browser_sessions_include_closed":True}
+        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"attention_runs":attention_runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"pending_approval_count":pending_approval_count,"scope":"tenant","browser_sessions_include_closed":True}
