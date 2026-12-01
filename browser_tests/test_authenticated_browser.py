@@ -24,6 +24,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             errors=[]
                             page.on("pageerror",lambda error:errors.append(str(error)))
                             page.goto(BASE+'/workspace')
+                            expect(page.get_by_role("heading", name="Welcome to AADHI")).to_be_visible()
+                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                            Path("test-reports").mkdir(exist_ok=True)
+                            page.screenshot(path=f"test-reports/onboarding-{width}.png", full_page=True)
                             email=uuid.uuid4().hex+"@example.test"
                             password="browser-test-password"
                             register=page.locator("#register")

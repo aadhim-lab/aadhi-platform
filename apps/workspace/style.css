@@ -336,3 +336,16 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .tower-activity-row strong,.tower-activity-row small{display:block;overflow-wrap:anywhere}
 .tower-activity-row strong{font-size:.82rem}
 .tower-activity-row small{color:var(--muted)}
+
+.auth-entry[hidden]{display:none}
+.auth-entry{display:grid;gap:16px}
+.auth-brand{display:flex;justify-content:space-between;align-items:end;flex-wrap:wrap;gap:12px;border-radius:14px;padding:clamp(20px,4vw,40px);color:#fff;background:radial-gradient(ellipse at bottom right,#5932a6,transparent 68%),#121e3e}
+.auth-brand h1{margin:0;font-size:clamp(1.65rem,4vw,2.65rem);letter-spacing:-.03em}
+.auth-brand p{margin:6px 0 0;color:#e0e7ff}
+.auth-brand a{display:inline-flex;align-items:center;min-height:44px;color:#fff;text-underline-offset:4px}
+.auth-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.auth-options h2{margin:0;font-size:1.25rem}
+.auth-options p{margin:0;color:var(--muted)}
+.auth-options label{font-size:.9rem;font-weight:650}
+.auth-options .auth-card{gap:9px}
+@media(max-width:900px){.auth-options{grid-template-columns:minmax(0,1fr)}}
