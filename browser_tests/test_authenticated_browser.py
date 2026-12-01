@@ -56,6 +56,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             team = page.locator(".team-panel")
                             expect(team).to_contain_text(email)
                             expect(team.locator("li strong")).to_have_text("owner")
+                            expect(team.get_by_role("heading", name="Invite teammates")).to_be_visible()
+                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                            Path("test-reports").mkdir(exist_ok=True)
+                            page.screenshot(path=f"test-reports/settings-access-{width}.png")
                             if width == 360:
                                 self.verify_owner_can_change_role(page, team, account["tenant_id"])
                             page.get_by_role("link", name="Control Tower", exact=True).click()

@@ -349,3 +349,17 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .auth-options label{font-size:.9rem;font-weight:650}
 .auth-options .auth-card{gap:9px}
 @media(max-width:900px){.auth-options{grid-template-columns:minmax(0,1fr)}}
+
+.access-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.access-card{min-width:0;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:clamp(12px,2vw,20px)}
+.access-card h3{margin:0 0 10px}
+.access-card .team-list li{align-items:center}
+.access-card .team-list span{min-width:0;overflow-wrap:anywhere}
+.access-role{border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:.82rem}
+.access-role[data-role="owner"]{border-color:var(--accent)}
+.access-audit summary{cursor:pointer;font-weight:700}
+.access-audit[open] summary{margin-bottom:12px}
+@media(min-width:1150px){
+ .access-layout:has(.access-invites){grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+ .access-audit{grid-column:1/-1}
+}

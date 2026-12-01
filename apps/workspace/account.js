@@ -54,6 +54,8 @@ function teamPanel(tenant,g,canEdit){
  const path='tenants/'+encodeURIComponent(tenant)+'/members';
  const panel=document.createElement('section');panel.className='agent team-panel';
  const title=document.createElement('h3');title.textContent='Organization team';
+ const layout=document.createElement('div');layout.className='access-layout';
+ const roster=document.createElement('div');roster.className='access-card access-roster';
  const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Refresh team';
  const message=document.createElement('p');message.setAttribute('role','status');
  const list=document.createElement('ul');list.className='team-list';
@@ -70,7 +72,7 @@ function teamPanel(tenant,g,canEdit){
    for(const member of members){
     const item=document.createElement('li');
     const email=document.createElement('span');email.textContent=member.email;
-    const role=document.createElement('strong');role.textContent=member.role;
+    const role=document.createElement('strong');role.className='access-role';role.dataset.role=member.role;role.textContent=member.role;
     item.append(email,role);
     if(canEdit&&member.role!=='owner'){
      const nextRole=member.role==='admin'?'member':'admin';
@@ -94,10 +96,12 @@ function teamPanel(tenant,g,canEdit){
   finally{if(latest())refresh.disabled=false;}
  }
  refresh.onclick=load;
- panel.append(title,refresh,message,list);
+ roster.append(title,refresh,message,list);layout.append(roster);panel.append(layout);
  if(canEdit){
   const path='tenants/'+encodeURIComponent(tenant)+'/invitations';
   const heading=document.createElement('h4');heading.textContent='Pending invitations';
+  const invitations=document.createElement('section');invitations.className='access-card access-invites';
+  const invitationTitle=document.createElement('h3');invitationTitle.textContent='Invite teammates';
   const pending=document.createElement('ul');pending.className='team-list';
   const pendingStatus=document.createElement('p');pendingStatus.setAttribute('role','status');
   const refreshInvites=document.createElement('button');refreshInvites.type='button';
@@ -160,8 +164,8 @@ function teamPanel(tenant,g,canEdit){
    }catch(e){if(g===generation)feedback.textContent=e.message;}
    finally{submit.disabled=false;}
   };
-  panel.append(invite,heading,refreshInvites,pendingStatus,pending);
-  const audit=document.createElement('details');
+  invitations.append(invitationTitle,invite,heading,refreshInvites,pendingStatus,pending);layout.append(invitations);
+  const audit=document.createElement('details');audit.className='access-card access-audit';
   const auditTitle=document.createElement('summary');auditTitle.textContent='Team access history';
   const auditStatus=document.createElement('p');auditStatus.setAttribute('role','status');
   const auditList=document.createElement('ul');auditList.className='team-list';
@@ -187,7 +191,7 @@ function teamPanel(tenant,g,canEdit){
   audit.ontoggle=()=>{if(audit.open)void loadAudit();};
   auditRefresh.onclick=loadAudit;
   audit.append(auditTitle,auditRefresh,auditStatus,auditList);
-  panel.append(audit);
+  layout.append(audit);
   void loadInvitations();
  }
  $('team-content').append(panel);
