@@ -15,6 +15,9 @@ def summary(uid,tenant):
             """SELECT next_at,interval_seconds FROM schedules WHERE tenant_id=?
                ORDER BY next_at,id LIMIT 3""",(tenant,)
         )]
+        pending_approval_count=db.execute(
+            "SELECT COUNT(*) AS total FROM plans WHERE tenant_id=? AND status='requires_review'",(tenant,)
+        ).fetchone()["total"]
         pending_approvals=[dict(row) for row in db.execute(
             """SELECT p.id,p.job_id,j.description FROM plans p
                JOIN jobs j ON j.id=p.job_id AND j.tenant_id=p.tenant_id
@@ -30,4 +33,4 @@ def summary(uid,tenant):
         assistant_usage={"used":used,"limit":limit,"remaining":max(0,limit-used),"reset_at":(day+1)*86400}
         succeeded=runs.get("succeeded",0)
         outcomes={"succeeded":succeeded,"decided":succeeded+runs.get("failed",0)}
-        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"scope":"tenant","browser_sessions_include_closed":True}
+        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"pending_approval_count":pending_approval_count,"scope":"tenant","browser_sessions_include_closed":True}

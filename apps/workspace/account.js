@@ -33,6 +33,7 @@ async function refresh(){
  for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
  if(!tenant)return;
  $('workspace-summary-metrics').replaceChildren();
+ $('workspace-priorities').hidden=true;
  $('workspace-summary-status').textContent='Loading workspace overview…';
  const updateOverview=refreshOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
@@ -466,6 +467,13 @@ function controlPanel(tenant,g){
     const caption=document.createElement('p');caption.textContent=label;
     card.append(value,caption);metrics.append(card);
    }
+   $('workspace-review-count').textContent=data.pending_approval_count;
+   $('workspace-failed-count').textContent=data.runs.failed??0;
+   const nextSchedule=data.upcoming_schedules[0];
+   $('workspace-next-schedule').textContent=nextSchedule
+    ?new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(nextSchedule.next_at*1000)
+    :'None scheduled';
+   $('workspace-priorities').hidden=false;
    $('workspace-summary-status').textContent='';
    output.replaceChildren();
    const state=document.createElement('p');state.className='tower-state';state.dataset.stopped=String(data.automation_stopped);
@@ -550,6 +558,11 @@ function controlPanel(tenant,g){
    const details=document.createElement('div');details.className='tower-details';
    const approvals=document.createElement('section');approvals.className='tower-approvals';
    const approvalTitle=document.createElement('h4');approvalTitle.textContent='Plans awaiting review';approvals.append(approvalTitle);
+   if(data.pending_approval_count>data.pending_approvals.length){
+    const summary=document.createElement('p');
+    summary.textContent='Showing '+data.pending_approvals.length+' of '+data.pending_approval_count+' plans awaiting review.';
+    approvals.append(summary);
+   }
    for(const plan of data.pending_approvals){
     const action=document.createElement('button');action.type='button';action.className='approval-link';
     action.textContent=plan.description;action.onclick=()=>{

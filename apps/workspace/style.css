@@ -322,3 +322,12 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .tower-approvals{border-inline-start:3px solid var(--accent)!important}
 .tower-approvals .approval-link{border-radius:8px;background:var(--bg)}
 .tower-approvals .approval-link:hover{background:var(--panel)}
+
+.workspace-priorities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.workspace-priorities[hidden]{display:none}
+.workspace-priorities a{display:grid;gap:5px;align-content:start;padding:15px;border-radius:12px;border:1px solid var(--line);background:var(--bg);text-decoration:none}
+.workspace-priorities a:hover{border-color:var(--accent)}
+.workspace-priorities strong{font-size:1.12rem;line-height:1.3}
+.workspace-priorities span{color:var(--muted);font-size:.875rem}
+.tower-state[data-stopped="false"]{border-color:#299e89}
+@media(max-width:600px){.workspace-priorities{grid-template-columns:minmax(0,1fr)}}
