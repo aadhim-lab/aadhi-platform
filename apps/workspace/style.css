@@ -265,3 +265,7 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .automation-draft h2,#workflow-drafts h2{font-size:1.1rem;margin:0 0 10px}
 #draft,#workflow-schedules,#workflow-drafts{scroll-margin-top:16px}
 @media(max-width:1000px){.automation-flow{grid-template-columns:minmax(0,1fr)}}
+.studio-category{flex:0 1 260px;min-width:0}
+.studio-category select{width:100%;min-width:0}
+.studio-counts>div{min-width:0;overflow-wrap:anywhere}
+@media(max-width:480px){.studio-toolbar label{flex:1 1 100%;min-width:0}}
