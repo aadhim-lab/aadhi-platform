@@ -23,13 +23,7 @@ def create(uid,tenant,job,catalogue,agent_id=None):
     if agent_id is None:
         result=plan(description,catalogue)
     else:
-        from .runtime import factory, numeric_analysis, transform_records, forecast
-        step={"agent_id":agent_id,"task":description,"status":"proposed"}
-        if factory().prepare({"status":"approved","steps":[step]})["status"]!="ready":
-            raise ValueError("Selected agent is unavailable")
-        validate={"26":crm_preview,"27":erp_preview,"55":transform_records,"56":numeric_analysis,"57":forecast}.get(agent_id)
-        if validate:
-            validate(description)
+        step=manual_step(agent_id,description)
         result={"status":"requires_review","steps":[step]}
     pid=str(uuid.uuid4())
     with connection() as db:
@@ -52,3 +46,27 @@ def review(uid,tenant,pid,decision):
         if result.rowcount!=1:
             raise LookupError("Pending plan not found")
     return {"id":pid,"status":decision}
+
+
+def manual_step(agent_id,task):
+    from .runtime import factory, numeric_analysis, transform_records, forecast
+    step={"agent_id":agent_id,"task":task,"status":"proposed"}
+    if not task.strip() or factory().prepare({"status":"approved","steps":[step]})["status"]!="ready":
+        raise ValueError("Selected agent is unavailable or task is empty")
+    validate={"26":crm_preview,"27":erp_preview,"55":transform_records,"56":numeric_analysis,"57":forecast}.get(agent_id)
+    if validate:
+        validate(task)
+    return step
+
+def revise(uid,tenant,pid,steps):
+    revision=str(uuid.uuid4())
+    with connection() as db:
+        if require_membership(db,uid,tenant) not in ("owner","admin"):
+            raise PermissionError("Plan editing requires administrator")
+        row=db.execute("SELECT job_id FROM plans WHERE id=? AND tenant_id=? AND status='requires_review'",(pid,tenant)).fetchone()
+        if not row:
+            raise LookupError("Pending plan not found")
+        body=[manual_step(step["agent_id"],step["task"]) for step in steps]
+        db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
+                   (revision,row["job_id"],tenant,json.dumps(body),"requires_review"))
+    return {"id":revision,"status":"requires_review","steps":body}

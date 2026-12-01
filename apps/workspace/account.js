@@ -198,6 +198,61 @@ function teamPanel(tenant,g,canEdit){
  void load();
 }
 
+function planRevisionEditor(plan,catalogue,supported,g,onSave){
+ const editor=document.createElement('details');editor.className='revision-editor';
+ const title=document.createElement('summary');title.textContent='Edit as new revision';
+ const form=document.createElement('form');
+ const rows=document.createElement('div');rows.className='revision-steps';
+ const feedback=document.createElement('p');feedback.setAttribute('role','status');
+ const steps=plan.steps.map(({agent_id,task})=>({agent_id:String(agent_id),task}));
+ const available=catalogue.filter(agent=>supported.has(String(agent.id)));
+ const add=document.createElement('button');add.type='button';add.textContent='Add step';
+ const save=document.createElement('button');save.textContent='Save for review';
+ const note=document.createElement('p');note.textContent='The original plan stays available. Each step in the revision takes its own input.';
+ function render(){
+  rows.replaceChildren();
+  add.disabled=steps.length>=20;
+  steps.forEach((step,index)=>{
+   const row=document.createElement('fieldset');
+   const legend=document.createElement('legend');legend.textContent='Step '+(index+1);
+   const agentLabel=document.createElement('label');agentLabel.textContent='Agent';
+   const select=document.createElement('select');select.required=true;
+   select.add(new Option('Select an available agent',''));
+   for(const agent of available)select.add(new Option(agent.name,String(agent.id)));
+   select.value=supported.has(step.agent_id)?step.agent_id:'';
+   select.onchange=()=>{step.agent_id=select.value;};
+   agentLabel.append(select);
+   const taskLabel=document.createElement('label');taskLabel.textContent='Task input';
+   const task=document.createElement('textarea');task.required=true;task.maxLength=10000;task.rows=3;task.value=step.task;
+   task.oninput=()=>{step.task=task.value;};
+   taskLabel.append(task);
+   const controls=document.createElement('div');controls.className='task-actions';
+   for(const [label,disabled,action] of [
+    ['Move up',index===0,()=>steps.splice(index-1,0,steps.splice(index,1)[0])],
+    ['Move down',index===steps.length-1,()=>steps.splice(index+1,0,steps.splice(index,1)[0])],
+    ['Remove step',steps.length===1,()=>steps.splice(index,1)],
+   ]){
+    const button=document.createElement('button');button.type='button';button.textContent=label;button.disabled=disabled;
+    button.onclick=()=>{action();render();rows.children[Math.min(index,steps.length-1)].querySelector('select').focus();};
+    controls.append(button);
+   }
+   row.append(legend,agentLabel,taskLabel,controls);rows.append(row);
+  });
+ }
+ add.onclick=()=>{steps.push({agent_id:'',task:''});render();rows.lastElementChild.querySelector('select').focus();};
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(g!==generation||save.disabled)return;
+  save.disabled=true;feedback.textContent='Saving revision…';
+  try{await onSave(steps);}
+  catch(error){if(g===generation)feedback.textContent=error.message;}
+  finally{save.disabled=false;}
+ };
+ render();
+ form.append(note,rows,add,save,feedback);editor.append(title,form);
+ return editor;
+}
+
 async function showJobs(tenant,g,updateOverview,schedules,applications,canManage){
  const list=document.createElement('div');list.className='cards task-drafts';
  $('jobs').append(list);
@@ -244,7 +299,7 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  if(g!==generation)return;
  output.replaceChildren();
  for(const p of plans){
- const section=document.createElement('details');section.className='plan-detail';section.open=true;
+ const section=document.createElement('details');section.className='plan-detail';section.dataset.planId=p.id;section.open=true;
  const heading=document.createElement('summary');heading.textContent='Plan: '+p.status.replaceAll('_',' ');
  section.append(heading);
  const list=document.createElement('ol');list.className='plan-flow';list.setAttribute('aria-label','Planned execution steps');
@@ -260,6 +315,14 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  const exportPlan=document.createElement('button');exportPlan.type='button';exportPlan.textContent='Download plan JSON';
  exportPlan.onclick=()=>downloadFile('plan-'+p.id+'.json',JSON.stringify(p,null,2),'application/json');
  section.append(exportPlan);
+ if(p.status==='requires_review'&&canManage&&supported.size){
+  section.append(planRevisionEditor(p,catalogue,supported,g,async steps=>{
+   await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/revisions','POST',{steps});
+   if(g!==generation)return;
+   feedback.textContent='Revision saved for review.';
+   void updateOverview();await showPlans(true);
+  }));
+ }
  if(p.status==='requires_review'&&canManage){for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.textContent=decision==='approved'?'Approve':'Reject';b.addEventListener('click',async()=>{b.disabled=true;try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/review','POST',{decision});await showPlans();}catch(e){if(g===generation)status.textContent=e.message;}finally{b.disabled=false;}});section.append(b);}}if(p.status==='approved'&&canManage){const b=document.createElement('button');b.textContent='Queue execution';b.type='button';b.onclick=async()=>{try{await api('tenants/'+encodeURIComponent(tenant)+'/plans/'+encodeURIComponent(p.id)+'/execute','POST');if(g===generation)status.textContent='Execution queued';void updateOverview();}catch(e){if(g===generation)status.textContent=e.message;}};section.append(b);section.append(schedules.form(p.id),applications.generateButton(p.id));}output.append(section);}
  if(!plans.length)output.textContent='No plans generated. Select a planning mode and generate a plan.';
  if(focus)output.focus();

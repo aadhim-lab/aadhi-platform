@@ -226,6 +226,23 @@ def get_plans(tenant_id:str,job_id:str,uid=Depends(current_user)):
     except PermissionError:
         raise HTTPException(403,"Tenant access denied")
 
+class RevisionStep(PlanRequest):
+    task: str = Field(min_length=1,max_length=10000)
+
+class PlanRevision(BaseModel):
+    steps: list[RevisionStep] = Field(min_length=1,max_length=20)
+
+@app.post("/api/tenants/{tenant_id}/plans/{plan_id}/revisions",status_code=201)
+def revise_plan(tenant_id:str,plan_id:str,body:PlanRevision,uid=Depends(current_user)):
+    try:
+        return plans.revise(uid,tenant_id,plan_id,[step.model_dump() for step in body.steps])
+    except PermissionError:
+        raise HTTPException(403,"Plan editing access denied")
+    except LookupError:
+        raise HTTPException(404,"Pending plan not found")
+    except ValueError:
+        raise HTTPException(422,"Use available agents and valid standalone inputs for each step.")
+
 @app.post("/api/tenants/{tenant_id}/plans/{plan_id}/review")
 def review_plan(tenant_id:str,plan_id:str,body:Review,uid=Depends(current_user)):
     try:
