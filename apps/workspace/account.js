@@ -198,6 +198,10 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  $('jobs').append(list);
  const jobs=await api('tenants/'+encodeURIComponent(tenant)+'/jobs');
  if(g!==generation)return;
+ if(!jobs.length){
+  const empty=document.createElement('p');empty.textContent='No task drafts yet.';list.append(empty);
+  return;
+ }
  const [catalogue,capabilities]=await Promise.all([api('agents'),api('agents/capabilities')]).catch(()=>[[],{supported:[]}]);
  if(g!==generation)return;
  const supported=new Set(capabilities.supported);

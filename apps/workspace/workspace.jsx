@@ -46,6 +46,7 @@ const examples = {
 function Studio() {
   const [catalogue, setCatalogue] = useState(null);
   const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
   const [onlyReady, setOnlyReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -63,9 +64,11 @@ function Studio() {
     return () => request.abort();
   }, [attempt]);
 
+  const categories = [...new Set(catalogue?.agents.map(agent => agent.category).filter(Boolean))].sort();
   const matches = catalogue?.agents.filter(agent =>
+    (!category || agent.category === category) &&
     (!onlyReady || catalogue.supported.has(String(agent.id))) &&
-    JSON.stringify(agent).toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+    [agent.name, agent.category].join(' ').toLowerCase().includes(query.trim().toLowerCase())) ?? [];
 
   function tryAgent(agent) {
     const id = String(agent.id);
@@ -80,10 +83,21 @@ function Studio() {
       <h1>Agent Studio</h1>
       <p>Find a specialist for your task, then prepare a run for review.</p>
     </div>
+    {catalogue && <dl className="studio-counts">
+      <div><dt>Registered roles</dt><dd>{catalogue.agents.length}</dd></div>
+      <div><dt>Available to run</dt><dd>{catalogue.supported.size}</dd></div>
+      <div><dt>Categories</dt><dd>{categories.length}</dd></div>
+    </dl>}
     <div className="studio-toolbar">
       <label htmlFor="search">Search agents
         <input id="search" type="search" placeholder="Name or category" value={query}
           onChange={event => setQuery(event.target.value)} />
+      </label>
+      <label className="studio-category">Category
+        <select value={category} onChange={event => setCategory(event.target.value)}>
+          <option value="">All categories</option>
+          {categories.map(name => <option key={name}>{name}</option>)}
+        </select>
       </label>
       <label className="studio-toggle">
         <input type="checkbox" checked={onlyReady} onChange={event => setOnlyReady(event.target.checked)} />
@@ -93,6 +107,11 @@ function Studio() {
     <p id="status" role="status">{failed ? 'Catalogue unavailable.' :
       catalogue ? matches.length + ' of ' + catalogue.agents.length + ' registered roles' : 'Loading catalogue…'}</p>
     {failed && <button type="button" onClick={() => {setFailed(false);setAttempt(attempt + 1);}}>Retry catalogue</button>}
+    {catalogue && !matches.length && <button type="button" onClick={() => {
+      setQuery('');
+      setCategory('');
+      setOnlyReady(false);
+    }}>Clear filters</button>}
     <div id="agents" className="cards">
       {matches.map(agent => {
         const available = catalogue.supported.has(String(agent.id));

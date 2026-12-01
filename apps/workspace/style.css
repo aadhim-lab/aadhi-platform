@@ -252,3 +252,16 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .browser-toolbar{padding:10px 14px}
 .browser-toolbar input{max-width:none;width:100%}
 .browser-welcome{align-items:center;text-align:center}
+
+.studio-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}
+.studio-counts>div{display:flex;flex-direction:column-reverse;gap:4px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.studio-counts dt{font-size:.875rem;color:var(--muted)}
+.studio-counts dd{margin:0;font-size:1.55rem;font-weight:750}
+.studio-category select{display:block;margin-top:4px;max-width:min(100%,260px);min-height:44px;border:1px solid var(--line);border-radius:10px;padding:7px;background:var(--panel);color:var(--ink);font:inherit}
+.automation-sections{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:14px}
+.automation-sections a{background:var(--bg);border:1px solid var(--line)}
+.automation-flow{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start}
+#workflow-drafts{grid-column:1/-1;min-width:0}
+.automation-draft h2,#workflow-drafts h2{font-size:1.1rem;margin:0 0 10px}
+#draft,#workflow-schedules,#workflow-drafts{scroll-margin-top:16px}
+@media(max-width:1000px){.automation-flow{grid-template-columns:minmax(0,1fr)}}
