@@ -356,7 +356,8 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
   const option=document.createElement('option');option.value=value;option.textContent=label;filter.append(option);
  }
  filterLabel.append(filter);
- const results=document.createElement('div');results.setAttribute('role','status');
+ const results=document.createElement('div');results.className='run-results';
+ const runMessage=document.createElement('p');runMessage.className='run-message';runMessage.setAttribute('role','status');
  let request=0;
  function button(label,action){
   const control=document.createElement('button');
@@ -372,16 +373,20 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
  async function runs(){
   const current=++request;
   const active=()=>g===generation&&current===request;
+  runMessage.textContent='Loading runs…';
+  results.setAttribute('aria-busy','true');
   try{
    const rows=await api(base+'/runs'+(filter.value?'?status='+encodeURIComponent(filter.value):''));
    if(!active())return;
    results.replaceChildren();
-   if(!rows.length)results.textContent=filter.value?'No '+filter.value+' runs.':'No execution runs yet.';
+   runMessage.textContent=rows.length?'Showing '+rows.length+(rows.length===1?' run':' runs'):filter.value?'No '+filter.value+' runs.':'No execution runs yet.';
    for(const row of rows){
-    const item=document.createElement('div');
-    const line=document.createElement('p');
-    line.textContent=row.id+' — '+row.status+' · completed steps: '+row.step;
-    item.append(line);
+    const item=document.createElement('article');item.className='run-card';
+    const header=document.createElement('div');header.className='run-card-header';
+    const id=document.createElement('h4');id.textContent=row.id;
+    const badge=document.createElement('span');badge.className='run-state';badge.dataset.status=row.status;badge.textContent=row.status;
+    const progress=document.createElement('p');progress.textContent='Completed steps: '+row.step;
+    header.append(id,badge);item.append(header,progress);
     if(row.error){
      const error=document.createElement('p');error.textContent=row.error;item.append(error);
     }
@@ -411,7 +416,9 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
     }
     results.append(item);
    }
-  }catch(e){if(active())results.textContent='Runs unavailable: '+e.message;}
+  }catch(e){
+   if(active()){results.replaceChildren();runMessage.textContent='Runs unavailable: '+e.message;}
+  }finally{if(active())results.removeAttribute('aria-busy');}
  }
  async function change(path){
   await api(path,'POST');
@@ -428,8 +435,7 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
   }),
   button('Resume automation',()=>change(base+'/control/resume'))
  );
- results.textContent='Loading runs…';
- panel.append(title,controls,results);$('run-content').append(panel);
+ panel.append(title,controls,runMessage,results);$('run-content').append(panel);
  await runs();
 }
 

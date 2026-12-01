@@ -304,3 +304,21 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .bundle-files details{border:1px solid var(--line);padding:8px 12px;border-radius:8px}
 @media(max-width:1020px){.factory-pipeline{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.factory-pipeline{grid-template-columns:minmax(0,1fr)}}
+
+.run-results{display:grid;gap:10px}
+.run-card{min-width:0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.run-card-header{display:flex;align-items:start;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.run-card-header h4{margin:0;overflow-wrap:anywhere;font-size:.9rem}
+.run-card p{margin:8px 0}
+.run-state{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:.8rem;text-transform:capitalize}
+.run-state::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.run-state[data-status="succeeded"]::before{background:#27a986}
+.run-state[data-status="running"]::before{background:#4789e7}
+.run-state[data-status="queued"]::before{background:#d79c43}
+.run-state[data-status="failed"]::before{background:#d76b7b}
+.run-card .run-output summary{cursor:pointer;color:var(--accent)}
+.run-card .run-output pre{white-space:pre-wrap;overflow-wrap:anywhere}
+
+.tower-approvals{border-inline-start:3px solid var(--accent)!important}
+.tower-approvals .approval-link{border-radius:8px;background:var(--bg)}
+.tower-approvals .approval-link:hover{background:var(--panel)}
