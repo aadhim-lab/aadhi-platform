@@ -245,3 +245,10 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .studio-card{position:relative;padding:16px}
 .studio-agent-icon{display:grid;place-items:center;width:38px;height:38px;margin-bottom:10px;border-radius:10px;color:white;background:linear-gradient(135deg,#2547a3,#683ec1);font-weight:750}
 .studio-card[data-available="true"]{border-top-color:#299e89}
+
+#hub-model-list{list-style:none;padding:0}
+#hub-model-list li{border-top:3px solid var(--accent);font-weight:650}
+:root[data-theme="dark"] .browser-viewport{background:radial-gradient(ellipse at 50% 115%,#49289e,transparent 60%),#0c1530}
+.browser-toolbar{padding:10px 14px}
+.browser-toolbar input{max-width:none;width:100%}
+.browser-welcome{align-items:center;text-align:center}

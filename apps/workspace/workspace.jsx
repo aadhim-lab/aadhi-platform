@@ -6,6 +6,7 @@ const links = [
   ['/agents', 'Agent Studio', '◇'], ['/automation', 'Tasks & schedules', '↳', '/tasks', true],
   ['/factory', 'Application Factory', '▤', '/applications', true],
   ['/control-tower', 'Control Tower', '◉', '/workspace'],
+  ['/ai-hub', 'AI Hub', '✦', '/ai-hub', true],
   ['/runs', 'Execution Monitoring', '▷', '/runs', true],
   ['/settings', 'Team', '⚙', '/team', true],
 ];

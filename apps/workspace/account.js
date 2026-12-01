@@ -666,7 +666,32 @@ async function browserPanel(tenant,g,updateOverview){
   catch(e){if(g===generation)answer.textContent=e.message;}
   finally{send.disabled=false;void updateOverview();}
  });
- api(assistantPath).then(config=>{if(g!==generation)return;modelSelect.replaceChildren();for(const model of config.models||[]){const option=document.createElement('option');option.value=model;option.textContent=model;modelSelect.append(option);}assistantForm.hidden=!config.enabled;assistantNote.textContent=config.enabled?'Text assistance only. No access to browser pages or execution tools.':'AI assistant is disabled by the administrator.';}).catch(()=>{if(g===generation)assistantNote.textContent='AI assistant unavailable.';});
+ const hubStatus=$('hub-model-status');
+ const hubModels=$('hub-model-list');
+ const hubOpen=$('hub-open-assistant');
+ hubModels.replaceChildren();
+ hubOpen.hidden=true;
+ hubStatus.textContent='Loading models…';
+ api(assistantPath).then(config=>{
+  if(g!==generation)return;
+  const models=config.models||[];
+  for(const model of models){
+   const option=document.createElement('option');
+   option.value=model;option.textContent=model;modelSelect.append(option);
+   const card=document.createElement('li');card.className='agent';card.textContent=model;hubModels.append(card);
+  }
+  assistantForm.hidden=!config.enabled;
+  assistantNote.textContent=config.enabled?'Text assistance only. No access to browser pages or execution tools.':'AI assistant is disabled by the administrator.';
+  hubOpen.hidden=!config.enabled;
+  hubStatus.textContent=config.enabled
+   ?(models.length?'Select a model in the assistant to start a text conversation.':'No models are currently available.')
+   :'AI assistant is disabled by the administrator.';
+ }).catch(()=>{
+  if(g!==generation)return;
+  assistantNote.textContent='AI assistant unavailable.';
+  hubStatus.textContent='Model availability could not be loaded.';
+ });
+ hubOpen.onclick=()=>assistant.showModal();
  const launcher=document.createElement('button');launcher.type='button';launcher.className='assistant-launcher';launcher.textContent='AI assistant';
  const close=document.createElement('button');close.type='button';close.textContent='Close assistant';
  launcher.onclick=()=>assistant.showModal();
