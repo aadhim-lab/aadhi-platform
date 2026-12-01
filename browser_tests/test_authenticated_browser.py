@@ -189,6 +189,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(panel).to_contain_text(bundle["id"])
         expect(panel).to_contain_text(bundle["digest"])
         expect(panel).to_contain_text("Static structure passed")
+        expect(page.get_by_role("list", name="Application generation steps").locator("li")).to_have_count(4)
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        Path("test-reports").mkdir(exist_ok=True)
+        page.screenshot(path=f"test-reports/application-factory-{page.viewport_size['width']}.png", full_page=True)
         panel.get_by_text("index.html", exact=True).click()
         expect(panel.locator("pre")).to_have_text(markup)
         with page.expect_download() as downloaded:

@@ -255,8 +255,7 @@ function applicationPanel(tenant,g,updateOverview){
  const active=()=>g===generation;
  const panel=document.createElement('section');panel.className='agent application-panel';
  const title=document.createElement('h3');title.textContent='Generated applications';
- const intro=document.createElement('p');
- intro.textContent='Inspect generated source and recorded static checks. Run or deploy source only after the required review and validation.';
+ const intro=document.createElement('p');intro.textContent='Source bundles stored for this organization.';
  const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Refresh applications';
  const message=document.createElement('p');message.setAttribute('role','status');
  const list=document.createElement('div');list.className='application-list';
@@ -277,6 +276,7 @@ function applicationPanel(tenant,g,updateOverview){
  function applicationCard(row){
   const item=document.createElement('article');item.className='application-item';item.dataset.artifactId=row.id;
   const name=document.createElement('h4');name.textContent='Source bundle '+row.id;
+  const plan=document.createElement('p');plan.className='bundle-plan';plan.textContent='Plan '+row.plan_id;
   const review=document.createElement('button');review.type='button';review.textContent='Inspect bundle';
   const output=document.createElement('div');output.setAttribute('aria-live','polite');
   review.onclick=async()=>{
@@ -297,18 +297,22 @@ function applicationPanel(tenant,g,updateOverview){
      line.textContent=(report.status==='static_passed'?'Static structure passed':'Static validation failed')+' · '+report.created_at;
      output.append(line);
     }
-    for(const [filename,source] of Object.entries(files)){
+    const sourceFiles=document.createElement('section');sourceFiles.className='bundle-files';
+   const sourceTitle=document.createElement('h5');sourceTitle.textContent='Source files';
+   sourceFiles.append(sourceTitle);
+   for(const [filename,source] of Object.entries(files)){
      const file=document.createElement('details');
      const label=document.createElement('summary');label.textContent=filename;
      const content=document.createElement('pre');content.textContent=source;
      const download=document.createElement('button');download.type='button';download.textContent='Download file';
      download.onclick=()=>downloadFile(filename.split('/').at(-1),source,'application/octet-stream');
-     file.append(label,download,content);output.append(file);
+     file.append(label,download,content);sourceFiles.append(file);
     }
+    output.append(sourceFiles);
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
    finally{review.disabled=false;}
   };
-  item.append(name,review,output);
+  item.append(name,plan,review,output);
   return item;
  }
  function generateButton(planId){
