@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 let token=null, generation=0, selectedAgent='', refreshOverview=null;
 document.addEventListener('aadhi-route',({detail})=>{
- if(detail.signedIn&&detail.path==='/workspace')void refreshOverview?.();
+ if(detail.signedIn&&['/workspace','/app'].includes(detail.path))void refreshOverview?.();
 });
 const draftAgents=new Map();
 function setSession(signedIn){document.body.dataset.signedIn=String(signedIn);document.dispatchEvent(new Event('aadhi-session'));}
@@ -32,6 +32,8 @@ async function refresh(){
  const g=++generation, tenant=$('tenant').value;
  for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
  if(!tenant)return;
+ $('workspace-summary-metrics').replaceChildren();
+ $('workspace-summary-status').textContent='Loading workspace overview…';
  const updateOverview=refreshOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
  const canManage=['owner','admin'].includes(role);
@@ -439,6 +441,18 @@ function controlPanel(tenant,g){
   try{
    const data=await api('tenants/'+encodeURIComponent(tenant)+'/control-summary');
    if(!active())return;
+   const metrics=$('workspace-summary-metrics');
+   metrics.replaceChildren();
+   for(const [label,count] of [
+    ['Task requests',data.counts.jobs],['Scheduled workflows',data.counts.schedules],
+    ['Applications',data.counts.artifacts],['Running executions',data.runs.running??0],
+   ]){
+    const card=document.createElement('article');
+    const value=document.createElement('strong');value.textContent=count;
+    const caption=document.createElement('p');caption.textContent=label;
+    card.append(value,caption);metrics.append(card);
+   }
+   $('workspace-summary-status').textContent='';
    output.replaceChildren();
    const state=document.createElement('p');state.className='tower-state';state.dataset.stopped=String(data.automation_stopped);
    state.textContent=data.automation_stopped?'Automation stopped':'Automation enabled';output.append(state);
@@ -538,7 +552,7 @@ function controlPanel(tenant,g){
    }
    details.append(approvals,schedulePanel,usagePanel);output.append(details);
    live.textContent='';
-  }catch(e){if(active())live.textContent='Overview unavailable: '+e.message;}
+  }catch(e){if(active()){live.textContent='Overview unavailable: '+e.message;$('workspace-summary-status').textContent=live.textContent;}}
   finally{if(active())refreshButton.disabled=false;}
  }
  live.textContent='Loading overview…';

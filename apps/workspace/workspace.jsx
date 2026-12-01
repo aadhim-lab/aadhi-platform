@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 
 const links = [
-  ['/', 'Overview', '⌂'], ['/browser', 'AI Browser', '◎'],
+  ['/', 'Overview', '⌂'], ['/app', 'Workspace', '▦', '/app', true], ['/browser', 'AI Browser', '◎'],
   ['/agents', 'Agent Studio', '◇'], ['/automation', 'Tasks & schedules', '↳', '/tasks', true],
   ['/factory', 'Application Factory', '▤', '/applications', true],
   ['/control-tower', 'Control Tower', '◉', '/workspace'],
@@ -96,7 +96,7 @@ function Studio() {
       {matches.map(agent => {
         const available = catalogue.supported.has(String(agent.id));
         return <article className="agent studio-card" key={agent.id} data-available={available}>
-          <small>{agent.category || 'Agent'}</small>
+          <span className="studio-agent-icon" aria-hidden="true">{(agent.name || 'A').charAt(0)}</span><small>{agent.category || 'Agent'}</small>
           <h3>{agent.name || agent.id}</h3>
           <p className="studio-status">{businessSamples[agent.id] ? 'Sample data preview · read-only' : available ? 'Available for approved runs' : 'Planned capability'}</p>
           {available && <button className="agent-action" type="button"

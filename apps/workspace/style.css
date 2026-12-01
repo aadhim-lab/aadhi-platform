@@ -231,3 +231,17 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 .landing-products{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 12px;width:100%;margin-top:18px;padding-top:10px;border-top:1px solid #9286be70}
 .landing-products a{color:#eef0ff}
 @media(max-width:760px){.layout>aside{padding:8px 10px}.landing h1 br{display:none}}
+
+.workspace-welcome .cta{margin-top:18px;background:#6b40d4;color:#fff}
+.workspace-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px}
+.workspace-actions a{display:grid;gap:5px;background:var(--panel);border:1px solid var(--line);padding:17px}
+.workspace-actions a:hover{border-color:var(--accent)}
+.workspace-actions span{font-size:.875rem;color:var(--muted)}
+.workspace-summary{margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.workspace-summary h2,.product-heading h1{margin:0;font-size:clamp(1.25rem,3vw,1.8rem)}
+.workspace-summary #workspace-summary-status:empty{display:none}
+.product-heading{padding-bottom:14px;margin-bottom:18px;border-bottom:1px solid var(--line)}
+.product-heading p{margin:4px 0;color:var(--muted)}
+.studio-card{position:relative;padding:16px}
+.studio-agent-icon{display:grid;place-items:center;width:38px;height:38px;margin-bottom:10px;border-radius:10px;color:white;background:linear-gradient(135deg,#2547a3,#683ec1);font-weight:750}
+.studio-card[data-available="true"]{border-top-color:#299e89}
