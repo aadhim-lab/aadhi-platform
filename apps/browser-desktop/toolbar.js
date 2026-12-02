@@ -2,6 +2,8 @@ const address = document.querySelector('#address');
 const status = document.querySelector('#status');
 const tabs = document.querySelector('#tabs');
 const history = document.querySelector("#history");
+const bookmarks = document.querySelector('#bookmarks');
+const bookmarkButton = document.querySelector('[data-command="toggle-bookmark"]');
 const downloads = document.querySelector('#downloads');
 const downloadList = document.querySelector('#download-list');
 const downloadRows = new Map();
@@ -47,6 +49,15 @@ function render(state) {
   renderDownloads(state);
   const current = state.tabs.find(tab => tab.id === state.selected);
   if (current?.id !== previousTab || current?.url !== previousUrl) address.value = current?.url || '';
+  const bookmarked = state.bookmarks.some(entry => entry.url === current?.url);
+  const bookmarkLabel = bookmarked ? 'Remove bookmark' : 'Bookmark this page';
+  bookmarkButton.disabled = !current?.url;
+  bookmarkButton.textContent = bookmarked ? '★' : '☆';
+  bookmarkButton.title = bookmarkLabel;
+  bookmarkButton.setAttribute('aria-label', bookmarkLabel);
+  bookmarkButton.setAttribute('aria-pressed', String(bookmarked));
+  bookmarks.replaceChildren(new Option('Bookmarks', ''), ...state.bookmarks.map(entry =>
+    new Option(entry.title.slice(0, 45), entry.url)));
   previousTab = current?.id;
   previousUrl = current?.url;
   document.querySelector('[data-command="back"]').disabled = !current?.back;
@@ -85,6 +96,9 @@ for (const button of document.querySelectorAll('[data-command]')) {
 }
 history.onchange = () => {
   if (history.value) void command('navigate', history.value);
+};
+bookmarks.onchange = () => {
+  if (bookmarks.value) void command('navigate', bookmarks.value);
 };
 window.browser.onState(render);
 void command('state');

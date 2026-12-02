@@ -23,6 +23,7 @@
       <Button Content="New tab" Click="NewTab" />
       <Button Content="Close tab" Click="CloseTab" />
       <Button Content="History" Click="OpenHistory" />
+      <Button Content="Bookmarks" Click="OpenBookmarks" />
       <Button Content="Downloads" Click="OpenDownloads" />
       <Button Content="Clear browsing data" Click="ClearBrowsingData" />
     </StackPanel>

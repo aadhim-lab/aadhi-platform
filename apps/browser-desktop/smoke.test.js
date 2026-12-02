@@ -61,6 +61,8 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
     }, {filename, savePath: path.join(profile, filename), fromPage});
   }
   await startDownload('fixture.txt');
+  await window.getByRole('button', {name: 'Bookmark this page'}).click();
+  await window.getByRole('button', {name: 'Remove bookmark'}).waitFor();
   const downloads = window.getByRole('button', {name: /Downloads/});
   await downloads.click();
   const download = window.getByRole('listitem').filter({hasText: 'fixture.txt'});
@@ -93,6 +95,11 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   browser = await launch();
   const reopened = await browser.firstWindow();
   await reopened.locator('#history option', {hasText: 'AADHI local test page'}).waitFor({state: 'attached'});
+  await reopened.locator('#bookmarks option', {hasText: 'AADHI local test page'}).waitFor({state: 'attached'});
+  await reopened.getByLabel('Bookmarks', {exact: true}).selectOption({label: 'AADHI local test page'});
+  await reopened.getByRole('button', {name: 'Remove bookmark'}).click();
+  await reopened.getByRole('button', {name: 'Bookmark this page'}).waitFor();
+  assert.deepEqual(JSON.parse(await readFile(path.join(profile, 'bookmarks.json'), 'utf8')), []);
   reopened.once('dialog', dialog => dialog.accept());
   await reopened.getByRole('button', {name: 'Clear history', exact: true}).click();
   await reopened.waitForFunction(() => document.querySelector('#history').options.length === 1);

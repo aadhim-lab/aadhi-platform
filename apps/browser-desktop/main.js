@@ -62,23 +62,31 @@ app.whenReady().then(() => {
 
   browsing.on('will-download', trackDownload);
   const historyPath = path.join(app.getPath('userData'), 'browsing-history.json');
-  const visited = new Map();
-  try {
-    const entries = JSON.parse(fs.readFileSync(historyPath, 'utf8'));
-    if (Array.isArray(entries)) {
-      for (const entry of entries.slice(-100)) {
-        const url = typeof entry?.url === 'string' && website(entry.url);
-        if (url && typeof entry.title === 'string') visited.set(url, {url, title: entry.title});
+  const bookmarksPath = path.join(app.getPath('userData'), 'bookmarks.json');
+  const visited = loadPages(historyPath, 100);
+  let bookmarks = loadPages(bookmarksPath);
+
+  function loadPages(file, limit = Infinity) {
+    const pages = new Map();
+    try {
+      const entries = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (Array.isArray(entries)) {
+        for (const entry of entries.slice(-limit)) {
+          const url = typeof entry?.url === 'string' && website(entry.url);
+          if (url && typeof entry.title === 'string') pages.set(url, {url, title: entry.title});
+        }
       }
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.warn('Could not read browser profile data:', error.code || error.name);
     }
-  } catch (error) {
-    if (error.code !== 'ENOENT') console.warn('Could not read browsing history:', error.code || error.name);
+
+    return pages;
   }
 
-  function saveHistory(entries) {
+  function savePages(file, entries) {
     // Write the complete replacement before moving it over the previous history.
-    fs.writeFileSync(historyPath + '.tmp', JSON.stringify([...entries.values()]), {mode: 0o600});
-    fs.renameSync(historyPath + '.tmp', historyPath);
+    fs.writeFileSync(file + '.tmp', JSON.stringify([...entries.values()]), {mode: 0o600});
+    fs.renameSync(file + '.tmp', file);
   }
   let selected;
   let nextId = 0;
@@ -96,7 +104,7 @@ app.whenReady().then(() => {
         id: entry.id, name: entry.name, status: entry.status, percent: entry.percent,
         canCancel: Boolean(entry.item), canReveal: Boolean(entry.savePath),
       })) : [],
-      visited: [...visited.values()].reverse(), tabs: [...tabs].map(([id, view]) => ({
+      bookmarks: [...bookmarks.values()], visited: [...visited.values()].reverse(), tabs: [...tabs].map(([id, view]) => ({
       id, title: view.webContents.getTitle() || 'New tab', url: website(view.webContents.getURL()) || '',
       back: view.webContents.navigationHistory.canGoBack(),
       forward: view.webContents.navigationHistory.canGoForward(),
@@ -133,7 +141,7 @@ app.whenReady().then(() => {
       visited.set(url, {url, title: contents.getTitle() || new URL(url).hostname});
       if (visited.size > 100) visited.delete(visited.keys().next().value);
       try {
-        saveHistory(visited);
+        savePages(historyPath, visited);
       } catch (error) {
         console.warn('Could not save browsing history:', error.code || error.name);
       }
@@ -205,8 +213,18 @@ app.whenReady().then(() => {
         shell.showItemInFolder(file);
         break;
       }
+      case 'toggle-bookmark': {
+        const url = current && website(current.getURL());
+        if (!url) throw new Error('Open a website first.');
+        const updated = new Map(bookmarks);
+        if (updated.has(url)) updated.delete(url);
+        else updated.set(url, {url, title: current.getTitle() || new URL(url).hostname});
+        savePages(bookmarksPath, updated);
+        bookmarks = updated;
+        break;
+      }
       case 'clear-history':
-        saveHistory(new Map());
+        savePages(historyPath, new Map());
         visited.clear();
         break;
       case 'state': break;

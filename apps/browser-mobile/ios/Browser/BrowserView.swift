@@ -19,7 +19,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
         web.navigationDelegate = self
     }
 
-    private func isWebsite(_ url: URL) -> Bool {
+    fileprivate func isWebsite(_ url: URL) -> Bool {
         url.scheme?.lowercased() == "https" && !(url.host?.isEmpty ?? true) &&
             url.user == nil && url.password == nil
     }
@@ -69,6 +69,16 @@ struct BrowserView: View {
     @State private var tabs = [BrowserModel()]
     @State private var selected = 0
     @State private var initializedFixture = false
+    @State private var showBookmarks = false
+    @AppStorage("browserBookmarks") private var bookmarkData = Data()
+
+    private var bookmarks: [URL] {
+        (try? JSONDecoder().decode([URL].self, from: bookmarkData)) ?? []
+    }
+
+    private func saveBookmarks(_ urls: [URL]) {
+        if let encoded = try? JSONEncoder().encode(urls) { bookmarkData = encoded }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -83,6 +93,12 @@ struct BrowserView: View {
                         .accessibilityIdentifier("browser-tab-\(index + 1)")
                     }
                 }
+                Button {
+                    showBookmarks = true
+                } label: {
+                    Image(systemName: "bookmark")
+                }
+                .accessibilityLabel("Bookmarks")
                 Spacer()
                 Button("New tab") {
                     tabs.append(BrowserModel())
@@ -96,6 +112,34 @@ struct BrowserView: View {
             }
             .padding(12)
             BrowserTabView(browser: tabs[selected]).id(ObjectIdentifier(tabs[selected]))
+        }
+        .sheet(isPresented: $showBookmarks) {
+            NavigationStack {
+                List {
+                    if let url = tabs[selected].web.url, tabs[selected].isWebsite(url), !bookmarks.contains(url) {
+                        Button("Bookmark current page") { saveBookmarks(bookmarks + [url]) }
+                    }
+                    if bookmarks.isEmpty { Text("No saved pages.") }
+                    ForEach(bookmarks, id: \.self) { url in
+                        Button(url.absoluteString) {
+                            tabs[selected].navigate(url.absoluteString)
+                            showBookmarks = false
+                        }
+                    }
+                    .onDelete { offsets in
+                        var updated = bookmarks
+                        updated.remove(atOffsets: offsets)
+                        saveBookmarks(updated)
+                    }
+                }
+                .navigationTitle("Bookmarks")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { showBookmarks = false }
+                    }
+                    ToolbarItem(placement: .primaryAction) { EditButton() }
+                }
+            }
         }
         .onAppear {
             #if DEBUG

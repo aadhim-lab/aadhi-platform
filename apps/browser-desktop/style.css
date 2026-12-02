@@ -16,4 +16,4 @@ input{min-width:0;flex:1}
 #download-list li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #51638f}
 .download-name{flex:1;min-width:0;overflow-wrap:anywhere}
 
-#history{max-width:150px;border:1px solid #51638f;border-radius:7px;background:#1d2c52;color:inherit;padding:6px;font:inherit}
+#history,#bookmarks{max-width:112px;border:1px solid #51638f;border-radius:7px;background:#1d2c52;color:inherit;padding:6px;font:inherit}

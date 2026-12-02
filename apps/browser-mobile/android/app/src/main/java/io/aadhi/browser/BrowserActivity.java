@@ -3,6 +3,9 @@ package io.aadhi.browser;
 import android.app.Activity;
 import android.app.AlertDialog;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.net.Uri;
@@ -62,6 +65,7 @@ public class BrowserActivity extends Activity {
         addButton(tabTools, "Tabs", this::showTabs);
         addButton(tabTools, "New tab", this::newTab);
         addButton(tabTools, "Close tab", this::closeTab);
+        addButton(tabTools, "Bookmarks", this::showBookmarks);
         root.addView(tabTools);
         status = new TextView(this);
         status.setText("Enter an HTTPS address");
@@ -135,6 +139,31 @@ public class BrowserActivity extends Activity {
                 selectTab(tabs.get(index));
                 dialog.dismiss();
             }).setNegativeButton("Done", null).show();
+    }
+
+    private void showBookmarks() {
+        var settings = getSharedPreferences("browser", MODE_PRIVATE);
+        Set<String> saved = new HashSet<>(settings.getStringSet("bookmarks", Collections.emptySet()));
+        String[] urls = saved.stream().filter(url -> isWebsite(Uri.parse(url))).sorted().toArray(String[]::new);
+        String current = page.getUrl();
+        boolean canSave = current != null && isWebsite(Uri.parse(current)) && !saved.contains(current);
+        var dialog = new AlertDialog.Builder(this).setTitle("Bookmarks")
+            .setNegativeButton("Done", null);
+        if (urls.length == 0) dialog.setMessage("No saved pages.");
+        else dialog.setItems(urls, (list, index) -> new AlertDialog.Builder(this)
+            .setTitle(urls[index])
+            .setPositiveButton("Open", (actions, button) -> navigate(urls[index]))
+            .setNeutralButton("Remove", (actions, button) -> {
+                saved.remove(urls[index]);
+                settings.edit().putStringSet("bookmarks", saved).apply();
+                status.setText("Bookmark removed.");
+            }).setNegativeButton("Cancel", null).show());
+        if (canSave) dialog.setPositiveButton("Bookmark current page", (list, button) -> {
+            saved.add(current);
+            settings.edit().putStringSet("bookmarks", saved).apply();
+            status.setText("Bookmark saved.");
+        });
+        dialog.show();
     }
 
     void closeTab() {
