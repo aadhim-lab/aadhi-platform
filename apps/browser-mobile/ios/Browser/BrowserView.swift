@@ -16,11 +16,6 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
     override init() {
         super.init()
         web.navigationDelegate = self
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--smoke-fixture") {
-            web.loadHTMLString("<title>AADHI fixture</title><h1>Native browser fixture</h1>", baseURL: nil)
-        }
-        #endif
     }
 
     private func isWebsite(_ url: URL) -> Bool {
@@ -99,6 +94,16 @@ struct BrowserView: View {
             .background(Color(red: 0.063, green: 0.102, blue: 0.2))
             .environment(\.colorScheme, .dark)
             BrowserPage(web: browser.web)
+                .onAppear {
+                    #if DEBUG
+                    if browser.web.url == nil &&
+                        ProcessInfo.processInfo.arguments.contains("--smoke-fixture") {
+                        browser.web.loadHTMLString(
+                            "<title>AADHI fixture</title><h1>Native browser fixture</h1>",
+                            baseURL: URL(string: "https://fixture.invalid/"))
+                    }
+                    #endif
+                }
         }
     }
 }

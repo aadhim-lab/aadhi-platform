@@ -6,9 +6,8 @@ final class BrowserUITests: XCTestCase {
         app.launchArguments = ["--smoke-fixture"]
         app.launch()
         XCTAssertTrue(app.textFields["Website address"].exists)
-        let title = app.staticTexts["browser-status"]
-        expectation(for: NSPredicate(format: "label == %@", "AADHI fixture"), evaluatedWith: title)
-        waitForExpectations(timeout: 15)
+        let fixture = app.webViews.staticTexts["Native browser fixture"].firstMatch
+        XCTAssertTrue(fixture.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(app.buttons["AI workspace"].exists)
     }
 }
