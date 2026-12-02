@@ -18,11 +18,12 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
     }
     if (request.url === '/slow.txt') {
       response.writeHead(200, {
-        'Content-Type': 'text/plain',
+        'Content-Type': 'application/octet-stream',
+        'X-Content-Type-Options': 'nosniff',
         'Content-Disposition': 'attachment; filename="slow.txt"',
         'Content-Length': '1000000',
       });
-      response.write('partial download');
+      response.write(Buffer.alloc(64 * 1024, 65));
       return;
     }
     response.writeHead(200, {'Content-Type': 'text/html'});
@@ -71,7 +72,12 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   await startDownload('slow.txt', false);
   await downloads.click();
   const slow = window.getByRole('listitem').filter({hasText: 'slow.txt'});
-  await slow.getByRole('button', {name: 'Cancel', exact: true}).click();
+  try {
+    await slow.getByRole('button', {name: 'Cancel', exact: true}).click({timeout: 10000});
+  } catch (error) {
+    throw new Error('Download panel after starting the slow fixture: ' +
+      await window.locator('#downloads').textContent(), {cause: error});
+  }
   await slow.getByText('Canceled', {exact: true}).waitFor();
   await downloads.click();
   await window.getByRole('button', {name: 'New tab', exact: true}).click();
