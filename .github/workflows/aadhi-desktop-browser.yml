@@ -1,0 +1,34 @@
+name: AADHI Windows browser
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop-browser/**'
+      - '.github/workflows/aadhi-desktop-browser.yml'
+  pull_request:
+    paths:
+      - 'apps/desktop-browser/**'
+      - '.github/workflows/aadhi-desktop-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish the Windows x64 preview
+        run: dotnet publish apps/desktop-browser/Aadhi.Browser.csproj -c Release -r win-x64 --self-contained true -o desktop-preview
+      - name: Verify the entry point
+        shell: pwsh
+        run: |
+          if (!(Test-Path desktop-preview/Aadhi.Browser.exe)) { throw "Missing desktop executable" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aadhi-browser-windows-x64-preview
+          path: desktop-preview/
+          if-no-files-found: error

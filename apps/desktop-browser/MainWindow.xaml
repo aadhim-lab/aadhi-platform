@@ -1,0 +1,30 @@
+<Window x:Class="Aadhi.Browser.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AADHI Browser" Width="1240" Height="820" MinWidth="650" MinHeight="450"
+        Background="#101A33">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Margin" Value="0,0,6,0"/>
+      <Setter Property="Padding" Value="10,5"/>
+    </Style>
+  </Window.Resources>
+  <DockPanel LastChildFill="True">
+    <DockPanel DockPanel.Dock="Top" Margin="12,10,6,8" LastChildFill="True">
+      <Image DockPanel.Dock="Left" Source="aadhi-wordmark.png" Width="120" Margin="0,0,12,0" />
+      <Button DockPanel.Dock="Left" Content="Back" Click="Back" />
+      <Button DockPanel.Dock="Left" Content="Forward" Click="Forward" />
+      <Button DockPanel.Dock="Left" Content="Reload" Click="Reload" />
+      <Button DockPanel.Dock="Right" Content="AI workspace" Click="OpenWorkspace" />
+      <Button DockPanel.Dock="Right" Content="Go" IsDefault="True" Click="Navigate" />
+      <TextBox x:Name="Address" AutomationProperties.Name="Website address" Padding="8,5" Margin="0,0,6,0" />
+    </DockPanel>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="12,0,6,8">
+      <Button Content="New tab" Click="NewTab" />
+      <Button Content="Close tab" Click="CloseTab" />
+    </StackPanel>
+    <TextBlock DockPanel.Dock="Bottom" x:Name="Status" Foreground="#E0E7FF" Margin="12,6"
+               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    <TabControl x:Name="Tabs" Margin="12,0,12,0" SelectionChanged="TabChanged" />
+  </DockPanel>
+</Window>
