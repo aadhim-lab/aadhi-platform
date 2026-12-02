@@ -24,6 +24,7 @@ app.whenReady().then(() => {
     webPreferences: {...preferences, preload: path.join(__dirname, 'preload.js')},
   });
   const tabs = new Map();
+  const visited = new Map();
   let selected;
   let nextId = 0;
 
@@ -33,7 +34,7 @@ app.whenReady().then(() => {
   }
 
   function state() {
-    return {selected, tabs: [...tabs].map(([id, view]) => ({
+    return {selected, visited: [...visited.values()].reverse(), tabs: [...tabs].map(([id, view]) => ({
       id, title: view.webContents.getTitle() || 'New tab', url: website(view.webContents.getURL()) || '',
       back: view.webContents.navigationHistory.canGoBack(),
       forward: view.webContents.navigationHistory.canGoForward(),
@@ -62,6 +63,14 @@ app.whenReady().then(() => {
         if (!website(typeof url === 'string' ? url : navigation.url)) navigation.preventDefault();
       });
     }
+    contents.on('did-finish-load', () => {
+      const url = website(contents.getURL());
+      if (!url) return;
+      visited.delete(url);
+      visited.set(url, {url, title: contents.getTitle() || new URL(url).hostname});
+      if (visited.size > 100) visited.delete(visited.keys().next().value);
+      publish();
+    });
     for (const event of ['did-navigate', 'did-navigate-in-page', 'page-title-updated']) contents.on(event, publish);
     select(id);
     if (target) void contents.loadURL(target).catch(() => publish());

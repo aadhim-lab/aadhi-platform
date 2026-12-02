@@ -1,6 +1,8 @@
 package io.aadhi.browser;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import java.util.ArrayList;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.net.Uri;
@@ -21,6 +23,9 @@ public class BrowserActivity extends Activity {
     WebView page;
     private EditText address;
     private TextView status;
+    private LinearLayout pages;
+    private final ArrayList<WebView> tabs = new ArrayList<>();
+    private static final int TAB_LIMIT = 12;
 
     static boolean isWebsite(Uri uri) {
         return "https".equalsIgnoreCase(uri.getScheme()) &&
@@ -53,11 +58,28 @@ public class BrowserActivity extends Activity {
         addButton(tools, "Reload", () -> page.reload());
         addButton(tools, "AI workspace", () -> navigate(WORKSPACE));
         root.addView(tools);
+        LinearLayout tabTools = new LinearLayout(this);
+        addButton(tabTools, "Tabs", this::showTabs);
+        addButton(tabTools, "New tab", this::newTab);
+        addButton(tabTools, "Close tab", this::closeTab);
+        root.addView(tabTools);
         status = new TextView(this);
         status.setText("Enter an HTTPS address");
         root.addView(status);
 
-        page = new WebView(this);
+        pages = new LinearLayout(this);
+        root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+        newTab();
+        if (state != null) page.restoreState(state);
+    }
+
+    void newTab() {
+        if (tabs.size() >= TAB_LIMIT) {
+            status.setText("Close a tab before opening another.");
+            return;
+        }
+        WebView page = new WebView(this);
         page.getSettings().setJavaScriptEnabled(true);
         page.getSettings().setDomStorageEnabled(true);
         page.getSettings().setAllowFileAccess(false);
@@ -69,15 +91,46 @@ public class BrowserActivity extends Activity {
                 return request.isForMainFrame() && !isWebsite(request.getUrl());
             }
             @Override public void onPageFinished(WebView view, String url) {
-                if (isWebsite(Uri.parse(url))) address.setText(url);
+                if (view == BrowserActivity.this.page && isWebsite(Uri.parse(url))) address.setText(url);
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) status.setText("Could not load the page.");
+                if (view == BrowserActivity.this.page && request.isForMainFrame()) status.setText("Could not load the page.");
             }
         });
-        root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root);
-        if (state != null) page.restoreState(state);
+        tabs.add(page);
+        selectTab(page);
+    }
+
+    private void selectTab(WebView tab) {
+        pages.removeAllViews();
+        page = tab;
+        pages.addView(tab, new LinearLayout.LayoutParams(-1, -1));
+        String url = tab.getUrl();
+        address.setText(url != null && isWebsite(Uri.parse(url)) ? url : "");
+        status.setText("Tab " + (tabs.indexOf(tab) + 1) + " of " + tabs.size());
+    }
+
+    private void showTabs() {
+        String[] labels = new String[tabs.size()];
+        for (int index = 0; index < labels.length; index++) {
+            String title = tabs.get(index).getTitle();
+            labels[index] = (index + 1) + " · " + (title == null || title.isEmpty() ? "New tab" : title);
+        }
+        new AlertDialog.Builder(this).setTitle("Open tabs")
+            .setSingleChoiceItems(labels, tabs.indexOf(page), (dialog, index) -> {
+                selectTab(tabs.get(index));
+                dialog.dismiss();
+            }).setNegativeButton("Done", null).show();
+    }
+
+    void closeTab() {
+        WebView closed = page;
+        int index = tabs.indexOf(closed);
+        tabs.remove(index);
+        pages.removeView(closed);
+        closed.destroy();
+        if (tabs.isEmpty()) newTab();
+        else selectTab(tabs.get(Math.min(index, tabs.size() - 1)));
     }
 
     private void addButton(LinearLayout row, String label, Runnable action) {
@@ -107,8 +160,9 @@ public class BrowserActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        ((ViewGroup) page.getParent()).removeView(page);
-        page.destroy();
+        pages.removeAllViews();
+        for (WebView tab : tabs) tab.destroy();
+        tabs.clear();
         super.onDestroy();
     }
 }

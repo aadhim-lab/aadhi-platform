@@ -9,3 +9,5 @@ button:disabled{opacity:.55}
 button[aria-current=true]{background:#5938bf}
 input{min-width:0;flex:1}
 #status{margin:4px 0;color:#ffd6b4;font-size:12px}
+
+#history{max-width:150px;border:1px solid #51638f;border-radius:7px;background:#1d2c52;color:inherit;padding:6px;font:inherit}

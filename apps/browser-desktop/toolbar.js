@@ -1,6 +1,7 @@
 const address = document.querySelector('#address');
 const status = document.querySelector('#status');
 const tabs = document.querySelector('#tabs');
+const history = document.querySelector("#history");
 let previousTab;
 let previousUrl;
 
@@ -11,6 +12,8 @@ function render(state) {
   previousUrl = current?.url;
   document.querySelector('[data-command="back"]').disabled = !current?.back;
   document.querySelector('[data-command="forward"]').disabled = !current?.forward;
+  history.replaceChildren(new Option('History', ''), ...state.visited.map(entry =>
+    new Option(entry.title.slice(0, 45), entry.url)));
   tabs.replaceChildren(...state.tabs.map(tab => {
     const button = document.createElement('button');
     button.textContent = tab.title.slice(0, 28);
@@ -35,5 +38,8 @@ document.querySelector('#address-bar').onsubmit = event => {
 for (const button of document.querySelectorAll('[data-command]')) {
   button.onclick = () => command(button.dataset.command);
 }
+history.onchange = () => {
+  if (history.value) void command('navigate', history.value);
+};
 window.browser.onState(render);
 void command('state');

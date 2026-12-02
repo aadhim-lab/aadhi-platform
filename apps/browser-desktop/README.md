@@ -2,7 +2,7 @@
 
 This Electron desktop preview uses the same AADHI workspace URL as the Windows
 browser. It supports tabs, HTTP and HTTPS navigation, and an AI workspace
-shortcut. Website permissions are denied, and remote pages are separate from
+shortcut, and history for up to 100 distinct pages in the current app session. Website permissions are denied, and remote pages are separate from
 the app toolbar and its IPC interface.
 
 Run `npm ci` then `npm start` in this directory. Linux and macOS CI verifies

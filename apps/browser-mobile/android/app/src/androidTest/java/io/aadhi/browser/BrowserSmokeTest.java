@@ -28,6 +28,14 @@ public class BrowserSmokeTest extends Instrumentation {
                 SystemClock.sleep(100);
             }
             if (!"AADHI fixture".equals(title[0])) throw new AssertionError("WebView did not render fixture");
+            runOnMainSync(() -> {
+                android.webkit.WebView first = browser.page;
+                browser.newTab();
+                if (browser.page == first) throw new AssertionError("New tab reused the first WebView");
+                browser.closeTab();
+                if (browser.page != first || !"AADHI fixture".equals(first.getTitle()))
+                    throw new AssertionError("Closing second tab did not restore first page");
+            });
             result.putString("stream", "\nAADHI Android smoke passed\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {

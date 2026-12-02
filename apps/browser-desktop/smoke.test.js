@@ -24,6 +24,10 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   assert.deepEqual(rendered, ['Browser rendering works', 'undefined', 'undefined']);
   await window.getByRole('button', {name: 'New tab', exact: true}).click();
   assert.equal(await window.getByLabel('Website address').inputValue(), '');
-  await firstTab.click();
+  await window.getByLabel('Session history').selectOption({label: 'AADHI local test page'});
+  await window.waitForFunction(() => document.querySelector('#address').value.startsWith('http://127.0.0.1:'));
+  assert.match(await window.getByLabel('Website address').inputValue(), /^http:\/\/127\.0\.0\.1:/);
+  await firstTab.first().click();
+  await window.waitForFunction(() => document.querySelector('#address').value.startsWith('http://127.0.0.1:'));
   assert.match(await window.getByLabel('Website address').inputValue(), /^http:\/\/127\.0\.0\.1:/);
 });

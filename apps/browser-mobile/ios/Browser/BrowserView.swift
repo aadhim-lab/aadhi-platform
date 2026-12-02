@@ -63,7 +63,47 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
 }
 
 struct BrowserView: View {
-    @StateObject private var browser = BrowserModel()
+    @State private var tabs = [BrowserModel()]
+    @State private var selected = 0
+    @State private var initializedFixture = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Menu("Tabs") {
+                    ForEach(tabs.indices, id: \.self) { index in
+                        Button("Tab \(index + 1)") { selected = index }
+                    }
+                }
+                Spacer()
+                Button("New tab") {
+                    tabs.append(BrowserModel())
+                    selected = tabs.count - 1
+                }.disabled(tabs.count >= 12)
+                Button("Close tab") {
+                    tabs.remove(at: selected)
+                    if tabs.isEmpty { tabs.append(BrowserModel()) }
+                    selected = min(selected, tabs.count - 1)
+                }
+            }
+            .padding(12)
+            BrowserTabView(browser: tabs[selected]).id(ObjectIdentifier(tabs[selected]))
+        }
+        .onAppear {
+            #if DEBUG
+            if !initializedFixture && ProcessInfo.processInfo.arguments.contains("--smoke-fixture") {
+                initializedFixture = true
+                tabs[0].web.loadHTMLString(
+                    "<title>AADHI fixture</title><h1>Native browser fixture</h1>",
+                    baseURL: URL(string: "https://fixture.invalid/"))
+            }
+            #endif
+        }
+    }
+}
+
+struct BrowserTabView: View {
+    @ObservedObject var browser: BrowserModel
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
@@ -94,16 +134,6 @@ struct BrowserView: View {
             .background(Color(red: 0.063, green: 0.102, blue: 0.2))
             .environment(\.colorScheme, .dark)
             BrowserPage(web: browser.web)
-                .onAppear {
-                    #if DEBUG
-                    if browser.web.url == nil &&
-                        ProcessInfo.processInfo.arguments.contains("--smoke-fixture") {
-                        browser.web.loadHTMLString(
-                            "<title>AADHI fixture</title><h1>Native browser fixture</h1>",
-                            baseURL: URL(string: "https://fixture.invalid/"))
-                    }
-                    #endif
-                }
         }
     }
 }
