@@ -1,7 +1,7 @@
 name: AADHI Windows browser
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/native-browser-*']
     paths:
       - 'apps/desktop-browser/**'
       - '.github/workflows/aadhi-desktop-browser.yml'

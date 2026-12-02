@@ -1,7 +1,7 @@
 name: AADHI mobile browser
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/native-browser-*']
     paths: ['apps/browser-mobile/**', '.github/workflows/aadhi-mobile-browser.yml']
   pull_request:
     paths: ['apps/browser-mobile/**', '.github/workflows/aadhi-mobile-browser.yml']
