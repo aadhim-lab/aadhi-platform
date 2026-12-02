@@ -3,7 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 
 const workspace = 'https://aadhi.online/';
-const headerHeight = 104;
+const headerHeight = 112;
 const preferences = {sandbox: true, contextIsolation: true, nodeIntegration: false};
 
 function website(value) {
@@ -95,7 +95,7 @@ app.whenReady().then(() => {
     const [width, height] = window.getContentSize();
     const view = tabs.get(selected);
     view?.setBounds({x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight)});
-    view?.setVisible(!downloadsOpen);
+    view?.setVisible(!downloadsOpen && Boolean(website(view.webContents.getURL())));
   }
 
   function state() {
@@ -111,7 +111,9 @@ app.whenReady().then(() => {
     }))};
   }
   function publish() {
-    if (!window.isDestroyed()) window.webContents.send('browser:state', state());
+    if (window.isDestroyed()) return;
+    layout();
+    window.webContents.send('browser:state', state());
   }
 
   function select(id) {

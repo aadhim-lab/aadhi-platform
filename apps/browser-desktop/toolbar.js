@@ -7,6 +7,16 @@ const bookmarkButton = document.querySelector('[data-command="toggle-bookmark"]'
 const downloads = document.querySelector('#downloads');
 const downloadList = document.querySelector('#download-list');
 const downloadRows = new Map();
+const start = document.querySelector('#start');
+const startQuery = document.querySelector('#start-query');
+const theme = document.querySelector('#theme');
+
+theme.value = localStorage.getItem('theme') || 'system';
+document.documentElement.dataset.theme = theme.value;
+theme.onchange = () => {
+  localStorage.setItem('theme', theme.value);
+  document.documentElement.dataset.theme = theme.value;
+};
 let previousTab;
 let previousUrl;
 
@@ -48,7 +58,11 @@ function renderDownloads(state) {
 function render(state) {
   renderDownloads(state);
   const current = state.tabs.find(tab => tab.id === state.selected);
-  if (current?.id !== previousTab || current?.url !== previousUrl) address.value = current?.url || '';
+  start.hidden = Boolean(current?.url) || state.downloadsOpen;
+  if (current?.id !== previousTab || current?.url !== previousUrl) {
+    address.value = current?.url || '';
+    startQuery.value = '';
+  }
   const bookmarked = state.bookmarks.some(entry => entry.url === current?.url);
   const bookmarkLabel = bookmarked ? 'Remove bookmark' : 'Bookmark this page';
   bookmarkButton.disabled = !current?.url;
@@ -87,6 +101,10 @@ async function command(name, input) {
 document.querySelector('#address-bar').onsubmit = event => {
   event.preventDefault();
   void command('navigate', address.value);
+};
+document.querySelector('#start-search').onsubmit = event => {
+  event.preventDefault();
+  void command('navigate', startQuery.value);
 };
 for (const button of document.querySelectorAll('[data-command]')) {
   button.onclick = () => {

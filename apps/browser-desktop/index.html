@@ -1,17 +1,58 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>AADHI Browser</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
-<link rel="stylesheet" href="style.css"><script src="toolbar.js" defer></script></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AADHI Browser</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'">
+  <link rel="stylesheet" href="style.css">
+  <script src="toolbar.js" defer></script>
+</head>
 <body>
-<nav aria-label="Browser tabs"><div id="tabs"></div><button data-command="new">New tab</button><button data-command="close">Close tab</button><select id="history" aria-label="Browsing history"><option value="">History</option></select><button data-command="clear-history" title="Clear saved browsing history">Clear history</button><select id="bookmarks" aria-label="Bookmarks"><option value="">Bookmarks</option></select><button data-command="toggle-bookmark" aria-label="Bookmark this page" aria-pressed="false" title="Bookmark this page" disabled>☆</button></nav>
-<form id="address-bar">
-<button type="button" data-command="back">Back</button><button type="button" data-command="forward">Forward</button>
-<button type="button" data-command="reload">Reload</button><input id="address" type="text" aria-label="Website address" placeholder="Search or enter a website address" required>
-<button>Go</button><button type="button" data-command="workspace">AI workspace</button><button type="button" data-command="toggle-downloads" aria-expanded="false" aria-controls="downloads">Downloads</button>
-</form><p id="status" role="status"></p>
-<section id="downloads" aria-labelledby="downloads-title" hidden>
-<h1 id="downloads-title">Downloads</h1>
-<p id="downloads-empty">No downloads in this session.</p>
-<ul id="download-list"></ul>
-</section>
-</body></html>
+  <header class="chrome">
+    <nav aria-label="Browser tabs" class="tab-strip">
+      <span class="brand">AADHI</span>
+      <div id="tabs"></div>
+      <button data-command="new" class="icon" aria-label="New tab" title="New tab">+</button>
+      <button data-command="close" class="icon" aria-label="Close tab" title="Close tab">×</button>
+      <select id="theme" aria-label="Appearance">
+        <option value="system">System theme</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </nav>
+    <form id="address-bar">
+      <button type="button" data-command="back" class="icon" aria-label="Back" title="Back">←</button>
+      <button type="button" data-command="forward" class="icon" aria-label="Forward" title="Forward">→</button>
+      <button type="button" data-command="reload" class="icon" aria-label="Reload" title="Reload">↻</button>
+      <input id="address" type="text" aria-label="Website address" placeholder="Search or enter a website address" required>
+      <button class="primary">Go</button>
+      <button type="button" data-command="toggle-bookmark" class="icon" aria-label="Bookmark this page" aria-pressed="false" title="Bookmark this page" disabled>☆</button>
+      <select id="bookmarks" aria-label="Bookmarks"><option value="">Bookmarks</option></select>
+      <select id="history" aria-label="Browsing history"><option value="">History</option></select>
+      <button type="button" data-command="clear-history" title="Clear saved browsing history">Clear history</button>
+      <button type="button" data-command="toggle-downloads" aria-expanded="false" aria-controls="downloads">Downloads</button>
+    </form>
+    <p id="status" role="status"></p>
+  </header>
+  <main>
+    <section id="start" aria-labelledby="start-title">
+      <div class="start-card">
+        <img src="aadhi-wordmark.png" alt="AADHI">
+        <h1 id="start-title">Search or browse</h1>
+        <form id="start-search">
+          <input id="start-query" type="text" aria-label="Search or enter an address" placeholder="Search or enter an address" required>
+          <button class="primary">Go</button>
+        </form>
+        <button data-command="workspace">Open AI Workspace</button>
+      </div>
+    </section>
+    <section id="downloads" aria-labelledby="downloads-title" hidden>
+      <div class="download-card">
+        <h1 id="downloads-title">Downloads</h1>
+        <p id="downloads-empty">No downloads in this session.</p>
+        <ul id="download-list"></ul>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
