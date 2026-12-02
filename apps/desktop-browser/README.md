@@ -8,8 +8,10 @@ a separate tab. It uses the same web workspace authentication as that address.
 Download the Windows x64 preview ZIP from the **AADHI Windows browser** Actions
 run, extract all files, and launch `Aadhi.Browser.exe`. Windows needs the
 Microsoft Edge WebView2 Runtime installed. The ZIP is a development build.
-A signed installer, download management, a persistent history UI, privacy
-controls, and in-page AI assistance are still in development.
+The toolbar provides session-only history (up to 100 distinct pages), the
+WebView2 downloads panel, and a confirmation before clearing the browser profile.
+Clearing the profile can sign you out of websites. It leaves downloaded files on disk.
+A signed installer, persistent history, and in-page AI assistance are still in development.
 
 To build from source on Windows with .NET 8:
 

@@ -27,6 +27,21 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path desktop-preview/Aadhi.Browser.exe)) { throw "Missing desktop executable" }
+      - name: Smoke test the desktop window
+        shell: pwsh
+        run: |
+          $browser = Start-Process (Join-Path $PWD 'desktop-preview/Aadhi.Browser.exe') -PassThru
+          try {
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+              $browser.Refresh()
+              if ($browser.HasExited) { throw "Browser exited before opening its window" }
+              if ($browser.MainWindowTitle -eq 'AADHI Browser') { break }
+              Start-Sleep -Seconds 1
+            }
+            if ($browser.MainWindowTitle -ne 'AADHI Browser') { throw "Browser window did not open" }
+          } finally {
+            if (!$browser.HasExited) { Stop-Process -Id $browser.Id }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: aadhi-browser-windows-x64-preview

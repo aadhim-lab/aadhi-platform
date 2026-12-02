@@ -12,6 +12,8 @@ public partial class MainWindow : Window
     private static readonly string DataFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AADHI", "Browser");
     private Task<CoreWebView2Environment>? environment;
+    private readonly List<Uri> history = [];
+    private bool clearingData;
 
     private WebView2? ActiveView => (Tabs.SelectedItem as TabItem)?.Content as WebView2;
 
@@ -70,6 +72,12 @@ public partial class MainWindow : Window
             };
             core.NavigationCompleted += (_, args) =>
             {
+                if (args.IsSuccess && !clearingData && Website(core.Source, out var visited))
+                {
+                    history.Remove(visited!);
+                    history.Insert(0, visited!);
+                    if (history.Count > 100) history.RemoveAt(history.Count - 1);
+                }
                 if (ActiveView == view)
                     Status.Text = args.IsSuccess ? "" : $"Navigation failed: {args.WebErrorStatus}";
             };
@@ -111,6 +119,70 @@ public partial class MainWindow : Window
     private void Reload(object sender, RoutedEventArgs args) => ActiveView?.CoreWebView2?.Reload();
     private async void NewTab(object sender, RoutedEventArgs args) => await CreateTab();
     private async void OpenWorkspace(object sender, RoutedEventArgs args) => await CreateTab(WorkspaceUrl);
+
+    private void OpenDownloads(object sender, RoutedEventArgs args)
+    {
+        if (ActiveView?.CoreWebView2 is { } core)
+            core.OpenDefaultDownloadDialog();
+        else
+            Status.Text = "Start a browser tab before opening downloads.";
+    }
+
+    private async void OpenHistory(object sender, RoutedEventArgs args)
+    {
+        if (history.Count == 0)
+        {
+            Status.Text = "No pages visited in this browser session.";
+            return;
+        }
+
+        var list = new ListBox { Margin = new Thickness(12), ItemsSource = history.ToArray() };
+        var open = new Button
+        {
+            Content = "Open in new tab", IsDefault = true, Margin = new Thickness(12),
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        var panel = new DockPanel();
+        DockPanel.SetDock(open, Dock.Bottom);
+        panel.Children.Add(open);
+        panel.Children.Add(list);
+        var dialog = new Window
+        {
+            Owner = this, Title = "Session history", Width = 640, Height = 370,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = panel
+        };
+        open.Click += (_, _) =>
+        {
+            if (list.SelectedItem is Uri) dialog.DialogResult = true;
+        };
+        if (dialog.ShowDialog() == true && list.SelectedItem is Uri selected)
+            await CreateTab(selected.AbsoluteUri);
+    }
+
+    private async void ClearBrowsingData(object sender, RoutedEventArgs args)
+    {
+        if (clearingData || ActiveView?.CoreWebView2 is not { } core) return;
+        if (MessageBox.Show(this, "Clear cookies, cache, and browsing history for this browser profile? Websites may sign you out. Downloaded files stay on disk.",
+                            "Clear browsing data", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                            MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+
+        clearingData = true;
+        try
+        {
+            await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.AllProfile);
+            history.Clear();
+            Status.Text = "Browsing data cleared for the AADHI browser profile.";
+        }
+        catch (Exception)
+        {
+            Status.Text = "Could not clear browsing data. Close other browser tabs and try again.";
+        }
+        finally
+        {
+            clearingData = false;
+        }
+    }
 
     private async void CloseTab(object sender, RoutedEventArgs args)
     {

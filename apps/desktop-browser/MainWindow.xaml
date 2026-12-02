@@ -22,6 +22,9 @@
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="12,0,6,8">
       <Button Content="New tab" Click="NewTab" />
       <Button Content="Close tab" Click="CloseTab" />
+      <Button Content="History" Click="OpenHistory" />
+      <Button Content="Downloads" Click="OpenDownloads" />
+      <Button Content="Clear browsing data" Click="ClearBrowsingData" />
     </StackPanel>
     <TextBlock DockPanel.Dock="Bottom" x:Name="Status" Foreground="#E0E7FF" Margin="12,6"
                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
