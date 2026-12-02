@@ -8,6 +8,10 @@ are separate from the app toolbar and its IPC interface. The Downloads panel sho
 transfers, lets you cancel active downloads, and reveals completed files in the
 system file manager. Chromium handles the save prompt.
 
+Use the star beside the Bookmarks menu to save or remove the current page.
+Select a bookmark from the menu to reopen it in the current tab. Bookmarks
+are stored in the local browser profile and survive a restart.
+
 Run `npm ci` then `npm start` in this directory. Linux and macOS CI verifies
 navigation and renderer isolation against a local test page and archives the
 preview. On Linux extract the archive and launch `electron`. On macOS extract
