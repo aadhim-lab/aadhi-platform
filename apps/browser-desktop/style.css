@@ -1,0 +1,11 @@
+*{box-sizing:border-box}
+body{margin:0;padding:8px 10px;color:#eef0ff;background:#101a33;font:14px system-ui}
+nav,form,#tabs{display:flex;gap:6px;align-items:center}
+nav{margin-bottom:6px}
+#tabs{flex:1;min-width:0;overflow:auto}
+button,input{border:1px solid #51638f;border-radius:7px;background:#1d2c52;color:inherit;padding:6px 9px;font:inherit}
+button{white-space:nowrap}
+button:disabled{opacity:.55}
+button[aria-current=true]{background:#5938bf}
+input{min-width:0;flex:1}
+#status{margin:4px 0;color:#ffd6b4;font-size:12px}

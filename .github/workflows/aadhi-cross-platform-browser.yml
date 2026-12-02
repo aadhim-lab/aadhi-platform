@@ -1,0 +1,52 @@
+name: AADHI Linux and macOS browser
+on:
+  push:
+    branches: [main]
+    paths: ['apps/browser-desktop/**', '.github/workflows/aadhi-cross-platform-browser.yml']
+  pull_request:
+    paths: ['apps/browser-desktop/**', '.github/workflows/aadhi-cross-platform-browser.yml']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x64
+          - runner: macos-15
+            platform: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/browser-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm test
+      - if: runner.os == 'macOS'
+        run: npm test
+      - name: Archive desktop preview
+        shell: bash
+        run: |
+          mkdir preview
+          cp -R node_modules/electron/dist/. preview/
+          if [ "$RUNNER_OS" = macOS ]; then
+            resources=preview/Electron.app/Contents/Resources
+          else
+            resources=preview/resources
+          fi
+          mkdir "$resources/app"
+          cp package.json main.js preload.js index.html style.css toolbar.js "$resources/app/"
+          tar -czf "aadhi-browser-${{ matrix.platform }}.tar.gz" -C preview .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aadhi-browser-${{ matrix.platform }}-preview
+          path: apps/browser-desktop/aadhi-browser-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error

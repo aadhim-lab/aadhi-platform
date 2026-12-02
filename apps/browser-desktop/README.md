@@ -1,0 +1,16 @@
+# AADHI Browser for Linux and macOS
+
+This Electron desktop preview uses the same AADHI workspace URL as the Windows
+browser. It supports tabs, HTTP and HTTPS navigation, and an AI workspace
+shortcut. Website permissions are denied, and remote pages are separate from
+the app toolbar and its IPC interface.
+
+Run `npm ci` then `npm start` in this directory. Linux and macOS CI verifies
+navigation and renderer isolation against a local test page and archives the
+preview. On Linux extract the archive and launch `electron`. On macOS extract
+the archive and launch `Electron.app`. These are development previews.
+
+The Windows WebView2 preview lives in `apps/desktop-browser`. Android and iPhone
+are separate app targets. The iPhone implementation targets WKWebView. The
+five-platform product goal includes consistent browsing and AADHI workspace
+access, with platform-appropriate packaging and distribution.
