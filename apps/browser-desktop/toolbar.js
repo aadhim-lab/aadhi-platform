@@ -14,6 +14,7 @@ function render(state) {
   document.querySelector('[data-command="forward"]').disabled = !current?.forward;
   history.replaceChildren(new Option('History', ''), ...state.visited.map(entry =>
     new Option(entry.title.slice(0, 45), entry.url)));
+  document.querySelector('[data-command="clear-history"]').disabled = !state.visited.length;
   tabs.replaceChildren(...state.tabs.map(tab => {
     const button = document.createElement('button');
     button.textContent = tab.title.slice(0, 28);
@@ -36,7 +37,10 @@ document.querySelector('#address-bar').onsubmit = event => {
   void command('navigate', address.value);
 };
 for (const button of document.querySelectorAll('[data-command]')) {
-  button.onclick = () => command(button.dataset.command);
+  button.onclick = () => {
+    if (button.dataset.command === 'clear-history' && !window.confirm('Clear saved browsing history?')) return;
+    void command(button.dataset.command);
+  };
 }
 history.onchange = () => {
   if (history.value) void command('navigate', history.value);

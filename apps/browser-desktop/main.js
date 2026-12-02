@@ -1,5 +1,6 @@
 const {app, BrowserWindow, WebContentsView, ipcMain, session} = require('electron');
 const path = require('node:path');
+const fs = require('node:fs');
 
 const workspace = 'https://aadhi.online/';
 const headerHeight = 104;
@@ -14,7 +15,10 @@ function website(value) {
   }
 }
 
+if (!app.requestSingleInstanceLock()) app.quit();
+
 app.whenReady().then(() => {
+  if (!app.hasSingleInstanceLock()) return;
   const browsing = session.fromPartition('persist:aadhi-browser');
   browsing.setPermissionCheckHandler(() => false);
   browsing.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
@@ -24,7 +28,25 @@ app.whenReady().then(() => {
     webPreferences: {...preferences, preload: path.join(__dirname, 'preload.js')},
   });
   const tabs = new Map();
+  const historyPath = path.join(app.getPath('userData'), 'browsing-history.json');
   const visited = new Map();
+  try {
+    const entries = JSON.parse(fs.readFileSync(historyPath, 'utf8'));
+    if (Array.isArray(entries)) {
+      for (const entry of entries.slice(-100)) {
+        const url = typeof entry?.url === 'string' && website(entry.url);
+        if (url && typeof entry.title === 'string') visited.set(url, {url, title: entry.title});
+      }
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('Could not read browsing history:', error.code || error.name);
+  }
+
+  function saveHistory(entries) {
+    // Write the complete replacement before moving it over the previous history.
+    fs.writeFileSync(historyPath + '.tmp', JSON.stringify([...entries.values()]), {mode: 0o600});
+    fs.renameSync(historyPath + '.tmp', historyPath);
+  }
   let selected;
   let nextId = 0;
 
@@ -69,6 +91,11 @@ app.whenReady().then(() => {
       visited.delete(url);
       visited.set(url, {url, title: contents.getTitle() || new URL(url).hostname});
       if (visited.size > 100) visited.delete(visited.keys().next().value);
+      try {
+        saveHistory(visited);
+      } catch (error) {
+        console.warn('Could not save browsing history:', error.code || error.name);
+      }
       publish();
     });
     for (const event of ['did-navigate', 'did-navigate-in-page', 'page-title-updated']) contents.on(event, publish);
@@ -89,6 +116,11 @@ app.whenReady().then(() => {
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   window.on('resize', layout);
+  app.on('second-instance', () => {
+    if (window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
   window.once('closed', () => {
     ipcMain.removeHandler('browser:command');
     for (const view of tabs.values()) view.webContents.close();
@@ -116,6 +148,10 @@ app.whenReady().then(() => {
         await current.loadURL(url);
         break;
       }
+      case 'clear-history':
+        saveHistory(new Map());
+        visited.clear();
+        break;
       case 'state': break;
       default: throw new Error('Unknown browser command');
     }

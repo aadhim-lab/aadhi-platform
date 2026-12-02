@@ -11,6 +11,7 @@ public partial class MainWindow : Window
     private const string WorkspaceUrl = "https://aadhi.online/";
     private static readonly string DataFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AADHI", "Browser");
+    private static readonly string HistoryPath = Path.Combine(DataFolder, "browsing-history.txt");
     private Task<CoreWebView2Environment>? environment;
     private readonly List<Uri> history = [];
     private bool clearingData;
@@ -20,6 +21,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        LoadHistory();
         Loaded += async (_, _) => await CreateTab();
         Closed += (_, _) =>
         {
@@ -31,6 +33,34 @@ public partial class MainWindow : Window
     private static bool Website(string value, out Uri? uri) =>
         Uri.TryCreate(value, UriKind.Absolute, out uri) &&
         uri.Scheme is "https" or "http" && uri.Host.Length > 0 && uri.UserInfo.Length == 0;
+
+    private void LoadHistory()
+    {
+        try
+        {
+            foreach (var line in File.ReadLines(HistoryPath).Take(100))
+            {
+                if (Website(line, out var url) && !history.Contains(url!)) history.Add(url!);
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private void SaveHistory(IEnumerable<Uri> entries)
+    {
+        Directory.CreateDirectory(DataFolder);
+        var temporaryPath = HistoryPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllLines(temporaryPath, entries.Select(url => url.AbsoluteUri));
+            File.Move(temporaryPath, HistoryPath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
+    }
 
     private async Task CreateTab(string? target = null)
     {
@@ -72,14 +102,23 @@ public partial class MainWindow : Window
             };
             core.NavigationCompleted += (_, args) =>
             {
+                if (ActiveView == view)
+                    Status.Text = args.IsSuccess ? "" : $"Navigation failed: {args.WebErrorStatus}";
+
                 if (args.IsSuccess && !clearingData && Website(core.Source, out var visited))
                 {
                     history.Remove(visited!);
                     history.Insert(0, visited!);
                     if (history.Count > 100) history.RemoveAt(history.Count - 1);
+                    try
+                    {
+                        SaveHistory(history);
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        if (ActiveView == view) Status.Text = "Could not save browsing history.";
+                    }
                 }
-                if (ActiveView == view)
-                    Status.Text = args.IsSuccess ? "" : $"Navigation failed: {args.WebErrorStatus}";
             };
             if (target is not null && Website(target, out _)) core.Navigate(target);
             else if (ActiveView == view)
@@ -132,7 +171,7 @@ public partial class MainWindow : Window
     {
         if (history.Count == 0)
         {
-            Status.Text = "No pages visited in this browser session.";
+            Status.Text = "No pages in browsing history.";
             return;
         }
 
@@ -148,7 +187,7 @@ public partial class MainWindow : Window
         panel.Children.Add(list);
         var dialog = new Window
         {
-            Owner = this, Title = "Session history", Width = 640, Height = 370,
+            Owner = this, Title = "Browsing history", Width = 640, Height = 370,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = panel
         };
         open.Click += (_, _) =>
@@ -171,6 +210,7 @@ public partial class MainWindow : Window
         try
         {
             await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.AllProfile);
+            SaveHistory(Array.Empty<Uri>());
             history.Clear();
             Status.Text = "Browsing data cleared for the AADHI browser profile.";
         }

@@ -10,6 +10,7 @@ struct AadhiBrowserApp: App {
 
 final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
     @Published var address = ""
+    @Published private(set) var title = "New tab"
     @Published var status = "Enter an HTTPS address"
     let web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
 
@@ -53,7 +54,9 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
 
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
         if let url = view.url, isWebsite(url) { address = url.absoluteString }
-        status = view.title?.isEmpty == false ? view.title! : "Page ready"
+        let pageTitle = view.title.flatMap { $0.isEmpty ? nil : $0 }
+        title = pageTitle ?? view.url?.host ?? "New tab"
+        status = pageTitle ?? "Page ready"
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -72,7 +75,12 @@ struct BrowserView: View {
             HStack {
                 Menu("Tabs") {
                     ForEach(tabs.indices, id: \.self) { index in
-                        Button("Tab \(index + 1)") { selected = index }
+                        Button {
+                            selected = index
+                        } label: {
+                            TabMenuLabel(browser: tabs[index], index: index, selected: selected == index)
+                        }
+                        .accessibilityIdentifier("browser-tab-\(index + 1)")
                     }
                 }
                 Spacer()
@@ -98,6 +106,21 @@ struct BrowserView: View {
                     baseURL: URL(string: "https://fixture.invalid/"))
             }
             #endif
+        }
+    }
+}
+
+struct TabMenuLabel: View {
+    @ObservedObject var browser: BrowserModel
+    let index: Int
+    let selected: Bool
+
+    var body: some View {
+        let label = "\(index + 1) · \(browser.title)"
+        if selected {
+            Label(label, systemImage: "checkmark")
+        } else {
+            Text(label)
         }
     }
 }

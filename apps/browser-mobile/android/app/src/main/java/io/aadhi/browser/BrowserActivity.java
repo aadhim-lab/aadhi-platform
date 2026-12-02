@@ -70,8 +70,17 @@ public class BrowserActivity extends Activity {
         pages = new LinearLayout(this);
         root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
-        newTab();
-        if (state != null) page.restoreState(state);
+        if (state != null) {
+            int count = Math.min(TAB_LIMIT, state.getInt("tabCount"));
+            for (int index = 0; index < count; index++) {
+                WebView restored = createTab();
+                Bundle tabState = state.getBundle("tab" + index);
+                if (tabState != null) restored.restoreState(tabState);
+                tabs.add(restored);
+            }
+        }
+        if (tabs.isEmpty()) newTab();
+        else selectTab(tabs.get(Math.max(0, Math.min(state.getInt("selectedTab"), tabs.size() - 1))));
     }
 
     void newTab() {
@@ -79,6 +88,12 @@ public class BrowserActivity extends Activity {
             status.setText("Close a tab before opening another.");
             return;
         }
+        WebView tab = createTab();
+        tabs.add(tab);
+        selectTab(tab);
+    }
+
+    private WebView createTab() {
         WebView page = new WebView(this);
         page.getSettings().setJavaScriptEnabled(true);
         page.getSettings().setDomStorageEnabled(true);
@@ -97,8 +112,7 @@ public class BrowserActivity extends Activity {
                 if (view == BrowserActivity.this.page && request.isForMainFrame()) status.setText("Could not load the page.");
             }
         });
-        tabs.add(page);
-        selectTab(page);
+        return page;
     }
 
     private void selectTab(WebView tab) {
@@ -155,7 +169,13 @@ public class BrowserActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
-        page.saveState(state);
+        state.putInt("tabCount", tabs.size());
+        state.putInt("selectedTab", tabs.indexOf(page));
+        for (int index = 0; index < tabs.size(); index++) {
+            Bundle tabState = new Bundle();
+            tabs.get(index).saveState(tabState);
+            state.putBundle("tab" + index, tabState);
+        }
         super.onSaveInstanceState(state);
     }
 
