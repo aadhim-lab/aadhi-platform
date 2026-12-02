@@ -448,10 +448,11 @@ function applicationPanel(tenant,g,updateOverview){
     }
     const file=document.createElement('details');file.className='bundle-file';
     const label=document.createElement('summary');label.textContent=basename;label.title=filename;
+    const location=document.createElement('p');location.className='bundle-plan';location.textContent=filename;
     const content=document.createElement('pre');content.textContent=source;
     const download=document.createElement('button');download.type='button';download.textContent='Download file';
     download.onclick=()=>downloadFile(basename,source,'application/octet-stream');
-    file.append(label,download,content);parent.append(file);
+    file.append(label,location,download,content);parent.append(file);
    }
     output.append(sourceFiles);
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
