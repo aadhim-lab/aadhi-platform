@@ -1,0 +1,29 @@
+name: AadhiBrowser
+options:
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  AadhiBrowser:
+    type: application
+    platform: iOS
+    sources: [Browser]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.aadhi.browser
+        INFOPLIST_KEY_CFBundleDisplayName: AADHI Browser
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    scheme:
+      testTargets: [BrowserUITests]
+  BrowserUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [BrowserUITests]
+    dependencies:
+      - target: AadhiBrowser
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.aadhi.browser.uitests

@@ -1,0 +1,71 @@
+name: AADHI mobile browser
+on:
+  push:
+    branches: [main]
+    paths: ['apps/browser-mobile/**', '.github/workflows/aadhi-mobile-browser.yml']
+  pull_request:
+    paths: ['apps/browser-mobile/**', '.github/workflows/aadhi-mobile-browser.yml']
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build Android APKs
+        working-directory: apps/browser-mobile/android
+        run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: Publish debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: aadhi-browser-android-debug
+          path: apps/browser-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Enable emulator access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb install apps/browser-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            adb install apps/browser-mobile/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w io.aadhi.browser.test/io.aadhi.browser.BrowserSmokeTest | tee android-smoke.txt
+            grep -F 'AADHI Android smoke passed' android-smoke.txt
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/browser-mobile/ios
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build and test on an iPhone simulator
+        run: |
+          set -o pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for group in reversed(list(json.load(sys.stdin)["devices"].values())) for d in group if d["name"].startswith("iPhone")))')
+          xcodebuild test -project AadhiBrowser.xcodeproj -scheme AadhiBrowser \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+      - name: Archive simulator preview
+        run: ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/AadhiBrowser.app aadhi-browser-ios-simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aadhi-browser-ios-simulator
+          path: apps/browser-mobile/ios/aadhi-browser-ios-simulator.zip
+          if-no-files-found: error

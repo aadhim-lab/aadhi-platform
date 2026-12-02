@@ -1,0 +1,110 @@
+import SwiftUI
+import WebKit
+
+@main
+struct AadhiBrowserApp: App {
+    var body: some Scene {
+        WindowGroup { BrowserView() }
+    }
+}
+
+final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
+    @Published var address = ""
+    @Published var status = "Enter an HTTPS address"
+    let web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+
+    override init() {
+        super.init()
+        web.navigationDelegate = self
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--smoke-fixture") {
+            web.loadHTMLString("<title>AADHI fixture</title><h1>Native browser fixture</h1>", baseURL: nil)
+        }
+        #endif
+    }
+
+    private func isWebsite(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && !(url.host?.isEmpty ?? true) &&
+            url.user == nil && url.password == nil
+    }
+
+    func navigate(_ value: String) {
+        let input = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: input.contains("://") ? input : "https://" + input),
+              isWebsite(url) else {
+            status = "Enter a valid HTTPS address."
+            return
+        }
+        status = "Loading…"
+        web.load(URLRequest(url: url))
+    }
+
+    func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if url.absoluteString == "about:blank" {
+            decisionHandler(.allow)
+        } else if isWebsite(url) {
+            if action.targetFrame == nil {
+                decisionHandler(.cancel)
+                if action.navigationType == .linkActivated { view.load(action.request) }
+            } else {
+                decisionHandler(.allow)
+            }
+        } else {
+            decisionHandler(.cancel)
+        }
+    }
+
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        if let url = view.url, isWebsite(url) { address = url.absoluteString }
+        status = view.title?.isEmpty == false ? view.title! : "Page ready"
+    }
+
+    func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                 withError error: Error) {
+        status = "Could not load the page."
+    }
+}
+
+struct BrowserView: View {
+    @StateObject private var browser = BrowserModel()
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("AADHI Browser").font(.headline)
+                HStack {
+                    TextField("Website address", text: $browser.address)
+                        .textFieldStyle(.roundedBorder)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .onSubmit { browser.navigate(browser.address) }
+                    Button("Go") { browser.navigate(browser.address) }
+                }
+                HStack {
+                    Button { browser.web.goBack() } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("Back")
+                    Button { browser.web.goForward() } label: { Image(systemName: "chevron.right") }
+                        .accessibilityLabel("Forward")
+                    Button { browser.web.reload() } label: { Image(systemName: "arrow.clockwise") }
+                        .accessibilityLabel("Reload")
+                    Spacer()
+                    Button("AI workspace") { browser.navigate("https://aadhi.online/") }
+                }
+                Text(browser.status).font(.caption).lineLimit(1).accessibilityIdentifier("browser-status")
+            }
+            .padding(12)
+            .background(Color(red: 0.063, green: 0.102, blue: 0.2))
+            .environment(\.colorScheme, .dark)
+            BrowserPage(web: browser.web)
+        }
+    }
+}
+
+struct BrowserPage: UIViewRepresentable {
+    let web: WKWebView
+    func makeUIView(context: Context) -> WKWebView { web }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
