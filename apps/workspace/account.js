@@ -430,14 +430,29 @@ function applicationPanel(tenant,g,updateOverview){
     const sourceFiles=document.createElement('section');sourceFiles.className='bundle-files';
    const sourceTitle=document.createElement('h5');sourceTitle.textContent='Source files';
    sourceFiles.append(sourceTitle);
-   for(const [filename,source] of Object.entries(files)){
-     const file=document.createElement('details');
-     const label=document.createElement('summary');label.textContent=filename;
-     const content=document.createElement('pre');content.textContent=source;
-     const download=document.createElement('button');download.type='button';download.textContent='Download file';
-     download.onclick=()=>downloadFile(filename.split('/').at(-1),source,'application/octet-stream');
-     file.append(label,download,content);sourceFiles.append(file);
+   const folders=new Map([['',sourceFiles]]);
+   for(const [filename,source] of Object.entries(files).sort(([left],[right])=>left.localeCompare(right))){
+    const segments=filename.split('/');
+    const basename=segments.pop();
+    let folderPath='';
+    let parent=sourceFiles;
+    for(const segment of segments){
+     folderPath+=segment+'/';
+     if(!folders.has(folderPath)){
+      const folder=document.createElement('details');folder.className='bundle-folder';
+      const folderLabel=document.createElement('summary');folderLabel.textContent=segment+'/';
+      const children=document.createElement('div');children.className='bundle-folder-children';
+      folder.append(folderLabel,children);parent.append(folder);folders.set(folderPath,children);
+     }
+     parent=folders.get(folderPath);
     }
+    const file=document.createElement('details');file.className='bundle-file';
+    const label=document.createElement('summary');label.textContent=basename;label.title=filename;
+    const content=document.createElement('pre');content.textContent=source;
+    const download=document.createElement('button');download.type='button';download.textContent='Download file';
+    download.onclick=()=>downloadFile(basename,source,'application/octet-stream');
+    file.append(label,download,content);parent.append(file);
+   }
     output.append(sourceFiles);
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
    finally{review.disabled=false;}
