@@ -193,7 +193,11 @@ app.whenReady().then(() => {
       case 'navigate': {
         if (typeof input !== 'string' || input.length > 8192) throw new Error('Enter a valid website address.');
         const value = input.trim();
-        const url = website(value) || (value && !value.includes('://') && website('https://' + value));
+        if (!value) throw new Error('Enter an address or search terms.');
+        const looksLikeAddress = value.includes('://') || /^[^\s]+[:./]/.test(value) || /^localhost$/i.test(value);
+        const url = looksLikeAddress
+          ? !/\s/.test(value) && (website(value) || (!value.includes('://') && website('https://' + value)))
+          : 'https://duckduckgo.com/?' + new URLSearchParams({q: value});
         if (!url || !current) throw new Error('Enter a valid HTTP or HTTPS address.');
         downloadsOpen = false;
         layout();

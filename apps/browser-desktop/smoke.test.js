@@ -104,4 +104,18 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   await reopened.getByRole('button', {name: 'Clear history', exact: true}).click();
   await reopened.waitForFunction(() => document.querySelector('#history').options.length === 1);
   assert.deepEqual(JSON.parse(await readFile(path.join(profile, 'browsing-history.json'), 'utf8')), []);
+
+  await browser.evaluate(({session}) => {
+    session.fromPartition('persist:aadhi-browser').webRequest.onBeforeRequest(
+      {urls: ['https://duckduckgo.com/*']}, (details, respond) => {
+        globalThis.capturedSearch = details.url;
+        respond({cancel: true});
+      });
+  });
+  await reopened.getByLabel('Website address').fill('C++ browser & tabs');
+  await reopened.getByRole('button', {name: 'Go', exact: true}).click();
+  await reopened.getByRole('status').getByText('Browser action failed.', {exact: false}).waitFor();
+  const search = new URL(await browser.evaluate(() => globalThis.capturedSearch));
+  assert.equal(search.origin, 'https://duckduckgo.com');
+  assert.equal(search.searchParams.get('q'), 'C++ browser & tabs');
 });

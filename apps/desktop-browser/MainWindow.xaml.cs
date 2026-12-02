@@ -126,7 +126,7 @@ public partial class MainWindow : Window
             if (target is not null && Website(target, out _)) core.Navigate(target);
             else if (ActiveView == view)
             {
-                Status.Text = "Enter a website address to start browsing.";
+                Status.Text = "Search or enter a website address.";
                 Address.Focus();
             }
         }
@@ -142,8 +142,19 @@ public partial class MainWindow : Window
     {
         if (ActiveView?.CoreWebView2 is not { } core) return;
         var value = Address.Text.Trim();
-        if (Website(value, out var uri) ||
-            (!value.Contains("://", StringComparison.Ordinal) && Website("https://" + value, out uri)))
+        if (value.Length == 0)
+        {
+            Status.Text = "Enter an address or search terms.";
+            return;
+        }
+        var explicitAddress = value.Contains("://", StringComparison.Ordinal);
+        var looksLikeAddress = explicitAddress ||
+            System.Text.RegularExpressions.Regex.IsMatch(value, @"^[^\s]+[:./]") ||
+            value.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+        if (!looksLikeAddress)
+            core.Navigate("https://duckduckgo.com/?q=" + Uri.EscapeDataString(value));
+        else if (!value.Any(char.IsWhiteSpace) && (Website(value, out var uri) ||
+                 (!explicitAddress && Website("https://" + value, out uri))))
             core.Navigate(uri!.AbsoluteUri);
         else Status.Text = "Enter a valid website address.";
     }

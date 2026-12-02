@@ -11,7 +11,7 @@ struct AadhiBrowserApp: App {
 final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
     @Published var address = ""
     @Published private(set) var title = "New tab"
-    @Published var status = "Enter an HTTPS address"
+    @Published var status = "Search or enter an HTTPS address"
     let web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
 
     override init() {
@@ -26,8 +26,28 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
 
     func navigate(_ value: String) {
         let input = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: input.contains("://") ? input : "https://" + input),
-              isWebsite(url) else {
+        guard !input.isEmpty else {
+            status = "Enter an address or search terms."
+            return
+        }
+        let explicitAddress = input.contains("://")
+        let looksLikeAddress = explicitAddress ||
+            input.range(of: #"^[^\s]+[:./]"#, options: .regularExpression) != nil ||
+            input.lowercased() == "localhost"
+        let target: URL?
+        if looksLikeAddress {
+            target = input.contains(where: \.isWhitespace) ? nil :
+                URL(string: explicitAddress ? input : "https://" + input)
+        } else {
+            var search = URLComponents()
+            search.scheme = "https"
+            search.host = "duckduckgo.com"
+            search.path = "/"
+            search.queryItems = [URLQueryItem(name: "q", value: input)]
+            search.percentEncodedQuery = search.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            target = search.url
+        }
+        guard let url = target, isWebsite(url) else {
             status = "Enter a valid HTTPS address."
             return
         }
@@ -176,7 +196,7 @@ struct BrowserTabView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("AADHI Browser").font(.headline)
                 HStack {
-                    TextField("Website address", text: $browser.address)
+                    TextField("Website address", text: $browser.address, prompt: Text("Search or enter an address"))
                         .textFieldStyle(.roundedBorder)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
