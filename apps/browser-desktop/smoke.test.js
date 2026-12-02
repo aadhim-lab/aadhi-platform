@@ -26,7 +26,7 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
       return;
     }
     response.writeHead(200, {'Content-Type': 'text/html'});
-    response.end('<!doctype html><title>AADHI local test page</title><h1>Browser rendering works</h1><a href="/fixture.txt">Download fixture</a><a href="/slow.txt">Slow download</a>');
+    response.end('<!doctype html><title>AADHI local test page</title><h1>Browser rendering works</h1><a href="/fixture.txt">Download fixture</a>');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
@@ -48,12 +48,16 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
     return page.executeJavaScript('[document.querySelector("h1").textContent, typeof require, typeof window.browser]');
   });
   assert.deepEqual(rendered, ['Browser rendering works', 'undefined', 'undefined']);
-  function startDownload(filename) {
-    return browser.evaluate(async ({session, webContents}, {filename, savePath}) => {
+  function startDownload(filename, fromPage = true) {
+    return browser.evaluate(async ({session, webContents}, {filename, savePath, fromPage}) => {
       session.fromPartition('persist:aadhi-browser').once('will-download', (_event, item) => item.setSavePath(savePath));
       const page = webContents.getAllWebContents().find(contents => contents.getTitle() === 'AADHI local test page');
-      await page.executeJavaScript(`document.querySelector('a[href="/${filename}"]').click()`);
-    }, {filename, savePath: path.join(profile, filename)});
+      if (fromPage) {
+        await page.executeJavaScript(`document.querySelector('a[href="/${filename}"]').click()`, true);
+      } else {
+        page.downloadURL(new URL(filename, page.getURL()).href);
+      }
+    }, {filename, savePath: path.join(profile, filename), fromPage});
   }
   await startDownload('fixture.txt');
   const downloads = window.getByRole('button', {name: /Downloads/});
@@ -63,7 +67,8 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   assert.equal(await readFile(path.join(profile, 'fixture.txt'), 'utf8'), 'AADHI browser download fixture');
   await download.getByRole('button', {name: 'Show in folder'}).waitFor();
   await downloads.click();
-  await startDownload('slow.txt');
+  await window.getByRole('region', {name: 'Downloads'}).waitFor({state: 'hidden'});
+  await startDownload('slow.txt', false);
   await downloads.click();
   const slow = window.getByRole('listitem').filter({hasText: 'slow.txt'});
   await slow.getByRole('button', {name: 'Cancel', exact: true}).click();
