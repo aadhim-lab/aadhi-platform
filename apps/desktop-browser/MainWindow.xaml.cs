@@ -47,13 +47,13 @@ public partial class MainWindow : Window
             core.Settings.IsWebMessageEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
             core.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
-            core.NewWindowRequested += async (_, args) =>
+            core.NewWindowRequested += async (sender, args) =>
             {
                 args.Handled = true;
                 if (args.IsUserInitiated && Website(args.Uri, out _))
                     await CreateTab(args.Uri);
             };
-            core.NavigationStarting += (_, args) =>
+            core.NavigationStarting += (sender, args) =>
             {
                 if (Website(args.Uri, out _)) return;
                 args.Cancel = true;
