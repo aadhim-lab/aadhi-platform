@@ -197,6 +197,7 @@ struct BrowserTabView: View {
                 Text("AADHI Browser").font(.headline)
                 HStack {
                     TextField("Website address", text: $browser.address, prompt: Text("Search or enter an address"))
+                        .accessibilityLabel("Website address")
                         .textFieldStyle(.roundedBorder)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
