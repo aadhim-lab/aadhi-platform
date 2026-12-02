@@ -160,6 +160,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             editor.get_by_role("button", name="Save for review").click()
         self.assertEqual(revised.value.status, 201)
         self.assertEqual(revised.value.json()["steps"][1]["task"], '{"from_step":0,"column":"sales"}')
+        revision_id = revised.value.json()["id"]
+        revision = page.locator(f'.plan-detail[data-plan-id="{revision_id}"]')
+        expect(revision.locator(".plan-connected-input")).to_have_text("Input from step 1 · Column: sales")
+        revision.screenshot(path=f"test-reports/connected-plan-{page.viewport_size['width']}.png")
         original = page.locator(f'.plan-detail[data-plan-id="{plan_id}"]')
         original.get_by_role("button", name="Approve", exact=True).click()
         page.get_by_label("Repeat every (minutes)").fill("15")

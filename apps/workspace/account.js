@@ -347,6 +347,16 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
   const content=document.createElement('div');content.className='plan-flow-content';
   const name=document.createElement('strong');name.textContent=agentNames.get(String(step.agent_id))||'Agent '+step.agent_id;
   const task=document.createElement('p');task.textContent=step.task;
+  if(String(step.agent_id)==='56'){
+   let input;
+   try{input=JSON.parse(step.task);}catch{}
+   const source=input?.from_step;
+   if(Number.isInteger(source)&&source>=0&&source<index&&
+      String(p.steps[source].agent_id)==='55'&&typeof input.column==='string'){
+    task.className='plan-connected-input';
+    task.textContent='Input from step '+(source+1)+' · Column: '+input.column;
+   }
+  }
   content.append(name,task);item.append(number,content);list.append(item);
  }
  section.append(list);
