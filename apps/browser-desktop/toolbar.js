@@ -2,10 +2,49 @@ const address = document.querySelector('#address');
 const status = document.querySelector('#status');
 const tabs = document.querySelector('#tabs');
 const history = document.querySelector("#history");
+const downloads = document.querySelector('#downloads');
+const downloadList = document.querySelector('#download-list');
+const downloadRows = new Map();
 let previousTab;
 let previousUrl;
 
+function renderDownloads(state) {
+  downloads.hidden = !state.downloadsOpen;
+  const toggle = document.querySelector('[data-command="toggle-downloads"]');
+  toggle.setAttribute('aria-expanded', String(state.downloadsOpen));
+  toggle.textContent = state.downloadCount ? `Downloads (${state.downloadCount})` : 'Downloads';
+  if (!state.downloadsOpen) return;
+
+  document.querySelector('#downloads-empty').hidden = Boolean(state.downloads.length);
+  const visibleIds = new Set(state.downloads.map(entry => entry.id));
+  for (const [id, row] of downloadRows) {
+    if (visibleIds.has(id)) continue;
+    row.element.remove();
+    downloadRows.delete(id);
+  }
+  for (const [index, entry] of state.downloads.entries()) {
+    let row = downloadRows.get(entry.id);
+    if (!row) {
+      const element = document.createElement('li');
+      const name = document.createElement('span');
+      name.className = 'download-name';
+      name.textContent = entry.name;
+      const progress = document.createElement('span');
+      const action = document.createElement('button');
+      element.append(name, progress, action);
+      downloadList.insertBefore(element, downloadList.children[index] ?? null);
+      row = {element, progress, action};
+      downloadRows.set(entry.id, row);
+    }
+    row.progress.textContent = entry.percent === null ? entry.status : `${entry.status} · ${entry.percent}%`;
+    row.action.hidden = !entry.canReveal && !entry.canCancel;
+    row.action.textContent = entry.canReveal ? 'Show in folder' : 'Cancel';
+    row.action.onclick = () => command(entry.canReveal ? 'reveal-download' : 'cancel-download', entry.id);
+  }
+}
+
 function render(state) {
+  renderDownloads(state);
   const current = state.tabs.find(tab => tab.id === state.selected);
   if (current?.id !== previousTab || current?.url !== previousUrl) address.value = current?.url || '';
   previousTab = current?.id;
@@ -29,7 +68,9 @@ async function command(name, input) {
   try {
     render(await window.browser.command(name, input));
   } catch {
-    status.textContent = 'Browser action failed. Check the address or try again.';
+    status.textContent = name === 'reveal-download'
+      ? 'The downloaded file is no longer available.'
+      : 'Browser action failed. Check the address or try again.';
   }
 }
 document.querySelector('#address-bar').onsubmit = event => {

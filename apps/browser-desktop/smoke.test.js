@@ -7,9 +7,26 @@ const path = require('node:path');
 const {_electron: electron} = require('playwright');
 
 test('browser renders a website and switches between isolated tabs', {timeout: 60000}, async t => {
-  const server = createServer((_request, response) => {
+  const server = createServer((request, response) => {
+    if (request.url === '/fixture.txt') {
+      response.writeHead(200, {
+        'Content-Type': 'text/plain',
+        'Content-Disposition': 'attachment; filename="fixture.txt"',
+      });
+      response.end('AADHI browser download fixture');
+      return;
+    }
+    if (request.url === '/slow.txt') {
+      response.writeHead(200, {
+        'Content-Type': 'text/plain',
+        'Content-Disposition': 'attachment; filename="slow.txt"',
+        'Content-Length': '1000000',
+      });
+      response.write('partial download');
+      return;
+    }
     response.writeHead(200, {'Content-Type': 'text/html'});
-    response.end('<!doctype html><title>AADHI local test page</title><h1>Browser rendering works</h1>');
+    response.end('<!doctype html><title>AADHI local test page</title><h1>Browser rendering works</h1><a href="/fixture.txt">Download fixture</a><a href="/slow.txt">Slow download</a>');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
@@ -31,6 +48,27 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
     return page.executeJavaScript('[document.querySelector("h1").textContent, typeof require, typeof window.browser]');
   });
   assert.deepEqual(rendered, ['Browser rendering works', 'undefined', 'undefined']);
+  function startDownload(filename) {
+    return browser.evaluate(async ({session, webContents}, {filename, savePath}) => {
+      session.fromPartition('persist:aadhi-browser').once('will-download', (_event, item) => item.setSavePath(savePath));
+      const page = webContents.getAllWebContents().find(contents => contents.getTitle() === 'AADHI local test page');
+      await page.executeJavaScript(`document.querySelector('a[href="/${filename}"]').click()`);
+    }, {filename, savePath: path.join(profile, filename)});
+  }
+  await startDownload('fixture.txt');
+  const downloads = window.getByRole('button', {name: /Downloads/});
+  await downloads.click();
+  const download = window.getByRole('listitem').filter({hasText: 'fixture.txt'});
+  await download.getByText('Completed', {exact: true}).waitFor();
+  assert.equal(await readFile(path.join(profile, 'fixture.txt'), 'utf8'), 'AADHI browser download fixture');
+  await download.getByRole('button', {name: 'Show in folder'}).waitFor();
+  await downloads.click();
+  await startDownload('slow.txt');
+  await downloads.click();
+  const slow = window.getByRole('listitem').filter({hasText: 'slow.txt'});
+  await slow.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await slow.getByText('Canceled', {exact: true}).waitFor();
+  await downloads.click();
   await window.getByRole('button', {name: 'New tab', exact: true}).click();
   assert.equal(await window.getByLabel('Website address').inputValue(), '');
   await window.getByLabel('Browsing history').selectOption({label: 'AADHI local test page'});

@@ -7,6 +7,11 @@
 <form id="address-bar">
 <button type="button" data-command="back">Back</button><button type="button" data-command="forward">Forward</button>
 <button type="button" data-command="reload">Reload</button><input id="address" type="text" aria-label="Website address" placeholder="Enter a website address" required>
-<button>Go</button><button type="button" data-command="workspace">AI workspace</button>
+<button>Go</button><button type="button" data-command="workspace">AI workspace</button><button type="button" data-command="toggle-downloads" aria-expanded="false" aria-controls="downloads">Downloads</button>
 </form><p id="status" role="status"></p>
+<section id="downloads" aria-labelledby="downloads-title" hidden>
+<h1 id="downloads-title">Downloads</h1>
+<p id="downloads-empty">No downloads in this session.</p>
+<ul id="download-list"></ul>
+</section>
 </body></html>

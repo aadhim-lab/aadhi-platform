@@ -4,7 +4,9 @@ This Electron desktop preview uses the same AADHI workspace URL as the Windows
 browser. It supports tabs, HTTP and HTTPS navigation, and an AI workspace
 shortcut. The profile keeps up to 100 distinct pages across launches. Clear
 history removes this list. Website permissions are denied, and remote pages
-are separate from the app toolbar and its IPC interface.
+are separate from the app toolbar and its IPC interface. The Downloads panel shows current-session
+transfers, lets you cancel active downloads, and reveals completed files in the
+system file manager. Chromium handles the save prompt.
 
 Run `npm ci` then `npm start` in this directory. Linux and macOS CI verifies
 navigation and renderer isolation against a local test page and archives the

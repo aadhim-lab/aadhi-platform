@@ -1,4 +1,4 @@
-const {app, BrowserWindow, WebContentsView, ipcMain, session} = require('electron');
+const {app, BrowserWindow, WebContentsView, ipcMain, session, shell} = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -28,6 +28,39 @@ app.whenReady().then(() => {
     webPreferences: {...preferences, preload: path.join(__dirname, 'preload.js')},
   });
   const tabs = new Map();
+  const downloads = new Map();
+  let downloadsOpen = false;
+  let nextDownloadId = 0;
+
+  function trackDownload(_event, item) {
+    const id = ++nextDownloadId;
+    const entry = {id, name: item.getFilename(), status: 'Starting', percent: null, item};
+    downloads.set(id, entry);
+
+    item.on('updated', (_event, state) => {
+      const total = item.getTotalBytes();
+      const percent = total > 0 ? Math.min(100, Math.floor(item.getReceivedBytes() * 100 / total)) : null;
+      const status = state === 'interrupted' ? 'Interrupted' : 'Downloading';
+      if (entry.status === status && entry.percent === percent) return;
+      entry.status = status;
+      entry.percent = percent;
+      if (downloadsOpen) publish();
+    });
+    item.once('done', (_event, state) => {
+      entry.status = {completed: 'Completed', cancelled: 'Canceled', interrupted: 'Failed'}[state] ?? 'Failed';
+      entry.savePath = state === 'completed' ? item.getSavePath() : '';
+      entry.percent = null;
+      entry.item = null;
+      for (const [key, download] of downloads) {
+        if (downloads.size <= 100) break;
+        if (!download.item) downloads.delete(key);
+      }
+      publish();
+    });
+    publish();
+  }
+
+  browsing.on('will-download', trackDownload);
   const historyPath = path.join(app.getPath('userData'), 'browsing-history.json');
   const visited = new Map();
   try {
@@ -52,11 +85,18 @@ app.whenReady().then(() => {
 
   function layout() {
     const [width, height] = window.getContentSize();
-    tabs.get(selected)?.setBounds({x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight)});
+    const view = tabs.get(selected);
+    view?.setBounds({x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight)});
+    view?.setVisible(!downloadsOpen);
   }
 
   function state() {
-    return {selected, visited: [...visited.values()].reverse(), tabs: [...tabs].map(([id, view]) => ({
+    return {selected, downloadsOpen, downloadCount: downloads.size,
+      downloads: downloadsOpen ? [...downloads.values()].reverse().map(entry => ({
+        id: entry.id, name: entry.name, status: entry.status, percent: entry.percent,
+        canCancel: Boolean(entry.item), canReveal: Boolean(entry.savePath),
+      })) : [],
+      visited: [...visited.values()].reverse(), tabs: [...tabs].map(([id, view]) => ({
       id, title: view.webContents.getTitle() || 'New tab', url: website(view.webContents.getURL()) || '',
       back: view.webContents.navigationHistory.canGoBack(),
       forward: view.webContents.navigationHistory.canGoForward(),
@@ -70,6 +110,7 @@ app.whenReady().then(() => {
     if (!tabs.has(id)) return;
     if (tabs.has(selected)) window.contentView.removeChildView(tabs.get(selected));
     selected = id;
+    downloadsOpen = false;
     window.contentView.addChildView(tabs.get(id));
     layout();
   }
@@ -123,6 +164,7 @@ app.whenReady().then(() => {
   });
   window.once('closed', () => {
     ipcMain.removeHandler('browser:command');
+    browsing.removeListener('will-download', trackDownload);
     for (const view of tabs.values()) view.webContents.close();
   });
 
@@ -145,7 +187,22 @@ app.whenReady().then(() => {
         const value = input.trim();
         const url = website(value) || (value && !value.includes('://') && website('https://' + value));
         if (!url || !current) throw new Error('Enter a valid HTTP or HTTPS address.');
+        downloadsOpen = false;
+        layout();
         await current.loadURL(url);
+        break;
+      }
+      case 'toggle-downloads':
+        downloadsOpen = !downloadsOpen;
+        layout();
+        break;
+      case 'cancel-download':
+        downloads.get(input)?.item?.cancel();
+        break;
+      case 'reveal-download': {
+        const file = downloads.get(input)?.savePath;
+        if (!file || !fs.existsSync(file)) throw new Error('File is no longer available.');
+        shell.showItemInFolder(file);
         break;
       }
       case 'clear-history':
