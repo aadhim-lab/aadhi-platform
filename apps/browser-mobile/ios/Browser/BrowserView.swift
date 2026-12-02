@@ -10,6 +10,7 @@ struct AadhiBrowserApp: App {
 
 final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
     @Published var address = ""
+    @Published private(set) var title = "New tab"
     @Published var status = "Enter an HTTPS address"
     let web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
 
@@ -18,7 +19,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
         web.navigationDelegate = self
     }
 
-    private func isWebsite(_ url: URL) -> Bool {
+    fileprivate func isWebsite(_ url: URL) -> Bool {
         url.scheme?.lowercased() == "https" && !(url.host?.isEmpty ?? true) &&
             url.user == nil && url.password == nil
     }
@@ -53,7 +54,9 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
 
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
         if let url = view.url, isWebsite(url) { address = url.absoluteString }
-        status = view.title?.isEmpty == false ? view.title! : "Page ready"
+        let pageTitle = view.title.flatMap { $0.isEmpty ? nil : $0 }
+        title = pageTitle ?? view.url?.host ?? "New tab"
+        status = pageTitle ?? "Page ready"
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -66,15 +69,36 @@ struct BrowserView: View {
     @State private var tabs = [BrowserModel()]
     @State private var selected = 0
     @State private var initializedFixture = false
+    @State private var showBookmarks = false
+    @AppStorage("browserBookmarks") private var bookmarkData = Data()
+
+    private var bookmarks: [URL] {
+        (try? JSONDecoder().decode([URL].self, from: bookmarkData)) ?? []
+    }
+
+    private func saveBookmarks(_ urls: [URL]) {
+        if let encoded = try? JSONEncoder().encode(urls) { bookmarkData = encoded }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Menu("Tabs") {
                     ForEach(tabs.indices, id: \.self) { index in
-                        Button("Tab \(index + 1)") { selected = index }
+                        Button {
+                            selected = index
+                        } label: {
+                            TabMenuLabel(browser: tabs[index], index: index, selected: selected == index)
+                        }
+                        .accessibilityIdentifier("browser-tab-\(index + 1)")
                     }
                 }
+                Button {
+                    showBookmarks = true
+                } label: {
+                    Image(systemName: "bookmark")
+                }
+                .accessibilityLabel("Bookmarks")
                 Spacer()
                 Button("New tab") {
                     tabs.append(BrowserModel())
@@ -89,6 +113,34 @@ struct BrowserView: View {
             .padding(12)
             BrowserTabView(browser: tabs[selected]).id(ObjectIdentifier(tabs[selected]))
         }
+        .sheet(isPresented: $showBookmarks) {
+            NavigationStack {
+                List {
+                    if let url = tabs[selected].web.url, tabs[selected].isWebsite(url), !bookmarks.contains(url) {
+                        Button("Bookmark current page") { saveBookmarks(bookmarks + [url]) }
+                    }
+                    if bookmarks.isEmpty { Text("No saved pages.") }
+                    ForEach(bookmarks, id: \.self) { url in
+                        Button(url.absoluteString) {
+                            tabs[selected].navigate(url.absoluteString)
+                            showBookmarks = false
+                        }
+                    }
+                    .onDelete { offsets in
+                        var updated = bookmarks
+                        updated.remove(atOffsets: offsets)
+                        saveBookmarks(updated)
+                    }
+                }
+                .navigationTitle("Bookmarks")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { showBookmarks = false }
+                    }
+                    ToolbarItem(placement: .primaryAction) { EditButton() }
+                }
+            }
+        }
         .onAppear {
             #if DEBUG
             if !initializedFixture && ProcessInfo.processInfo.arguments.contains("--smoke-fixture") {
@@ -98,6 +150,21 @@ struct BrowserView: View {
                     baseURL: URL(string: "https://fixture.invalid/"))
             }
             #endif
+        }
+    }
+}
+
+struct TabMenuLabel: View {
+    @ObservedObject var browser: BrowserModel
+    let index: Int
+    let selected: Bool
+
+    var body: some View {
+        let label = "\(index + 1) · \(browser.title)"
+        if selected {
+            Label(label, systemImage: "checkmark")
+        } else {
+            Text(label)
         }
     }
 }

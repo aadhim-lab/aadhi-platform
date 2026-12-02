@@ -1,5 +1,6 @@
-const {app, BrowserWindow, WebContentsView, ipcMain, session} = require('electron');
+const {app, BrowserWindow, WebContentsView, ipcMain, session, shell} = require('electron');
 const path = require('node:path');
+const fs = require('node:fs');
 
 const workspace = 'https://aadhi.online/';
 const headerHeight = 104;
@@ -14,7 +15,10 @@ function website(value) {
   }
 }
 
+if (!app.requestSingleInstanceLock()) app.quit();
+
 app.whenReady().then(() => {
+  if (!app.hasSingleInstanceLock()) return;
   const browsing = session.fromPartition('persist:aadhi-browser');
   browsing.setPermissionCheckHandler(() => false);
   browsing.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
@@ -24,17 +28,83 @@ app.whenReady().then(() => {
     webPreferences: {...preferences, preload: path.join(__dirname, 'preload.js')},
   });
   const tabs = new Map();
-  const visited = new Map();
+  const downloads = new Map();
+  let downloadsOpen = false;
+  let nextDownloadId = 0;
+
+  function trackDownload(_event, item) {
+    const id = ++nextDownloadId;
+    const entry = {id, name: item.getFilename(), status: 'Starting', percent: null, item};
+    downloads.set(id, entry);
+
+    item.on('updated', (_event, state) => {
+      const total = item.getTotalBytes();
+      const percent = total > 0 ? Math.min(100, Math.floor(item.getReceivedBytes() * 100 / total)) : null;
+      const status = state === 'interrupted' ? 'Interrupted' : 'Downloading';
+      if (entry.status === status && entry.percent === percent) return;
+      entry.status = status;
+      entry.percent = percent;
+      if (downloadsOpen) publish();
+    });
+    item.once('done', (_event, state) => {
+      entry.status = {completed: 'Completed', cancelled: 'Canceled', interrupted: 'Failed'}[state] ?? 'Failed';
+      entry.savePath = state === 'completed' ? item.getSavePath() : '';
+      entry.percent = null;
+      entry.item = null;
+      for (const [key, download] of downloads) {
+        if (downloads.size <= 100) break;
+        if (!download.item) downloads.delete(key);
+      }
+      publish();
+    });
+    publish();
+  }
+
+  browsing.on('will-download', trackDownload);
+  const historyPath = path.join(app.getPath('userData'), 'browsing-history.json');
+  const bookmarksPath = path.join(app.getPath('userData'), 'bookmarks.json');
+  const visited = loadPages(historyPath, 100);
+  let bookmarks = loadPages(bookmarksPath);
+
+  function loadPages(file, limit = Infinity) {
+    const pages = new Map();
+    try {
+      const entries = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (Array.isArray(entries)) {
+        for (const entry of entries.slice(-limit)) {
+          const url = typeof entry?.url === 'string' && website(entry.url);
+          if (url && typeof entry.title === 'string') pages.set(url, {url, title: entry.title});
+        }
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.warn('Could not read browser profile data:', error.code || error.name);
+    }
+
+    return pages;
+  }
+
+  function savePages(file, entries) {
+    // Write the complete replacement before moving it over the previous history.
+    fs.writeFileSync(file + '.tmp', JSON.stringify([...entries.values()]), {mode: 0o600});
+    fs.renameSync(file + '.tmp', file);
+  }
   let selected;
   let nextId = 0;
 
   function layout() {
     const [width, height] = window.getContentSize();
-    tabs.get(selected)?.setBounds({x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight)});
+    const view = tabs.get(selected);
+    view?.setBounds({x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight)});
+    view?.setVisible(!downloadsOpen);
   }
 
   function state() {
-    return {selected, visited: [...visited.values()].reverse(), tabs: [...tabs].map(([id, view]) => ({
+    return {selected, downloadsOpen, downloadCount: downloads.size,
+      downloads: downloadsOpen ? [...downloads.values()].reverse().map(entry => ({
+        id: entry.id, name: entry.name, status: entry.status, percent: entry.percent,
+        canCancel: Boolean(entry.item), canReveal: Boolean(entry.savePath),
+      })) : [],
+      bookmarks: [...bookmarks.values()], visited: [...visited.values()].reverse(), tabs: [...tabs].map(([id, view]) => ({
       id, title: view.webContents.getTitle() || 'New tab', url: website(view.webContents.getURL()) || '',
       back: view.webContents.navigationHistory.canGoBack(),
       forward: view.webContents.navigationHistory.canGoForward(),
@@ -48,6 +118,7 @@ app.whenReady().then(() => {
     if (!tabs.has(id)) return;
     if (tabs.has(selected)) window.contentView.removeChildView(tabs.get(selected));
     selected = id;
+    downloadsOpen = false;
     window.contentView.addChildView(tabs.get(id));
     layout();
   }
@@ -69,6 +140,11 @@ app.whenReady().then(() => {
       visited.delete(url);
       visited.set(url, {url, title: contents.getTitle() || new URL(url).hostname});
       if (visited.size > 100) visited.delete(visited.keys().next().value);
+      try {
+        savePages(historyPath, visited);
+      } catch (error) {
+        console.warn('Could not save browsing history:', error.code || error.name);
+      }
       publish();
     });
     for (const event of ['did-navigate', 'did-navigate-in-page', 'page-title-updated']) contents.on(event, publish);
@@ -89,8 +165,14 @@ app.whenReady().then(() => {
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   window.on('resize', layout);
+  app.on('second-instance', () => {
+    if (window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
   window.once('closed', () => {
     ipcMain.removeHandler('browser:command');
+    browsing.removeListener('will-download', trackDownload);
     for (const view of tabs.values()) view.webContents.close();
   });
 
@@ -113,9 +195,38 @@ app.whenReady().then(() => {
         const value = input.trim();
         const url = website(value) || (value && !value.includes('://') && website('https://' + value));
         if (!url || !current) throw new Error('Enter a valid HTTP or HTTPS address.');
+        downloadsOpen = false;
+        layout();
         await current.loadURL(url);
         break;
       }
+      case 'toggle-downloads':
+        downloadsOpen = !downloadsOpen;
+        layout();
+        break;
+      case 'cancel-download':
+        downloads.get(input)?.item?.cancel();
+        break;
+      case 'reveal-download': {
+        const file = downloads.get(input)?.savePath;
+        if (!file || !fs.existsSync(file)) throw new Error('File is no longer available.');
+        shell.showItemInFolder(file);
+        break;
+      }
+      case 'toggle-bookmark': {
+        const url = current && website(current.getURL());
+        if (!url) throw new Error('Open a website first.');
+        const updated = new Map(bookmarks);
+        if (updated.has(url)) updated.delete(url);
+        else updated.set(url, {url, title: current.getTitle() || new URL(url).hostname});
+        savePages(bookmarksPath, updated);
+        bookmarks = updated;
+        break;
+      }
+      case 'clear-history':
+        savePages(historyPath, new Map());
+        visited.clear();
+        break;
       case 'state': break;
       default: throw new Error('Unknown browser command');
     }

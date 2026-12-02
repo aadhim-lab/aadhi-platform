@@ -2,18 +2,69 @@ const address = document.querySelector('#address');
 const status = document.querySelector('#status');
 const tabs = document.querySelector('#tabs');
 const history = document.querySelector("#history");
+const bookmarks = document.querySelector('#bookmarks');
+const bookmarkButton = document.querySelector('[data-command="toggle-bookmark"]');
+const downloads = document.querySelector('#downloads');
+const downloadList = document.querySelector('#download-list');
+const downloadRows = new Map();
 let previousTab;
 let previousUrl;
 
+function renderDownloads(state) {
+  downloads.hidden = !state.downloadsOpen;
+  const toggle = document.querySelector('[data-command="toggle-downloads"]');
+  toggle.setAttribute('aria-expanded', String(state.downloadsOpen));
+  toggle.textContent = state.downloadCount ? `Downloads (${state.downloadCount})` : 'Downloads';
+  if (!state.downloadsOpen) return;
+
+  document.querySelector('#downloads-empty').hidden = Boolean(state.downloads.length);
+  const visibleIds = new Set(state.downloads.map(entry => entry.id));
+  for (const [id, row] of downloadRows) {
+    if (visibleIds.has(id)) continue;
+    row.element.remove();
+    downloadRows.delete(id);
+  }
+  for (const [index, entry] of state.downloads.entries()) {
+    let row = downloadRows.get(entry.id);
+    if (!row) {
+      const element = document.createElement('li');
+      const name = document.createElement('span');
+      name.className = 'download-name';
+      name.textContent = entry.name;
+      const progress = document.createElement('span');
+      const action = document.createElement('button');
+      element.append(name, progress, action);
+      downloadList.insertBefore(element, downloadList.children[index] ?? null);
+      row = {element, progress, action};
+      downloadRows.set(entry.id, row);
+    }
+    row.progress.textContent = entry.percent === null ? entry.status : `${entry.status} · ${entry.percent}%`;
+    row.action.hidden = !entry.canReveal && !entry.canCancel;
+    row.action.textContent = entry.canReveal ? 'Show in folder' : 'Cancel';
+    row.action.onclick = () => command(entry.canReveal ? 'reveal-download' : 'cancel-download', entry.id);
+  }
+}
+
 function render(state) {
+  renderDownloads(state);
   const current = state.tabs.find(tab => tab.id === state.selected);
   if (current?.id !== previousTab || current?.url !== previousUrl) address.value = current?.url || '';
+  const bookmarked = state.bookmarks.some(entry => entry.url === current?.url);
+  const bookmarkLabel = bookmarked ? 'Remove bookmark' : 'Bookmark this page';
+  bookmarkButton.disabled = !current?.url;
+  bookmarkButton.textContent = bookmarked ? '★' : '☆';
+  bookmarkButton.title = bookmarkLabel;
+  bookmarkButton.setAttribute('aria-label', bookmarkLabel);
+  bookmarkButton.setAttribute('aria-pressed', String(bookmarked));
+  bookmarks.replaceChildren(new Option('Bookmarks', ''), ...state.bookmarks.map(entry =>
+    new Option(entry.title.slice(0, 45), entry.url)));
   previousTab = current?.id;
   previousUrl = current?.url;
   document.querySelector('[data-command="back"]').disabled = !current?.back;
   document.querySelector('[data-command="forward"]').disabled = !current?.forward;
   history.replaceChildren(new Option('History', ''), ...state.visited.map(entry =>
     new Option(entry.title.slice(0, 45), entry.url)));
+  document.querySelector('[data-command="clear-history"]').disabled = !state.visited.length;
   tabs.replaceChildren(...state.tabs.map(tab => {
     const button = document.createElement('button');
     button.textContent = tab.title.slice(0, 28);
@@ -28,7 +79,9 @@ async function command(name, input) {
   try {
     render(await window.browser.command(name, input));
   } catch {
-    status.textContent = 'Browser action failed. Check the address or try again.';
+    status.textContent = name === 'reveal-download'
+      ? 'The downloaded file is no longer available.'
+      : 'Browser action failed. Check the address or try again.';
   }
 }
 document.querySelector('#address-bar').onsubmit = event => {
@@ -36,10 +89,16 @@ document.querySelector('#address-bar').onsubmit = event => {
   void command('navigate', address.value);
 };
 for (const button of document.querySelectorAll('[data-command]')) {
-  button.onclick = () => command(button.dataset.command);
+  button.onclick = () => {
+    if (button.dataset.command === 'clear-history' && !window.confirm('Clear saved browsing history?')) return;
+    void command(button.dataset.command);
+  };
 }
 history.onchange = () => {
   if (history.value) void command('navigate', history.value);
+};
+bookmarks.onchange = () => {
+  if (bookmarks.value) void command('navigate', bookmarks.value);
 };
 window.browser.onState(render);
 void command('state');

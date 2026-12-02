@@ -1,7 +1,7 @@
 name: AADHI Linux and macOS browser
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/native-browser-*']
     paths: ['apps/browser-desktop/**', '.github/workflows/aadhi-cross-platform-browser.yml']
   pull_request:
     paths: ['apps/browser-desktop/**', '.github/workflows/aadhi-cross-platform-browser.yml']

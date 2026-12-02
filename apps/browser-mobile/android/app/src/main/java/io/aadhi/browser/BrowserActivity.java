@@ -2,7 +2,11 @@ package io.aadhi.browser;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.SharedPreferences;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.net.Uri;
@@ -62,6 +66,7 @@ public class BrowserActivity extends Activity {
         addButton(tabTools, "Tabs", this::showTabs);
         addButton(tabTools, "New tab", this::newTab);
         addButton(tabTools, "Close tab", this::closeTab);
+        addButton(tabTools, "Bookmarks", this::showBookmarks);
         root.addView(tabTools);
         status = new TextView(this);
         status.setText("Enter an HTTPS address");
@@ -70,8 +75,17 @@ public class BrowserActivity extends Activity {
         pages = new LinearLayout(this);
         root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
-        newTab();
-        if (state != null) page.restoreState(state);
+        if (state != null) {
+            int count = Math.min(TAB_LIMIT, state.getInt("tabCount"));
+            for (int index = 0; index < count; index++) {
+                WebView restored = createTab();
+                Bundle tabState = state.getBundle("tab" + index);
+                if (tabState != null) restored.restoreState(tabState);
+                tabs.add(restored);
+            }
+        }
+        if (tabs.isEmpty()) newTab();
+        else selectTab(tabs.get(Math.max(0, Math.min(state.getInt("selectedTab"), tabs.size() - 1))));
     }
 
     void newTab() {
@@ -79,6 +93,12 @@ public class BrowserActivity extends Activity {
             status.setText("Close a tab before opening another.");
             return;
         }
+        WebView tab = createTab();
+        tabs.add(tab);
+        selectTab(tab);
+    }
+
+    private WebView createTab() {
         WebView page = new WebView(this);
         page.getSettings().setJavaScriptEnabled(true);
         page.getSettings().setDomStorageEnabled(true);
@@ -97,8 +117,7 @@ public class BrowserActivity extends Activity {
                 if (view == BrowserActivity.this.page && request.isForMainFrame()) status.setText("Could not load the page.");
             }
         });
-        tabs.add(page);
-        selectTab(page);
+        return page;
     }
 
     private void selectTab(WebView tab) {
@@ -121,6 +140,31 @@ public class BrowserActivity extends Activity {
                 selectTab(tabs.get(index));
                 dialog.dismiss();
             }).setNegativeButton("Done", null).show();
+    }
+
+    private void showBookmarks() {
+        SharedPreferences settings = getSharedPreferences("browser", MODE_PRIVATE);
+        Set<String> saved = new HashSet<>(settings.getStringSet("bookmarks", Collections.emptySet()));
+        String[] urls = saved.stream().filter(url -> isWebsite(Uri.parse(url))).sorted().toArray(String[]::new);
+        String current = page.getUrl();
+        boolean canSave = current != null && isWebsite(Uri.parse(current)) && !saved.contains(current);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Bookmarks")
+            .setNegativeButton("Done", null);
+        if (urls.length == 0) dialog.setMessage("No saved pages.");
+        else dialog.setItems(urls, (list, index) -> new AlertDialog.Builder(this)
+            .setTitle(urls[index])
+            .setPositiveButton("Open", (actions, button) -> navigate(urls[index]))
+            .setNeutralButton("Remove", (actions, button) -> {
+                saved.remove(urls[index]);
+                settings.edit().putStringSet("bookmarks", saved).apply();
+                status.setText("Bookmark removed.");
+            }).setNegativeButton("Cancel", null).show());
+        if (canSave) dialog.setPositiveButton("Bookmark current page", (list, button) -> {
+            saved.add(current);
+            settings.edit().putStringSet("bookmarks", saved).apply();
+            status.setText("Bookmark saved.");
+        });
+        dialog.show();
     }
 
     void closeTab() {
@@ -155,7 +199,13 @@ public class BrowserActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
-        page.saveState(state);
+        state.putInt("tabCount", tabs.size());
+        state.putInt("selectedTab", tabs.indexOf(page));
+        for (int index = 0; index < tabs.size(); index++) {
+            Bundle tabState = new Bundle();
+            tabs.get(index).saveState(tabState);
+            state.putBundle("tab" + index, tabState);
+        }
         super.onSaveInstanceState(state);
     }
 
