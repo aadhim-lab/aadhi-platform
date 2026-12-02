@@ -2,6 +2,7 @@ package io.aadhi.browser;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.SharedPreferences;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -142,12 +143,12 @@ public class BrowserActivity extends Activity {
     }
 
     private void showBookmarks() {
-        var settings = getSharedPreferences("browser", MODE_PRIVATE);
+        SharedPreferences settings = getSharedPreferences("browser", MODE_PRIVATE);
         Set<String> saved = new HashSet<>(settings.getStringSet("bookmarks", Collections.emptySet()));
         String[] urls = saved.stream().filter(url -> isWebsite(Uri.parse(url))).sorted().toArray(String[]::new);
         String current = page.getUrl();
         boolean canSave = current != null && isWebsite(Uri.parse(current)) && !saved.contains(current);
-        var dialog = new AlertDialog.Builder(this).setTitle("Bookmarks")
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Bookmarks")
             .setNegativeButton("Done", null);
         if (urls.length == 0) dialog.setMessage("No saved pages.");
         else dialog.setItems(urls, (list, index) -> new AlertDialog.Builder(this)
