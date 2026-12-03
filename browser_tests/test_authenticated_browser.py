@@ -215,7 +215,9 @@ class AuthenticatedBrowserTests(unittest.TestCase):
 
     def verify_application_bundle(self, page, account, plan_id):
         tenant, user = account["tenant_id"], account["user_id"]
-        markup = "<h1>Generated preview</h1>"
+        markup = ('<h1>Generated preview</h1><details><summary>Options</summary>'
+                  '<label for="sample">Sample field</label><input id="sample">'
+                  '</details><script>document.title="Script ran"</script>')
         with patch.object(artifacts, "blueprint", return_value={"title": "Preview"}), patch.object(
             artifacts, "source", return_value={"files": {
                 "index.html": markup,
@@ -284,6 +286,17 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertEqual(nested_download.value.suggested_filename, "header.js")
         self.assertEqual(nested_download.value.path().read_text(), 'export const title = "Preview";\n')
         expect(panel.get_by_role("heading", name="Generated preview")).to_have_count(0)
+        panel.get_by_text("Open static application preview", exact=True).click()
+        iframe = panel.locator('iframe[title="Static application preview"]')
+        expect(iframe).to_have_attribute("sandbox", "")
+        preview = iframe.content_frame
+        expect(preview.get_by_role("heading", name="Generated preview")).to_be_visible()
+        expect(preview.locator("script")).to_have_count(0)
+        preview.get_by_text("Options", exact=True).click()
+        preview.get_by_label("Sample field").fill("Preview input")
+        expect(preview.get_by_label("Sample field")).to_have_value("Preview input")
+        if page.viewport_size["width"] == 1440:
+            panel.locator(".bundle-preview").screenshot(path="test-reports/application-static-preview-1440.png")
         page.get_by_role("button", name="CRM Application", exact=False).click()
         expect(page).to_have_url(re.compile(r"/tasks$"))
         expect(page.locator("#description")).to_have_value(re.compile(r"^Plan a CRM application"))

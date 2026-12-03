@@ -465,3 +465,8 @@ body[data-page="/applications"] #account-status{margin:0 0 8px}
 
 .factory-activity-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .factory-activity-actions select{margin:0;width:auto;max-width:100%;padding:5px 8px;font-size:.85rem}
+
+.bundle-preview{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--factory-tile,var(--panel))}
+.bundle-preview summary{font-weight:700;cursor:pointer;color:var(--accent)}
+.bundle-preview p{font-size:.875rem;margin:8px 0}
+.bundle-preview iframe{display:block;width:100%;height:320px;border:1px solid var(--line);border-radius:8px;background:#fff}

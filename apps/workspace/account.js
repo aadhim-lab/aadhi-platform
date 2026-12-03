@@ -379,6 +379,38 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  if(!jobs.length)list.textContent='No task drafts yet.';
 }
 
+// Preview supports inert HTML and native controls. Generated code never runs here.
+const previewElements=new Set('article aside b blockquote br button caption code dd details div dl dt em fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i input label legend li main nav ol option p pre section select small span strong summary table tbody td textarea th thead tr ul'.split(' '));
+const previewDiscard=new Set(['script','style','iframe','object','embed','template','svg','math','noscript','title']);
+function staticApplicationPreview(source){
+ const input=document.createElement('template');
+ input.innerHTML=source;
+ const result=document.createElement('template');
+ function append(nodes,parent,depth){
+  if(depth>64)return;
+  for(const node of nodes){
+   if(node.nodeType===Node.TEXT_NODE){parent.append(document.createTextNode(node.textContent));continue;}
+   if(node.nodeType!==Node.ELEMENT_NODE||previewDiscard.has(node.localName))continue;
+   if(!previewElements.has(node.localName)){append(node.childNodes,parent,depth+1);continue;}
+   const element=document.createElement(node.localName);
+   for(const attribute of ['id','for','placeholder','aria-label']){
+    if(node.hasAttribute(attribute))element.setAttribute(attribute,node.getAttribute(attribute));
+   }
+   if(node.localName==='input'){
+    const type=node.type;
+    element.type=['text','email','number','checkbox','radio','date','search'].includes(type)?type:'text';
+    if(node.hasAttribute('checked'))element.setAttribute('checked','');
+   }
+   if(node.localName==='button')element.type='button';
+   append(node.childNodes,element,depth+1);
+   parent.append(element);
+  }
+ }
+ append(input.content.childNodes,result.content,0);
+ return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; base-uri \'none\'; form-action \'none\'">'+result.innerHTML+'</html>';
+}
+
 function applicationPanel(tenant,g,updateOverview){
  const base='tenants/'+encodeURIComponent(tenant);
  const path=base+'/artifacts';
@@ -524,6 +556,22 @@ function applicationPanel(tenant,g,updateOverview){
      const line=document.createElement('p');
      line.textContent=(report.status==='static_passed'?'Static structure passed':'Static validation failed')+' · '+report.created_at;
      output.append(line);
+    }
+    if(typeof files['index.html']==='string'){
+     const preview=document.createElement('details');preview.className='bundle-preview';
+     const heading=document.createElement('summary');heading.textContent='Open static application preview';
+     const explanation=document.createElement('p');
+     explanation.textContent='Inspect the HTML layout and try native controls. Scripts, submissions, and network access are disabled.';
+     const frame=document.createElement('iframe');frame.title='Static application preview';
+     frame.setAttribute('sandbox','');
+     preview.append(heading,explanation);
+     preview.addEventListener('toggle',()=>{
+      if(preview.open){
+       frame.srcdoc=staticApplicationPreview(files['index.html']);
+       preview.append(frame);
+      }else frame.remove();
+     });
+     output.append(preview);
     }
     const sourceFiles=document.createElement('section');sourceFiles.className='bundle-files';
    const sourceTitle=document.createElement('h5');sourceTitle.textContent='Source files';
