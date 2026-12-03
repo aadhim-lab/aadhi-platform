@@ -422,6 +422,26 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         if page.viewport_size["width"] == 1440:
             panel.locator(".bundle-preview").screenshot(path="test-reports/application-static-preview-1440.png")
+        with patch.object(artifacts, "blueprint", return_value={"title": "Previous preview"}), patch.object(
+            artifacts, "source", return_value={"files": {
+                "index.html": "<h1>Old preview</h1>",
+                "old.js": "// Old file",
+            }}
+        ):
+            baseline = artifacts.create(user, tenant, plan_id)
+        panel.get_by_role("button", name="Refresh applications").click()
+        activity.get_by_role("button", name=f'Inspect source bundle {bundle["id"]}').click()
+        expect(panel.get_by_label("Compare with bundle")).to_have_value(baseline["id"])
+        panel.get_by_role("button", name="Compare files").click()
+        changes = panel.get_by_role("list", name="Source file changes")
+        expect(changes.locator("li")).to_have_count(3)
+        expect(changes.locator("li").filter(has_text="index.html")).to_contain_text("Modified")
+        expect(changes.locator("li").filter(has_text="old.js")).to_contain_text("Removed")
+        expect(changes.locator("li").filter(has_text="src/components/header.js")).to_contain_text("Added")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        panel.locator(".bundle-comparison").screenshot(
+            path=f"test-reports/application-source-comparison-{page.viewport_size['width']}.png"
+        )
         page.get_by_role("button", name="CRM Application", exact=False).click()
         expect(page).to_have_url(re.compile(r"/tasks$"))
         expect(page.locator("#description")).to_have_value(re.compile(r"^Plan a CRM application"))

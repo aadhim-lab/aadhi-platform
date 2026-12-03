@@ -632,3 +632,14 @@ main h1,main h2{line-height:1.18}
 .bundle-source-header h5{margin:0}
 .bundle-source-header button{font-size:.85rem}
 .bundle-files [role="status"]:empty{display:none}
+
+.bundle-comparison{margin-block:14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--factory-tile,var(--panel))}
+.bundle-comparison h5{margin:0 0 10px;font-size:.95rem}
+.bundle-comparison-controls{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.bundle-comparison-controls label{min-width:0;max-width:100%;font-size:.85rem}
+.bundle-comparison-controls select{margin-bottom:0;max-width:100%}
+.bundle-comparison [role="status"]{overflow-wrap:anywhere}
+.bundle-change-list{padding:0;margin:0;list-style:none}
+.bundle-change-list li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:.85rem}
+.bundle-change-list code{overflow-wrap:anywhere}
+.bundle-change-list strong{color:var(--accent)}

@@ -570,6 +570,54 @@ function applicationPanel(tenant,g,updateOverview){
   }}
   finally{if(latest())refresh.disabled=false;}
  }
+ function compareSource(row,files){
+  const alternatives=(listedBundles??[]).filter(bundle=>bundle.plan_id===row.plan_id&&bundle.id!==row.id);
+  if(!alternatives.length)return null;
+
+  const section=document.createElement('section');section.className='bundle-comparison';
+  const heading=document.createElement('h5');heading.textContent='Compare source versions';
+  const label=document.createElement('label');label.textContent='Compare with bundle';
+  const selection=document.createElement('select');
+  for(const bundle of alternatives){
+   const option=document.createElement('option');option.value=bundle.id;option.textContent=bundle.id;
+   selection.append(option);
+  }
+  label.append(selection);
+  const compare=document.createElement('button');compare.type='button';compare.textContent='Compare files';
+  const summary=document.createElement('p');summary.setAttribute('role','status');
+  const results=document.createElement('ul');results.className='bundle-change-list';results.setAttribute('aria-label','Source file changes');
+  compare.onclick=async()=>{
+   if(!active())return;
+   const baseline=selection.value;
+   compare.disabled=true;selection.disabled=true;
+   results.replaceChildren();summary.textContent='Comparing source files…';
+   try{
+    const bundle=await api(path+'/'+encodeURIComponent(baseline));
+    if(!active()||!section.isConnected)return;
+    const previous=JSON.parse(bundle.files);
+    const changes=[];
+    for(const filename of [...new Set([...Object.keys(previous),...Object.keys(files)])].sort()){
+     const before=Object.hasOwn(previous,filename);
+     const after=Object.hasOwn(files,filename);
+     const change=before?(after?(previous[filename]===files[filename]?'':'Modified'):'Removed'):'Added';
+     if(change)changes.push([filename,change]);
+    }
+    summary.textContent=changes.length?changes.length+' changed files compared with '+baseline+'.':'The source files are identical.';
+    for(const [filename,change] of changes){
+     const entry=document.createElement('li');
+     const name=document.createElement('code');name.textContent=filename;
+     const state=document.createElement('strong');state.textContent=change;state.dataset.change=change.toLowerCase();
+     entry.append(name,state);results.append(entry);
+    }
+   }catch(e){if(active()&&section.isConnected)summary.textContent='Comparison unavailable: '+e.message;}
+   finally{compare.disabled=false;selection.disabled=false;}
+  };
+  selection.onchange=()=>{results.replaceChildren();summary.textContent='';};
+  const controls=document.createElement('div');controls.className='bundle-comparison-controls';
+  controls.append(label,compare);
+  section.append(heading,controls,summary,results);
+  return section;
+ }
  function applicationCard(row){
   const item=document.createElement('article');item.className='application-item';item.dataset.artifactId=row.id;
   const name=document.createElement('h4');name.textContent='Source bundle '+row.id;
@@ -666,6 +714,8 @@ function applicationPanel(tenant,g,updateOverview){
     download.onclick=()=>downloadFile(basename,source,'application/octet-stream');
     file.append(label,location,download,content);parent.append(file);
    }
+    const comparison=compareSource(row,files);
+    if(comparison)output.append(comparison);
     output.append(sourceFiles);
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
    finally{review.disabled=false;}
