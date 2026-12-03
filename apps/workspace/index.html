@@ -45,10 +45,15 @@
      <li data-icon="✓"><strong>Inspect &amp; validate</strong><span>Review files and recorded static checks.</span></li>
     </ol>
    </section>
+   <section class="factory-module factory-activity" aria-labelledby="factory-activity-title">
+    <div class="factory-module-heading"><h2 id="factory-activity-title">Source bundle activity</h2><button type="button" data-factory-section="application-content">View all bundles</button></div>
+    <p id="factory-activity-status" role="status"></p>
+    <div id="factory-activity-results"></div>
+   </section>
    <div id="application-content" tabindex="-1"></div>
   </div>
   <aside class="factory-rail" aria-label="Factory overview and actions">
-   <section class="factory-module"><h2>Factory overview</h2><dl><div><dt>Generated bundles</dt><dd id="factory-bundle-count">—</dd></div></dl></section>
+   <section class="factory-module"><h2>Factory overview</h2><dl><div><dt>Listed bundles</dt><dd id="factory-bundle-count">—</dd></div><div><dt>Static checks passed</dt><dd id="factory-passed-count">—</dd></div><div><dt>Static checks failed</dt><dd id="factory-failed-count">—</dd></div><div><dt>Awaiting validation</dt><dd id="factory-awaiting-count">—</dd></div></dl></section>
    <section class="factory-module"><h2>Quick actions</h2>
     <a class="cta" href="/automation" data-page>Create application</a>
     <button type="button" data-factory-section="factory-templates">Browse templates</button>

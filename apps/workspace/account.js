@@ -389,22 +389,67 @@ function applicationPanel(tenant,g,updateOverview){
  const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Refresh applications';
  const message=document.createElement('p');message.setAttribute('role','status');
  const list=document.createElement('div');list.className='application-list';
- const bundleCount=document.getElementById('factory-bundle-count');
- bundleCount.textContent='—';
+ const activity=document.getElementById('factory-activity-results');
+ const activityStatus=document.getElementById('factory-activity-status');
+ const counters=['bundle','passed','failed','awaiting'].map(key=>document.getElementById('factory-'+key+'-count'));
+ function setCounts(values){counters.forEach((counter,index)=>{counter.textContent=values?.[index]??'—';});}
+ function showActivity(rows){
+  activity.replaceChildren();
+  setCounts(undefined);
+  activityStatus.textContent='Loading source bundle activity…';
+  if(!rows)return;
+  activityStatus.textContent=rows.length?'':'No source bundle activity yet.';
+  const passed=rows.filter(row=>row.validation_status==='static_passed').length;
+  const failed=rows.filter(row=>row.validation_status==='validation_failed').length;
+  setCounts([rows.length,passed,failed,rows.length-passed-failed]);
+  if(!rows.length)return;
+  const table=document.createElement('table');table.setAttribute('aria-label','Source bundle activity');
+  const head=table.createTHead().insertRow();
+  for(const label of ['Bundle','Static validation','Last checked','Source']){
+   const cell=document.createElement('th');cell.scope='col';cell.textContent=label;head.append(cell);
+  }
+  const body=table.createTBody();
+  for(const bundle of rows.slice(0,5)){
+   const row=body.insertRow();
+   const id=row.insertCell();id.textContent=bundle.id.slice(0,8);id.title=bundle.id;
+   const state=row.insertCell();
+   const badge=document.createElement('span');badge.className='factory-validation';
+   badge.dataset.state=bundle.validation_status??'awaiting';
+   badge.textContent={static_passed:'Passed',validation_failed:'Failed'}[bundle.validation_status]??'Awaiting validation';
+   state.append(badge);
+   row.insertCell().textContent=bundle.validated_at?bundle.validated_at+' UTC':'—';
+   const inspect=document.createElement('button');inspect.type='button';inspect.textContent='Inspect source';
+   inspect.setAttribute('aria-label','Inspect source bundle '+bundle.id);
+   inspect.onclick=()=>inspectBundle(bundle.id);
+   row.insertCell().append(inspect);
+  }
+  activity.append(table);
+ }
+ function inspectBundle(id){
+  const bundle=list.querySelector('[data-artifact-id="'+CSS.escape(id)+'"]');
+  if(!bundle)return false;
+  const review=bundle.querySelector('button');
+  review.scrollIntoView({block:'nearest'});
+  review.focus({preventScroll:true});
+  review.click();
+  return true;
+ }
+ showActivity(undefined);
  let request=0;
  async function load(){
   if(!active())return;
   const current=++request;
   const latest=()=>active()&&current===request;
   refresh.disabled=true;message.textContent='Loading applications…';
+  showActivity(undefined);
   try{
    const rows=await api(path);
    if(!latest())return;
    list.replaceChildren(...rows.map(applicationCard));
-   bundleCount.textContent=String(rows.length);
+   showActivity(rows);
    message.textContent=rows.length?'':'No generated applications yet.';
   }catch(e){if(latest()){
-   bundleCount.textContent='—';
+   activityStatus.textContent='Source bundle activity unavailable.';
    message.textContent='Applications unavailable: '+e.message;
   }}
   finally{if(latest())refresh.disabled=false;}
@@ -481,9 +526,7 @@ function applicationPanel(tenant,g,updateOverview){
       void updateOverview();await load();
      if(!active())return;
      navigate('/applications');
-     const generated=list.querySelector('[data-artifact-id="'+CSS.escape(result.id)+'"]');
-     if(generated){generated.querySelector('button').click();generated.querySelector('button').focus();}
-     else message.textContent='Source saved. Refresh applications to locate bundle '+result.id+'.';
+     if(!inspectBundle(result.id))message.textContent='Source saved. Refresh applications to locate bundle '+result.id+'.';
     }
    }catch(e){if(active())feedback.textContent='Source generation failed: '+e.message;}
    finally{button.disabled=false;}

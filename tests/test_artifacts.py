@@ -67,6 +67,9 @@ class ArtifactTests(unittest.TestCase):
         history=artifacts.list_validations(self.uid,self.tid,aid)
         self.assertEqual(history[0]["id"],rid)
         self.assertEqual(history[0]["digest"],result["digest"])
+        summary=artifacts.list_artifacts(self.uid,self.tid)[0]
+        self.assertEqual(summary["validation_status"],"static_passed")
+        self.assertEqual(summary["validated_at"],history[0]["created_at"])
         self.assertEqual(artifacts.get(self.uid,self.tid,aid)["status"],"untrusted_source")
         with self.assertRaises(LookupError):
             artifacts.list_validations(self.other,self.other_tid,aid)

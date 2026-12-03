@@ -438,3 +438,16 @@ body[data-page="/applications"] #account-status{margin:0 0 8px}
  body[data-page="/applications"] .tenant-toolbar>div{flex:1 1 160px}
  #application-page .factory-templates button{min-height:0}
 }
+
+.factory-module-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.factory-module-heading h2{margin:0}
+.factory-module-heading button,.factory-activity button{padding:5px 9px;font-size:.85rem}
+.factory-activity table{border-collapse:collapse;width:100%;font-size:.875rem;text-align:left}
+.factory-activity th,.factory-activity td{padding:8px;border-bottom:1px solid var(--line)}
+.factory-activity th{font-weight:650;color:var(--muted);background:var(--factory-tile)}
+#factory-activity-results{overflow:auto}
+#factory-activity-status:empty{display:none}
+.factory-validation{display:inline-block;border-radius:999px;padding:2px 8px;background:var(--factory-tile);white-space:nowrap}
+.factory-validation[data-state="static_passed"]{background:#d6f4e7;color:#075d39}
+.factory-validation[data-state="validation_failed"]{background:#fde4e4;color:#7b1818}
+.factory-rail dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
