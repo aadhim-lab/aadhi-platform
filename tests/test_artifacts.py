@@ -47,6 +47,22 @@ class ArtifactTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             artifacts.get(self.uid,self.tid,aid)
 
+    def test_revision_preserves_original_and_records_provenance(self):
+        plans.review(self.uid,self.tid,"p","approved")
+        original=self.generate()["id"]
+        path={"index.html":"<h1>Revised CRM</h1>"}
+        with patch.object(artifacts,"revise_source",return_value=path) as revise:
+            result=artifacts.create(self.uid,self.tid,"p",base_id=original,change_request="Update title")
+            revise.assert_called_once_with({"index.html":"<h1>CRM</h1>"},"Update title")
+        current=artifacts.get(self.uid,self.tid,result["id"])
+        self.assertEqual(current["base_id"],original)
+        self.assertEqual(current["change_request"],"Update title")
+        self.assertNotEqual(current["digest"],artifacts.get(self.uid,self.tid,original)["digest"])
+        with patch.object(artifacts,"revise_source") as revise:
+            with self.assertRaises(PermissionError):
+                artifacts.create(self.other,self.tid,"p",base_id=original,change_request="Update title")
+            revise.assert_not_called()
+
     def test_stopped_tenant(self):
         plans.review(self.uid,self.tid,"p","approved")
         runtime.control(self.uid,self.tid,"stop")

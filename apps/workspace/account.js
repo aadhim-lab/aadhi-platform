@@ -47,7 +47,7 @@ async function refresh(){
  const canManage=['owner','admin'].includes(role);
  if(canManage)teamPanel(tenant,g,role==='owner');
  const schedules=schedulePanel(tenant,g,canManage,updateOverview);
- const applications=applicationPanel(tenant,g,updateOverview);
+ const applications=applicationPanel(tenant,g,updateOverview,canManage);
  await Promise.all([
   monitorPanel(tenant,g,updateOverview,canManage),
   browserPanel(tenant,g,updateOverview),
@@ -448,7 +448,7 @@ function staticApplicationPreview(source){
   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; base-uri \'none\'; form-action \'none\'">'+result.innerHTML+'</html>';
 }
 
-function applicationPanel(tenant,g,updateOverview){
+function applicationPanel(tenant,g,updateOverview,canManage){
  const base='tenants/'+encodeURIComponent(tenant);
  const path=base+'/artifacts';
  const active=()=>g===generation;
@@ -570,6 +570,34 @@ function applicationPanel(tenant,g,updateOverview){
   }}
   finally{if(latest())refresh.disabled=false;}
  }
+ function revisionForm(row){
+  const form=document.createElement('form');form.className='bundle-revision';
+  const label=document.createElement('label');label.textContent='Describe a source change';
+  const input=document.createElement('textarea');input.required=true;input.maxLength=2000;input.rows=3;
+  label.append(input);
+  const submit=document.createElement('button');submit.type='submit';submit.textContent='Generate revised source';
+  const feedback=document.createElement('p');feedback.setAttribute('role','status');
+  form.append(label,submit,feedback);
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   if(!active()||submit.disabled)return;
+   const change=input.value.trim();
+   if(!change){feedback.textContent='Describe a change before generating.';return;}
+   submit.disabled=true;input.readOnly=true;pendingGenerations++;showSpotlight();
+   feedback.textContent='Generating source revision…';
+   try{
+    const target=base+'/plans/'+encodeURIComponent(row.plan_id)+'/artifacts/'+encodeURIComponent(row.id)+'/revisions';
+    const result=await api(target,'POST',{change_request:change});
+    if(!active())return;
+    selectedBundle=result.id;
+    void updateOverview();
+    await load();
+    if(active()&&!inspectBundle(result.id))message.textContent='Revision saved. Refresh applications to find '+result.id+'.';
+   }catch(e){if(active())feedback.textContent='Source revision unavailable: '+e.message;}
+   finally{pendingGenerations--;if(active())showSpotlight();submit.disabled=false;input.readOnly=false;}
+  };
+  return form;
+ }
  function compareSource(row,files){
   const alternatives=(listedBundles??[]).filter(bundle=>bundle.plan_id===row.plan_id&&bundle.id!==row.id);
   if(!alternatives.length)return null;
@@ -636,7 +664,13 @@ function applicationPanel(tenant,g,updateOverview){
     const checks=document.createElement('p');
     checks.textContent=reports.length?'Recorded static checks':'No static checks recorded.';
     const stored=document.createElement('p');stored.textContent='Saved in this organization’s Application Factory.';
-    output.replaceChildren(stored,evidence,checks);
+    output.replaceChildren(stored,evidence);
+    if(bundle.base_id){
+     const origin=document.createElement('p');origin.textContent='Revised from '+bundle.base_id;
+     const change=document.createElement('p');change.textContent=bundle.change_request;
+     output.append(origin,change);
+    }
+    output.append(checks);
     for(const report of reports){
      const line=document.createElement('p');
      line.textContent=(report.status==='static_passed'?'Static structure passed':'Static validation failed')+' · '+report.created_at;
@@ -717,6 +751,7 @@ function applicationPanel(tenant,g,updateOverview){
     const comparison=compareSource(row,files);
     if(comparison)output.append(comparison);
     output.append(sourceFiles);
+    if(canManage)output.append(revisionForm(row));
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
    finally{review.disabled=false;}
   };

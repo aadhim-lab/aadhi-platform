@@ -330,6 +330,29 @@ def create_artifact(tenant_id:str,plan_id:str,uid=Depends(current_user)):
     except Exception:
         raise HTTPException(502,"Artifact generation failed")
 
+class SourceRevision(BaseModel):
+    change_request: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/api/tenants/{tenant_id}/plans/{plan_id}/artifacts/{artifact_id}/revisions", status_code=201)
+def revise_artifact(tenant_id: str, plan_id: str, artifact_id: str, body: SourceRevision, uid=Depends(current_user)):
+    change = body.change_request.strip()
+    if not change:
+        raise HTTPException(422, "Describe the source change")
+    try:
+        return artifacts.create(uid, tenant_id, plan_id, base_id=artifact_id, change_request=change)
+    except PermissionError:
+        raise HTTPException(403, "Artifact generation denied")
+    except LookupError:
+        raise HTTPException(404, "Approved plan or source bundle not found")
+    except ValueError as error:
+        if str(error) == "Source bundle exceeds the revision context limit":
+            raise HTTPException(422, str(error))
+        raise HTTPException(502, "Source revision failed")
+    except Exception:
+        raise HTTPException(502, "Source revision failed")
+
+
 @app.get("/api/tenants/{tenant_id}/artifacts/{artifact_id}")
 def get_artifact(tenant_id:str,artifact_id:str,uid=Depends(current_user)):
     try:
