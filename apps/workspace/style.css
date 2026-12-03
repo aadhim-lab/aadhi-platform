@@ -643,3 +643,7 @@ main h1,main h2{line-height:1.18}
 .bundle-change-list li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:.85rem}
 .bundle-change-list code{overflow-wrap:anywhere}
 .bundle-change-list strong{color:var(--accent)}
+
+.bundle-revision{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--factory-tile,var(--panel))}
+.bundle-revision textarea{display:block;width:100%;resize:vertical}
+.bundle-revision [role="status"]:empty{display:none}

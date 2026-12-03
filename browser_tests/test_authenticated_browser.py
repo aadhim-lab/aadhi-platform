@@ -442,6 +442,25 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         panel.locator(".bundle-comparison").screenshot(
             path=f"test-reports/application-source-comparison-{page.viewport_size['width']}.png"
         )
+        change = "Update the preview title"
+        with patch.object(artifacts, "revise_source", return_value={"index.html": "<h1>Revised preview</h1>"}):
+            revision = artifacts.create(user, tenant, plan_id, base_id=bundle["id"], change_request=change)
+        endpoint = re.compile(r"/plans/[^/]+/artifacts/[^/]+/revisions$")
+        page.route(endpoint, lambda route: route.fulfill(status=201, json=revision))
+        try:
+            editor = panel.locator(f'[data-artifact-id="{bundle["id"]}"]')
+            editor.get_by_label("Describe a source change").fill(change)
+            with page.expect_request(endpoint) as submitted:
+                editor.get_by_role("button", name="Generate revised source").click()
+            self.assertEqual(submitted.value.post_data_json, {"change_request": change})
+        finally:
+            page.unroute(endpoint)
+        revision_card = panel.locator(f'[data-artifact-id="{revision["id"]}"]')
+        expect(revision_card).to_contain_text(f"Revised from {bundle['id']}")
+        expect(revision_card).to_contain_text(change)
+        revision_card.get_by_text("Open static application preview", exact=True).click()
+        expect(revision_card.locator("iframe").content_frame.get_by_role("heading", name="Revised preview")).to_be_visible()
+        revision_card.screenshot(path=f"test-reports/application-source-revision-{page.viewport_size['width']}.png")
         page.get_by_role("button", name="CRM Application", exact=False).click()
         expect(page).to_have_url(re.compile(r"/tasks$"))
         expect(page.locator("#description")).to_have_value(re.compile(r"^Plan a CRM application"))

@@ -6,7 +6,7 @@ from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 from .storage import connection
 from .identity import require_membership
-from .application_factory import blueprint, source, validate_files
+from .application_factory import blueprint, source, validate_files, revise_source
 
 def initialize():
     with connection() as db:
@@ -14,6 +14,12 @@ def initialize():
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id),
         plan_id TEXT NOT NULL REFERENCES plans(id), blueprint TEXT NOT NULL,
         files TEXT NOT NULL, digest TEXT NOT NULL, status TEXT NOT NULL)""")
+
+    with connection() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS artifact_revisions (
+        artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id),
+        base_id TEXT NOT NULL REFERENCES artifacts(id),
+        change_request TEXT NOT NULL)""")
 
     with connection() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS artifact_validations (
@@ -24,7 +30,7 @@ def initialize():
         db.execute("""CREATE INDEX IF NOT EXISTS artifact_validations_latest
             ON artifact_validations (tenant_id, artifact_id, created_at DESC, id)""")
 
-def create(uid,tenant,pid):
+def create(uid,tenant,pid,*,base_id=None,change_request=None):
     with connection() as db:
         if require_membership(db,uid,tenant) not in ("owner","admin"):
             raise PermissionError("Administrator required")
@@ -33,9 +39,18 @@ def create(uid,tenant,pid):
             raise LookupError("Approved plan required")
         if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
             raise PermissionError("Tenant stopped")
-    design=blueprint(row["description"])
-    bundle=source(design)
-    payload=json.dumps(validate_files(bundle["files"]),sort_keys=True)
+    if base_id is None:
+        design=blueprint(row["description"])
+        files=source(design)["files"]
+    else:
+        base=get(uid,tenant,base_id)
+        if base["plan_id"]!=pid:
+            raise LookupError("Source bundle not found for this plan")
+        if len(base["files"].encode("utf-8"))>24000:
+            raise ValueError("Source bundle exceeds the revision context limit")
+        design=json.loads(base["blueprint"])
+        files=revise_source(json.loads(base["files"]),change_request)
+    payload=json.dumps(validate_files(files),sort_keys=True)
     digest=hashlib.sha256(payload.encode()).hexdigest()
     aid=str(uuid.uuid4())
     with connection() as db:
@@ -43,12 +58,14 @@ def create(uid,tenant,pid):
         if require_membership(db,uid,tenant) not in ("owner","admin") or db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
             raise PermissionError("Generation stopped")
         db.execute("INSERT INTO artifacts VALUES (?,?,?,?,?,?,?)",(aid,tenant,pid,json.dumps(design),payload,digest,"untrusted_source"))
+        if base_id is not None:
+            db.execute("INSERT INTO artifact_revisions VALUES (?,?,?)",(aid,base_id,change_request))
     return {"id":aid,"digest":digest,"status":"untrusted_source"}
 
 def get(uid,tenant,aid):
     with connection() as db:
         require_membership(db,uid,tenant)
-        row=db.execute("SELECT id,blueprint,files,digest,status FROM artifacts WHERE id=? AND tenant_id=?",(aid,tenant)).fetchone()
+        row=db.execute("SELECT a.id,a.plan_id,a.blueprint,a.files,a.digest,a.status,r.base_id,r.change_request FROM artifacts a LEFT JOIN artifact_revisions r ON r.artifact_id=a.id WHERE a.id=? AND a.tenant_id=?",(aid,tenant)).fetchone()
         if not row:
             raise LookupError("Artifact not found")
         result=dict(row)
