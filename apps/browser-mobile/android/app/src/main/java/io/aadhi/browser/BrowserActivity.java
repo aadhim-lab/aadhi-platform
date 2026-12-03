@@ -44,7 +44,7 @@ public class BrowserActivity extends Activity {
         LinearLayout urlBar = new LinearLayout(this);
         address = new EditText(this);
         address.setSingleLine(true);
-        address.setHint("Website address");
+        address.setHint("Search or enter an address");
         address.setContentDescription("Website address");
         address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
@@ -69,7 +69,7 @@ public class BrowserActivity extends Activity {
         addButton(tabTools, "Bookmarks", this::showBookmarks);
         root.addView(tabTools);
         status = new TextView(this);
-        status.setText("Enter an HTTPS address");
+        status.setText("Search or enter an HTTPS address");
         root.addView(status);
 
         pages = new LinearLayout(this);
@@ -186,8 +186,17 @@ public class BrowserActivity extends Activity {
 
     private void navigate(String input) {
         String value = input.trim();
-        Uri uri = Uri.parse(value.contains("://") ? value : "https://" + value);
-        if (!isWebsite(uri)) {
+        if (value.isEmpty()) {
+            status.setText("Enter an address or search terms.");
+            return;
+        }
+        boolean explicitAddress = value.contains("://");
+        boolean looksLikeAddress = explicitAddress || value.matches("^[^\\s]+[:./].*") ||
+            value.equalsIgnoreCase("localhost");
+        Uri uri = looksLikeAddress
+            ? Uri.parse(explicitAddress ? value : "https://" + value)
+            : Uri.parse("https://duckduckgo.com/").buildUpon().appendQueryParameter("q", value).build();
+        if (!isWebsite(uri) || (looksLikeAddress && value.matches(".*\\s.*"))) {
             status.setText("Enter a valid HTTPS address.");
             return;
         }

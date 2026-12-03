@@ -40,8 +40,13 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   });
   browser = await launch();
   const window = await browser.firstWindow();
-  await window.getByLabel('Website address').fill('http://127.0.0.1:' + server.address().port);
-  await window.getByRole('button', {name: 'Go', exact: true}).click();
+  const start = window.getByRole('region', {name: 'Search or browse'});
+  await start.waitFor();
+  await window.getByLabel('Appearance').selectOption('dark');
+  assert.equal(await window.locator('html').getAttribute('data-theme'), 'dark');
+  await start.getByLabel('Search or enter an address').fill('http://127.0.0.1:' + server.address().port);
+  await start.getByRole('button', {name: 'Go', exact: true}).click();
+  await start.waitFor({state: 'hidden'});
   const firstTab = window.getByRole('button', {name: 'AADHI local test page'});
   await firstTab.waitFor();
   const rendered = await browser.evaluate(async ({webContents}) => {
@@ -94,6 +99,7 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   await browser.close();
   browser = await launch();
   const reopened = await browser.firstWindow();
+  await reopened.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await reopened.locator('#history option', {hasText: 'AADHI local test page'}).waitFor({state: 'attached'});
   await reopened.locator('#bookmarks option', {hasText: 'AADHI local test page'}).waitFor({state: 'attached'});
   await reopened.getByLabel('Bookmarks', {exact: true}).selectOption({label: 'AADHI local test page'});
@@ -104,4 +110,18 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   await reopened.getByRole('button', {name: 'Clear history', exact: true}).click();
   await reopened.waitForFunction(() => document.querySelector('#history').options.length === 1);
   assert.deepEqual(JSON.parse(await readFile(path.join(profile, 'browsing-history.json'), 'utf8')), []);
+
+  await browser.evaluate(({session}) => {
+    session.fromPartition('persist:aadhi-browser').webRequest.onBeforeRequest(
+      {urls: ['https://duckduckgo.com/*']}, (details, respond) => {
+        globalThis.capturedSearch = details.url;
+        respond({cancel: true});
+      });
+  });
+  await reopened.getByLabel('Website address').fill('C++ browser & tabs');
+  await reopened.locator('#address-bar').getByRole('button', {name: 'Go', exact: true}).click();
+  await reopened.getByRole('status').getByText('Browser action failed.', {exact: false}).waitFor();
+  const search = new URL(await browser.evaluate(() => globalThis.capturedSearch));
+  assert.equal(search.origin, 'https://duckduckgo.com');
+  assert.equal(search.searchParams.get('q'), 'C++ browser & tabs');
 });

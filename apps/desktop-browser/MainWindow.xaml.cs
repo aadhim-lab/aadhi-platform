@@ -1,6 +1,8 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -13,25 +15,55 @@ public partial class MainWindow : Window
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AADHI", "Browser");
     private static readonly string HistoryPath = Path.Combine(DataFolder, "browsing-history.txt");
     private static readonly string BookmarksPath = Path.Combine(DataFolder, "bookmarks.txt");
+    private static readonly string AppearancePath = Path.Combine(DataFolder, "appearance.txt");
     private Task<CoreWebView2Environment>? environment;
     private readonly List<Uri> history = [];
     private readonly List<Uri> bookmarks = [];
     private bool clearingData;
 
-    private WebView2? ActiveView => (Tabs.SelectedItem as TabItem)?.Content as WebView2;
+    private WebView2? ActiveView => (Tabs.SelectedItem as TabItem)?.Tag as WebView2;
 
     public MainWindow()
     {
         InitializeComponent();
+        Appearance.SelectedIndex = ReadAppearance() == "dark" ? 1 : 0;
         LoadPages(HistoryPath, history, 100);
         LoadPages(BookmarksPath, bookmarks);
         Loaded += async (_, _) => await CreateTab();
         Closed += (_, _) =>
         {
             foreach (TabItem tab in Tabs.Items)
-                (tab.Content as WebView2)?.Dispose();
+                (tab.Tag as WebView2)?.Dispose();
         };
     }
+
+    private static string ReadAppearance()
+    {
+        try { return File.ReadAllText(AppearancePath); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "light"; }
+    }
+
+    private void ChangeAppearance(object sender, SelectionChangedEventArgs args)
+    {
+        if (Appearance?.SelectedItem is not ComboBoxItem { Tag: string theme }) return;
+        bool dark = theme == "dark";
+        Resources["BrowserCanvas"] = Brush(dark ? "#0D1324" : "#F2F5FC");
+        Resources["BrowserSurface"] = Brush(dark ? "#171F34" : "#FFFFFF");
+        Resources["BrowserText"] = Brush(dark ? "#F0F3FF" : "#151E3A");
+        Resources["BrowserBorder"] = Brush(dark ? "#3C4B6C" : "#C8D2E9");
+
+        try
+        {
+            Directory.CreateDirectory(DataFolder);
+            File.WriteAllText(AppearancePath, theme);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            if (Status is not null) Status.Text = "Could not save the appearance preference.";
+        }
+    }
+
+    private static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
 
     private static bool Website(string value, out Uri? uri) =>
         Uri.TryCreate(value, UriKind.Absolute, out uri) &&
@@ -67,8 +99,12 @@ public partial class MainWindow : Window
 
     private async Task CreateTab(string? target = null)
     {
-        var view = new WebView2();
-        var tab = new TabItem { Header = "New tab", Content = view };
+        var view = new WebView2 { Visibility = Visibility.Hidden };
+        var start = new ContentControl { ContentTemplate = (DataTemplate)Resources["NewTabPage"], Content = true };
+        var content = new Grid();
+        content.Children.Add(start);
+        content.Children.Add(view);
+        var tab = new TabItem { Header = "New tab", Content = content, Tag = view };
         Tabs.Items.Add(tab);
         Tabs.SelectedItem = tab;
         Status.Text = "Starting browser…";
@@ -90,7 +126,12 @@ public partial class MainWindow : Window
             };
             core.NavigationStarting += (sender, args) =>
             {
-                if (Website(args.Uri, out _)) return;
+                if (Website(args.Uri, out _))
+                {
+                    start.Visibility = Visibility.Collapsed;
+                    view.Visibility = Visibility.Visible;
+                    return;
+                }
                 args.Cancel = true;
                 if (ActiveView == view) Status.Text = "Only HTTP and HTTPS pages can be opened.";
             };
@@ -126,7 +167,7 @@ public partial class MainWindow : Window
             if (target is not null && Website(target, out _)) core.Navigate(target);
             else if (ActiveView == view)
             {
-                Status.Text = "Enter a website address to start browsing.";
+                Status.Text = "Search or enter a website address.";
                 Address.Focus();
             }
         }
@@ -138,12 +179,42 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Navigate(object sender, RoutedEventArgs args)
+    private void Navigate(object sender, RoutedEventArgs args) => NavigateInput(Address.Text);
+
+    private void NavigateFromStart(object sender, RoutedEventArgs args)
     {
-        if (ActiveView?.CoreWebView2 is not { } core) return;
-        var value = Address.Text.Trim();
-        if (Website(value, out var uri) ||
-            (!value.Contains("://", StringComparison.Ordinal) && Website("https://" + value, out uri)))
+        if (sender is Button { Parent: DockPanel form } && form.Children.OfType<TextBox>().FirstOrDefault() is { } input)
+            NavigateInput(input.Text);
+    }
+
+    private void StartAddressKeyDown(object sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Enter || sender is not TextBox input) return;
+        args.Handled = true;
+        NavigateInput(input.Text);
+    }
+
+    private void NavigateInput(string input)
+    {
+        if (ActiveView?.CoreWebView2 is not { } core)
+        {
+            Status.Text = "The browser is still starting.";
+            return;
+        }
+        var value = input.Trim();
+        if (value.Length == 0)
+        {
+            Status.Text = "Enter an address or search terms.";
+            return;
+        }
+        var explicitAddress = value.Contains("://", StringComparison.Ordinal);
+        var looksLikeAddress = explicitAddress ||
+            System.Text.RegularExpressions.Regex.IsMatch(value, @"^[^\s]+[:./]") ||
+            value.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+        if (!looksLikeAddress)
+            core.Navigate("https://duckduckgo.com/?q=" + Uri.EscapeDataString(value));
+        else if (!value.Any(char.IsWhiteSpace) && (Website(value, out var uri) ||
+                 (!explicitAddress && Website("https://" + value, out uri))))
             core.Navigate(uri!.AbsoluteUri);
         else Status.Text = "Enter a valid website address.";
     }
@@ -275,7 +346,7 @@ public partial class MainWindow : Window
     {
         if (Tabs.SelectedItem is not TabItem tab) return;
         Tabs.Items.Remove(tab);
-        (tab.Content as WebView2)?.Dispose();
+        (tab.Tag as WebView2)?.Dispose();
         if (Tabs.Items.Count == 0) await CreateTab();
     }
 

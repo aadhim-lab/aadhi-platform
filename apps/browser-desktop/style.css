@@ -1,19 +1,79 @@
-*{box-sizing:border-box}
-body{margin:0;padding:8px 10px;color:#eef0ff;background:#101a33;font:14px system-ui}
-nav,form,#tabs{display:flex;gap:6px;align-items:center}
-nav{margin-bottom:6px}
-#tabs{flex:1;min-width:0;overflow:auto}
-button,input{border:1px solid #51638f;border-radius:7px;background:#1d2c52;color:inherit;padding:6px 9px;font:inherit}
-button{white-space:nowrap}
-button:disabled{opacity:.55}
-button[aria-current=true]{background:#5938bf}
-input{min-width:0;flex:1}
-#status{margin:4px 0;color:#ffd6b4;font-size:12px}
-
-#downloads{position:absolute;inset:104px 0 0;overflow:auto;padding:16px 20px}
-#downloads h1{margin:0 0 12px;font-size:20px}
-#download-list{list-style:none;margin:0;padding:0}
-#download-list li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #51638f}
-.download-name{flex:1;min-width:0;overflow-wrap:anywhere}
-
-#history,#bookmarks{max-width:112px;border:1px solid #51638f;border-radius:7px;background:#1d2c52;color:inherit;padding:6px;font:inherit}
+:root {
+  color-scheme: light dark;
+  --canvas: #f2f5fc;
+  --surface: #fff;
+  --strip: #e9eef9;
+  --text: #151e3a;
+  --muted: #475577;
+  --line: #c8d2e9;
+  --accent: #4058f5;
+  --focus: #4038b7;
+  --active: #e4e8ff;
+  --danger: #a62e23;
+  --header-height: 112px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root {
+  --canvas: light-dark(#f2f5fc, #0d1324);
+  --surface: light-dark(#fff, #171f34);
+  --strip: light-dark(#e9eef9, #11182b);
+  --text: light-dark(#151e3a, #f0f3ff);
+  --muted: light-dark(#475577, #b1bedc);
+  --line: light-dark(#c8d2e9, #3c4b6c);
+  --focus: light-dark(#4038b7, #b4a9ff);
+  --active: light-dark(#e4e8ff, #283666);
+  --danger: light-dark(#a62e23, #ffb3a8);
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--text); background: var(--canvas); font: 13px system-ui, sans-serif; }
+[hidden] { display: none !important; }
+.chrome { height: var(--header-height); background: var(--surface); border-bottom: 1px solid var(--line); }
+.tab-strip, #tabs, form { display: flex; gap: 6px; align-items: center; }
+.tab-strip { height: 43px; padding: 0 12px; background: var(--strip); }
+.brand { font-weight: 800; letter-spacing: .1em; margin-right: 8px; color: var(--focus); }
+#tabs { flex: 1; min-width: 0; overflow: auto; }
+#tabs button { min-width: 84px; max-width: 184px; text-overflow: ellipsis; overflow: hidden; text-align: left; }
+#tabs button[aria-current="true"] { background: var(--active); border-color: var(--focus); }
+#address-bar { height: 46px; padding: 0 12px; }
+button, input, select {
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  padding: 0 8px;
+}
+button { cursor: pointer; white-space: nowrap; }
+button:hover:enabled { background: var(--active); }
+button:disabled { opacity: .55; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.icon { width: 32px; font-size: 17px; flex: none; padding: 0; }
+.primary, .primary:hover:enabled { background: var(--accent); color: white; border-color: var(--accent); font-weight: 650; }
+input { min-width: 0; flex: 1; background: var(--canvas); }
+#history, #bookmarks { max-width: 100px; }
+#status { margin: 0 14px; font-size: 12px; color: var(--danger); }
+main { position: absolute; inset: var(--header-height) 0 0; overflow: auto; }
+#start { min-height: 100%; display: grid; place-items: center; padding: 24px; }
+.start-card, .download-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 24px;
+}
+.start-card { width: min(100%, 560px); text-align: center; }
+.start-card img { width: 140px; height: 52px; object-fit: contain; background: #101a33; padding: 7px 10px; border-radius: 10px; }
+.start-card form { margin: 14px 0; }
+.start-card input, .start-card form button { height: 42px; }
+h1 { margin: 0; font-size: clamp(20px, 2.2vw, 28px); }
+.download-card { max-width: 880px; margin: 20px auto; }
+#downloads { padding: 0 20px; }
+#downloads-empty { color: var(--muted); }
+#download-list { list-style: none; margin: 12px 0 0; padding: 0; }
+#download-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.download-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  #address-bar { gap: 4px; padding-inline: 8px; }
+  #history, #bookmarks { max-width: 84px; }
+}

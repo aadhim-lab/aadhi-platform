@@ -3,7 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 
 const workspace = 'https://aadhi.online/';
-const headerHeight = 104;
+const headerHeight = 112;
 const preferences = {sandbox: true, contextIsolation: true, nodeIntegration: false};
 
 function website(value) {
@@ -95,7 +95,7 @@ app.whenReady().then(() => {
     const [width, height] = window.getContentSize();
     const view = tabs.get(selected);
     view?.setBounds({x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight)});
-    view?.setVisible(!downloadsOpen);
+    view?.setVisible(!downloadsOpen && Boolean(website(view.webContents.getURL())));
   }
 
   function state() {
@@ -111,7 +111,9 @@ app.whenReady().then(() => {
     }))};
   }
   function publish() {
-    if (!window.isDestroyed()) window.webContents.send('browser:state', state());
+    if (window.isDestroyed()) return;
+    layout();
+    window.webContents.send('browser:state', state());
   }
 
   function select(id) {
@@ -193,7 +195,11 @@ app.whenReady().then(() => {
       case 'navigate': {
         if (typeof input !== 'string' || input.length > 8192) throw new Error('Enter a valid website address.');
         const value = input.trim();
-        const url = website(value) || (value && !value.includes('://') && website('https://' + value));
+        if (!value) throw new Error('Enter an address or search terms.');
+        const looksLikeAddress = value.includes('://') || /^[^\s]+[:./]/.test(value) || /^localhost$/i.test(value);
+        const url = looksLikeAddress
+          ? !/\s/.test(value) && (website(value) || (!value.includes('://') && website('https://' + value)))
+          : 'https://duckduckgo.com/?' + new URLSearchParams({q: value});
         if (!url || !current) throw new Error('Enter a valid HTTP or HTTPS address.');
         downloadsOpen = false;
         layout();
