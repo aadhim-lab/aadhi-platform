@@ -289,7 +289,7 @@ public partial class MainWindow : Window
         panel.Children.Add(list);
         var dialog = new Window
         {
-            Owner = this, Title = title, Width = 640, Height = 370,
+            Owner = this, FontFamily = this.FontFamily, Title = title, Width = 640, Height = 370,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = panel
         };
         open.Click += (_, _) =>

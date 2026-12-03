@@ -44,6 +44,7 @@ jobs:
           fi
           mkdir "$resources/app"
           cp package.json main.js preload.js index.html style.css toolbar.js aadhi-wordmark.png "$resources/app/"
+          cp -R fonts "$resources/app/"
           tar -czf "aadhi-browser-${{ matrix.platform }}.tar.gz" -C preview .
       - uses: actions/upload-artifact@v4
         with:

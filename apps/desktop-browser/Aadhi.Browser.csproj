@@ -10,5 +10,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
     <Resource Include="aadhi-wordmark.png" />
+    <Resource Include="Fonts\Inter.ttf" />
+    <None Update="Fonts\OFL.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
