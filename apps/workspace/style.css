@@ -568,3 +568,25 @@ main h1,main h2{line-height:1.18}
 .studio-card-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:auto}
 @media(max-width:1080px){#agents{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){#agents{grid-template-columns:minmax(0,1fr)}.studio-reference-header .cta{margin-inline-start:0}}
+
+/* Automation Studio workflow layout */
+#task-page{padding:clamp(14px,1.6vw,24px)}
+#task-page .automation-masthead{padding:0 0 12px;background:none;gap:12px;flex-wrap:wrap;border:0;margin-bottom:5px}
+.automation-masthead .cta{background:linear-gradient(115deg,#2454df,#653cf1);color:#fff}
+.automation-sections{border-bottom:1px solid var(--line);padding-bottom:10px}
+#task-page .automation-flow{grid-template-columns:minmax(0,1fr) minmax(220px,28%);gap:14px}
+.automation-primary,.automation-rail{min-width:0;display:grid;align-content:start;gap:14px}
+#task-page .automation-rail{background:transparent;border:0;padding:0}
+#task-page #schedule-content{margin:0}
+.automation-overview h2,.automation-templates h2{margin:0 0 10px;font-size:1.05rem}
+.automation-overview dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}
+.automation-overview dl div{padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.automation-overview dt{font-size:.8rem;color:var(--muted)}
+.automation-overview dd{margin:2px 0;font-size:1.3rem;font-weight:700}
+.automation-templates button{display:block;width:100%;text-align:left;margin-top:6px}
+.plan-flow[data-layout=canvas]{display:flex;gap:24px;overflow-x:auto;padding:16px;background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/14px 14px,var(--bg);border:1px solid var(--line);border-radius:12px}
+.plan-flow[data-layout=canvas] li{display:flex;flex-direction:column;flex:1 0 165px;max-width:300px;gap:8px}
+.plan-flow[data-layout=canvas] li:not(:last-child)::after{content:"→";top:45%;bottom:auto;inset-inline-start:calc(100% + 4px);width:auto;background:none;color:var(--accent)}
+.plan-flow[data-layout=canvas] .plan-flow-content{width:100%;flex:1;border-top:2px solid #5276ea;font-size:.86rem}
+@media(max-width:1000px){#task-page .automation-flow{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.plan-flow[data-layout=canvas]{display:grid;gap:12px}.plan-flow[data-layout=canvas] li{max-width:none}.plan-flow[data-layout=canvas] li:not(:last-child)::after{content:none}}

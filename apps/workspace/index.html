@@ -34,9 +34,27 @@
 <section class="workspace-summary" aria-labelledby="hub-models-title">
 <div class="tower-header"><h2 id="hub-models-title">Available models</h2><button type="button" id="hub-open-assistant" hidden>Open AI assistant</button></div>
 <p id="hub-model-status" role="status"></p><ul id="hub-model-list" class="cards"></ul>
-</section></section><div id="assistant-tools"></div><section id="task-page" class="panel" hidden><div class="product-heading"><h1>Automation Studio</h1><p>Tasks and schedules</p></div><nav class="automation-sections" aria-label="Automation Studio">
-<a href="#draft">New task</a><a href="#workflow-drafts">Task drafts</a><a href="#workflow-schedules">Schedules</a><a href="/runs" data-page>Execution history</a>
-</nav><div class="automation-flow"><section class="agent automation-draft" aria-labelledby="draft-title"><h2 id="draft-title">Create a task draft</h2><p>Describe what you want done. You can review the plan before you run it.</p><form id="draft"><p id="draft-agent"></p><label for="description">Describe your task</label><textarea id="description" name="description" required maxlength="10000" rows="4"></textarea><button>Save task draft</button></form></section><section id="workflow-schedules" aria-label="Recurring schedules"><div id="schedule-content"></div></section><section id="workflow-drafts" aria-labelledby="workflow-drafts-title"><h2 id="workflow-drafts-title">Task drafts</h2><div id="jobs" class="cards"></div></section></div></section>
+</section></section><div id="assistant-tools"></div><section id="task-page" class="panel" hidden>
+<header class="product-heading automation-masthead">
+ <div class="factory-heading-copy"><span class="factory-glyph" aria-hidden="true">↳</span><div><h1>Automation Studio</h1><p>Plan, approve, and monitor agent workflows.</p></div></div>
+ <a class="cta" href="#draft">Create automation</a>
+</header>
+<nav class="automation-sections" aria-label="Automation Studio">
+<a href="#workflow-drafts">Workflows</a><a href="/runs" data-page>Executions</a><a href="#workflow-schedules">Schedules</a><a href="#workflow-templates">Templates</a>
+</nav><div class="automation-flow"><div class="automation-primary"><section class="agent automation-draft" aria-labelledby="draft-title"><h2 id="draft-title">Create a task draft</h2><p>Describe what you want done. You can review the plan before you run it.</p><form id="draft"><p id="draft-agent"></p><label for="description">Describe your task</label><textarea id="description" name="description" required maxlength="10000" rows="4"></textarea><button>Save task draft</button></form></section><section id="workflow-drafts" aria-labelledby="workflow-drafts-title"><h2 id="workflow-drafts-title">Task drafts and plans</h2><div id="jobs" class="cards"></div></section></div>
+<aside class="automation-rail" aria-label="Workflow operations">
+ <section id="workflow-schedules" aria-label="Recurring schedules"><div id="schedule-content"></div></section>
+ <section class="agent automation-overview" aria-labelledby="automation-overview-title">
+  <h2 id="automation-overview-title">Workflow overview</h2>
+  <dl><div><dt>Succeeded</dt><dd id="automation-succeeded">—</dd></div><div><dt>Failed</dt><dd id="automation-failed">—</dd></div><div><dt>Total runs</dt><dd id="automation-total">—</dd></div></dl>
+  <a href="/runs" data-page>View execution history</a>
+ </section>
+ <section id="workflow-templates" class="agent automation-templates" aria-labelledby="workflow-templates-title">
+  <h2 id="workflow-templates-title">Quick actions</h2>
+  <button type="button" data-workflow-template="statistics">Use statistics sample</button>
+  <button type="button" data-workflow-template="forecast">Use forecasting sample</button>
+ </section>
+</aside></div></section>
 <section id="run-page" class="panel" hidden><div class="product-heading"><h1>Execution Monitoring</h1><p>Track agent runs, inspect step results, and manage active executions.</p></div><div id="run-content"></div></section>
 <section id="application-page" class="panel" hidden>
  <header class="product-heading factory-heading">

@@ -130,7 +130,9 @@ class AuthenticatedBrowserTests(unittest.TestCase):
     def verify_recurring_schedule(self, page, tower, account):
         page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         drafts = page.locator("#draft")
-        drafts.locator("textarea").fill("[1,2,3]")
+        page.get_by_role("button", name="Use statistics sample").click()
+        expect(drafts.locator("textarea")).to_have_value("[1,2,3]")
+        expect(drafts.locator("#draft-agent")).to_have_text("Selected agent: Data Analytics Agent")
         drafts.get_by_role("button", name="Save task draft").click()
         page.get_by_label("Planning mode").select_option("56")
         with page.expect_response(lambda response: (
@@ -194,7 +196,14 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(saved_forecast.get_by_label("Projected column")).to_have_value("sales")
         expect(saved_forecast.get_by_label("Forecast periods")).to_have_value("2")
         revision.get_by_text("Edit as new revision", exact=True).click()
+        expect(revision.locator(".plan-flow")).to_have_attribute("data-layout", "canvas")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         revision.screenshot(path=f"test-reports/connected-plan-{page.viewport_size['width']}.png")
+        if page.viewport_size["width"] == 1440:
+            page.locator("#theme").click()
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            page.screenshot(path="test-reports/automation-studio-dark-1440.png", full_page=True)
+            page.locator("#theme").click()
         original = page.locator(f'.plan-detail[data-plan-id="{plan_id}"]')
         original.get_by_role("button", name="Approve", exact=True).click()
         page.get_by_label("Repeat every (minutes)").fill("15")

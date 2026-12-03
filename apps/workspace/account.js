@@ -36,6 +36,7 @@ async function refresh(){
  $('workspace-summary-metrics').replaceChildren();
  $('workspace-priorities').hidden=true;
  $('workspace-dashboard-panels').hidden=true;
+ for(const metric of ['succeeded','failed','total'])$('automation-'+metric).textContent='—';
  $('workspace-summary-status').textContent='Loading workspace overview…';
  const updateOverview=refreshOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
@@ -364,6 +365,7 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
  const heading=document.createElement('summary');heading.textContent='Plan: '+p.status.replaceAll('_',' ');
  section.append(heading);
  const list=document.createElement('ol');list.className='plan-flow';list.setAttribute('aria-label','Planned execution steps');
+ if(p.steps.length>1){list.dataset.layout='canvas';list.tabIndex=0;}
  for(const [index,step] of p.steps.entries()){
   const item=document.createElement('li');
   const number=document.createElement('span');number.className='plan-flow-position';number.textContent=index+1;number.setAttribute('aria-hidden','true');
@@ -840,6 +842,9 @@ function controlPanel(tenant,g){
    ];
    const total=statuses.reduce((sum,[key])=>sum+(data.runs[key]||0),0);
    $('workspace-execution-total').textContent=String(total);
+   $('automation-succeeded').textContent=String(data.runs.succeeded??0);
+   $('automation-failed').textContent=String(data.runs.failed??0);
+   $('automation-total').textContent=String(total);
    const workspaceBreakdown=$('workspace-execution-breakdown');
    workspaceBreakdown.replaceChildren();
    const recent=$('workspace-recent-runs');
@@ -1252,4 +1257,15 @@ factoryPage.addEventListener('click',event=>{
  navigate('/tasks');
  description.value=factoryTemplates[template.dataset.factoryTemplate];
  description.focus();
+});
+
+const workflowTemplates={
+ statistics:{id:'56',name:'Data Analytics Agent',sample:'[1,2,3]',example:'Enter an array of numbers.'},
+ forecast:{id:'57',name:"Predictive Analytics Agent",sample:'{"history":[4,6,8],"periods":2}',example:'Enter numeric history and a forecast horizon.'},
+};
+$('workflow-templates').addEventListener('click',event=>{
+ const button=event.target.closest('[data-workflow-template]');
+ if(!button||!token)return;
+ if($('description').value.trim()&&!confirm('Replace the current draft text with this sample?'))return;
+ document.dispatchEvent(new CustomEvent('aadhi-agent-draft',{detail:workflowTemplates[button.dataset.workflowTemplate]}));
 });
