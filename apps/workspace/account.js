@@ -1226,7 +1226,6 @@ form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error(
  selectedAgent='';$('draft-agent').textContent='';$('description').placeholder='Describe the work you want to do';await refresh();});
 $('tenant').addEventListener('change',()=>refresh().catch(e=>status.textContent=e.message));
 $('logout').addEventListener('click',async()=>{try{await api('logout','POST');reset();}catch(e){reset();status.textContent='Signed out locally; server session revocation could not be confirmed.';}});
-})();
 
 const factoryPage=document.querySelector('#application-page');
 const factorySections=factoryPage.querySelectorAll('.factory-navigation [data-factory-section]');
@@ -1269,3 +1268,4 @@ $('workflow-templates').addEventListener('click',event=>{
  if($('description').value.trim()&&!confirm('Replace the current draft text with this sample?'))return;
  document.dispatchEvent(new CustomEvent('aadhi-agent-draft',{detail:workflowTemplates[button.dataset.workflowTemplate]}));
 });
+})();
