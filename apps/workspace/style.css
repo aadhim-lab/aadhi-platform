@@ -414,3 +414,27 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 @media(max-width:1100px){.factory-templates{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.factory-dashboard{grid-template-columns:minmax(0,1fr)}.factory-rail{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.factory-templates,.factory-rail{grid-template-columns:minmax(0,1fr)}}
+
+/* Keep the factory dashboard aligned with the compact workspace reference. */
+body[data-page="/applications"] #main-content{align-self:start;padding:12px clamp(12px,2vw,28px)}
+body[data-page="/applications"] #tenant-workspace:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:4px}
+body[data-page="/applications"] #tenant-workspace>*{margin:0}
+body[data-page="/applications"] .tenant-toolbar{flex:1;align-items:center;padding:4px 8px;border:0;gap:8px}
+body[data-page="/applications"] .tenant-toolbar>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+body[data-page="/applications"] .tenant-toolbar label{margin:0;white-space:nowrap;font-size:.85rem}
+body[data-page="/applications"] .tenant-toolbar select{width:auto;max-width:100%;min-height:34px}
+body[data-page="/applications"] .tenant-toolbar button{padding:5px 10px}
+body[data-page="/applications"] #account-status{margin:0 0 8px}
+#application-page{padding:clamp(14px,1.5vw,22px)}
+#application-page .factory-heading{background:none;padding:0 0 10px;margin-bottom:4px;border:0}
+#application-page .factory-rail{padding:0;background:transparent;border:0}
+#application-page .factory-rail button,#application-page .factory-rail .cta{padding:7px 9px;font-size:.875rem}
+#application-page .factory-templates button{min-height:140px}
+#application-page .factory-templates button:nth-child(2){--factory-gradient:linear-gradient(135deg,#1f64ed,#1950b7)}
+#application-page .factory-templates button:nth-child(3){--factory-gradient:linear-gradient(135deg,#6545f5,#8530f5)}
+#application-page .factory-templates button:nth-child(4){--factory-gradient:linear-gradient(135deg,#1976f3,#4058f5)}
+@media(max-width:760px){
+ body[data-page="/applications"] .tenant-toolbar{width:100%;flex-basis:100%}
+ body[data-page="/applications"] .tenant-toolbar>div{flex:1 1 160px}
+ #application-page .factory-templates button{min-height:0}
+}
