@@ -59,6 +59,7 @@ validation.
 ## Project reference
 
 - [Architecture and runtime boundaries](docs/architecture.md)
+- [VPS1–VPS5 setup and production acceptance runbook](docs/vps1-5-production-setup.md)
 - [Identity and role permissions](docs/identity-foundation.md)
 - [AI Browser implementation and design](docs/ai-browser-architecture.md)
 - [Staging and production gates](docs/deployment.md)
