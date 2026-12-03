@@ -143,18 +143,27 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         editor = plan_section.locator(".revision-editor")
         editor.get_by_role("button", name="Add step").click()
         second = editor.get_by_role("group", name="Step 2")
-        second.get_by_label("Agent").select_option("56")
+        second.get_by_label(re.compile(r"^Agent")).select_option("56")
         second.get_by_label("Task input").fill("[4, 5, 6]")
         second.get_by_role("button", name="Move up").click()
         expect(editor.get_by_role("group", name="Step 1").get_by_label("Task input")).to_have_value("[4, 5, 6]")
         first = editor.get_by_role("group", name="Step 1")
-        first.get_by_label("Agent").select_option("55")
-        first.get_by_label("Task input").fill('{"records":[{"sales":4},{"sales":6}],"columns":["sales"]}')
+        first.get_by_label(re.compile(r"^Agent")).select_option("55")
+        first.get_by_label("Task input").fill('{"records":[{"sales":4},{"sales":6},{"sales":8}],"columns":["sales"]}')
         second.get_by_text("Connect earlier output").click()
         second.get_by_label("Source step").select_option("0")
         second.get_by_label("Projected column").fill("sales")
         second.get_by_role("button", name="Use column output").click()
         expect(second.get_by_label("Task input")).to_have_value('{"from_step":0,"column":"sales"}')
+        editor.get_by_role("button", name="Add step").click()
+        third = editor.get_by_role("group", name="Step 3")
+        third.get_by_label(re.compile(r"^Agent")).select_option("57")
+        third.get_by_text("Connect earlier output").click()
+        third.get_by_label("Source step").select_option("0")
+        third.get_by_label("Projected column").fill("sales")
+        third.get_by_label("Forecast periods").fill("2")
+        third.get_by_role("button", name="Use column output").click()
+        expect(third.get_by_label("Task input")).to_have_value('{"from_step":0,"column":"sales","periods":2}')
         editor.screenshot(path=f"test-reports/plan-revision-{page.viewport_size['width']}.png")
         with page.expect_response(lambda response: response.url.endswith("/revisions")) as revised:
             editor.get_by_role("button", name="Save for review").click()
@@ -162,7 +171,17 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertEqual(revised.value.json()["steps"][1]["task"], '{"from_step":0,"column":"sales"}')
         revision_id = revised.value.json()["id"]
         revision = page.locator(f'.plan-detail[data-plan-id="{revision_id}"]')
-        expect(revision.locator(".plan-connected-input")).to_have_text("Input from step 1 · Column: sales")
+        expect(revision.locator(".plan-connected-input")).to_have_text([
+            "Input from step 1 · Column: sales",
+            "Input from step 1 · Column: sales · Forecast periods: 2",
+        ])
+        revision.get_by_text("Edit as new revision", exact=True).click()
+        saved_forecast = revision.get_by_role("group", name="Step 3")
+        saved_forecast.get_by_text("Connect earlier output").click()
+        expect(saved_forecast.get_by_label("Source step")).to_have_value("0")
+        expect(saved_forecast.get_by_label("Projected column")).to_have_value("sales")
+        expect(saved_forecast.get_by_label("Forecast periods")).to_have_value("2")
+        revision.get_by_text("Edit as new revision", exact=True).click()
         revision.screenshot(path=f"test-reports/connected-plan-{page.viewport_size['width']}.png")
         original = page.locator(f'.plan-detail[data-plan-id="{plan_id}"]')
         original.get_by_role("button", name="Approve", exact=True).click()
@@ -212,6 +231,22 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(monitor).to_contain_text("succeeded")
 
         self.verify_application_bundle(page, account, plan_id)
+
+        revision.get_by_role("button", name="Approve", exact=True).click()
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/execute")) as queued:
+            revision.get_by_role("button", name="Queue execution").click()
+        run_id = queued.value.json()["id"]
+        for step in range(3):
+            self.assertTrue(runtime.run_once())
+        page.get_by_role("link", name="Execution Monitoring", exact=True).click()
+        forecast_run = monitor.locator(".run-card").filter(has=page.get_by_role("heading", name=run_id, exact=True))
+        expect(forecast_run.locator(".run-state")).to_have_text("succeeded")
+        expect(forecast_run).to_contain_text("Completed steps: 3")
+        forecast_run.get_by_text("View step results", exact=True).click()
+        result = forecast_run.locator("pre").nth(2)
+        expect(result).to_contain_text('"forecast"')
+        self.assertEqual(json.loads(result.inner_text())["forecast"], [10.0, 12.0])
+        forecast_run.screenshot(path=f"test-reports/forecast-run-{page.viewport_size['width']}.png")
 
     def verify_application_bundle(self, page, account, plan_id):
         tenant, user = account["tenant_id"], account["user_id"]
@@ -318,7 +353,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(page.get_by_role("button", name="Resume automation")).to_have_count(0)
         page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         page.get_by_role("button", name="View plans").click()
-        expect(page.get_by_text("Plan: approved")).to_be_visible()
+        expect(page.get_by_text("Plan: approved", exact=True)).to_have_count(2)
         expect(page.get_by_role("button", name="Queue execution")).to_have_count(0)
         expect(page.get_by_role("button", name="Generate application source")).to_have_count(0)
 
