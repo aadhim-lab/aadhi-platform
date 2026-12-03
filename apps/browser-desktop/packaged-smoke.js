@@ -19,7 +19,7 @@ async function verifyArchive() {
   await once(fixture, 'listening');
 
   const child = spawn(executable, [
-    '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile,
+    '--enable-logging=stderr', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile,
   ], {stdio: ['ignore', 'ignore', 'pipe']});
   const exited = Promise.race([once(child, 'exit'), once(child, 'error')]).catch(() => {});
   let socket;
@@ -81,6 +81,15 @@ async function verifyArchive() {
     await waitFor(() => evaluate("Boolean(window.browser && document.querySelector('#address'))"));
     assert.equal(await evaluate("document.body.textContent.includes('Search or browse')"), true);
     assert.equal(await evaluate("document.fonts.load('500 14px Inter').then(faces => faces.some(face => face.family === 'Inter' && face.status === 'loaded'))"), true);
+    if (process.platform === 'win32') {
+      // Match the reference's content area when the CI desktop is smaller.
+      await command('Emulation.setDeviceMetricsOverride', {
+        width: 1180, height: 780, deviceScaleFactor: 1, mobile: false,
+      });
+      await command('Emulation.setEmulatedMedia', {
+        features: [{name: 'prefers-color-scheme', value: 'light'}],
+      });
+    }
     const screenshot = await command('Page.captureScreenshot', {format: 'png'});
     await writeFile(process.env.AADHI_BROWSER_SCREENSHOT, Buffer.from(screenshot.data, 'base64'));
     const address = JSON.stringify('http://127.0.0.1:' + fixture.address().port);
@@ -96,7 +105,7 @@ async function verifyArchive() {
     await exited;
     fixture.closeAllConnections();
     await new Promise(resolve => fixture.close(resolve));
-    await rm(profile, {recursive: true, force: true});
+    await rm(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
   }
 }
 
