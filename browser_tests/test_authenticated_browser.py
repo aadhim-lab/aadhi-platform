@@ -353,7 +353,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(page.get_by_role("button", name="Resume automation")).to_have_count(0)
         page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         page.get_by_role("button", name="View plans").click()
-        expect(page.get_by_text("Plan: approved")).to_be_visible()
+        expect(page.get_by_text("Plan: approved", exact=True)).to_have_count(2)
         expect(page.get_by_role("button", name="Queue execution")).to_have_count(0)
         expect(page.get_by_role("button", name="Generate application source")).to_have_count(0)
 
