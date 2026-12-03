@@ -462,3 +462,6 @@ body[data-page="/applications"] #account-status{margin:0 0 8px}
 #factory-spotlight-stages li[data-state="complete"]::before,#factory-spotlight-stages li[data-state="static_passed"]::before{background:#1a9f67}
 #factory-spotlight-stages li[data-state="validation_failed"]::before{background:#e45959}
 .factory-validation[data-state="generating"]{background:#dce8ff;color:#163d87}
+
+.factory-activity-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.factory-activity-actions select{margin:0;width:auto;max-width:100%;padding:5px 8px;font-size:.85rem}

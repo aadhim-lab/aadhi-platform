@@ -391,6 +391,9 @@ function applicationPanel(tenant,g,updateOverview){
  const list=document.createElement('div');list.className='application-list';
  const activity=document.getElementById('factory-activity-results');
  const activityStatus=document.getElementById('factory-activity-status');
+ const activityFilter=$('factory-activity-filter');
+ activityFilter.value='';
+ activityFilter.onchange=()=>{if(active()&&listedBundles)renderActivity(listedBundles);};
  const spotlightState=$('factory-spotlight-state');
  const spotlightBundle=$('factory-spotlight-bundle');
  const spotlightDetail=$('factory-spotlight-detail');
@@ -424,22 +427,32 @@ function applicationPanel(tenant,g,updateOverview){
  function showActivity(rows){
   listedBundles=rows;
   showSpotlight();
-  activity.replaceChildren();
   setCounts(undefined);
-  activityStatus.textContent='Loading source bundle activity…';
-  if(!rows)return;
-  activityStatus.textContent=rows.length?'':'No source bundle activity yet.';
+  activityFilter.disabled=!rows?.length;
+  if(!rows){
+   activity.replaceChildren();
+   activityStatus.textContent='Loading source bundle activity…';
+   return;
+  }
   const passed=rows.filter(row=>row.validation_status==='static_passed').length;
   const failed=rows.filter(row=>row.validation_status==='validation_failed').length;
   setCounts([rows.length,passed,failed,rows.length-passed-failed]);
-  if(!rows.length)return;
+  renderActivity(rows);
+ }
+ function renderActivity(rows){
+  activity.replaceChildren();
+  const filter=activityFilter.value;
+  const matches=filter?rows.filter(row=>(row.validation_status??'awaiting')===filter):rows;
+  activityStatus.textContent=!rows.length?'No source bundle activity yet.':
+   !matches.length?'No bundles match this validation state.':'';
+  if(!matches.length)return;
   const table=document.createElement('table');table.setAttribute('aria-label','Source bundle activity');
   const head=table.createTHead().insertRow();
   for(const label of ['Bundle','Static validation','Last checked','Source']){
    const cell=document.createElement('th');cell.scope='col';cell.textContent=label;head.append(cell);
   }
   const body=table.createTBody();
-  for(const bundle of rows.slice(0,5)){
+  for(const bundle of matches.slice(0,5)){
    const row=body.insertRow();
    const id=row.insertCell();id.textContent=bundle.id.slice(0,8);id.title=bundle.id;
    const state=row.insertCell();

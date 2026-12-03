@@ -56,7 +56,18 @@
     </ol>
    </section>
    <section class="factory-module factory-activity" aria-labelledby="factory-activity-title">
-    <div class="factory-module-heading"><h2 id="factory-activity-title">Source bundle activity</h2><button type="button" data-factory-section="application-content">View all bundles</button></div>
+    <div class="factory-module-heading">
+     <h2 id="factory-activity-title">Source bundle activity</h2>
+     <div class="factory-activity-actions">
+      <select id="factory-activity-filter" aria-label="Filter bundle activity">
+       <option value="">All validation states</option>
+       <option value="static_passed">Passed</option>
+       <option value="validation_failed">Failed</option>
+       <option value="awaiting">Awaiting validation</option>
+      </select>
+      <button type="button" data-factory-section="application-content">View all bundles</button>
+     </div>
+    </div>
     <p id="factory-activity-status" role="status"></p>
     <div id="factory-activity-results"></div>
    </section>
