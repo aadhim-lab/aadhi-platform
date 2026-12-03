@@ -32,7 +32,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
                             expect(page.locator("#status")).to_have_text("159 of 159 registered roles")
                             expect(page.locator("#agents article")).to_have_count(159)
                             expect(page.get_by_text("Try in workspace", exact=True).first).to_be_visible()
-                            expect(page.get_by_text("Planned capability", exact=True).first).to_be_visible()
+                            expect(page.locator("#agents .studio-status[data-state=planned]").first).to_have_text("Planned capability")
                             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                             page.locator("#theme").click()
                             expect(page.locator("html")).to_have_attribute("data-theme","dark")
