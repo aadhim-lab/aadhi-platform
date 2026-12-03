@@ -341,6 +341,19 @@ def get_artifact(tenant_id:str,artifact_id:str,uid=Depends(current_user)):
     except ValueError:
         raise HTTPException(409,"Artifact integrity check failed")
 
+@app.get("/api/tenants/{tenant_id}/artifacts/{artifact_id}/archive")
+def download_artifact(tenant_id: str, artifact_id: str, uid=Depends(current_user)):
+    artifact = get_artifact(tenant_id, artifact_id, uid)
+    return Response(
+        artifacts.source_archive(artifact),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="aadhi-source.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @app.get("/api/tenants/{tenant_id}/artifacts")
 def list_artifacts(tenant_id:str,uid=Depends(current_user)):
     try:

@@ -627,3 +627,8 @@ main h1,main h2{line-height:1.18}
 .preview-stage iframe{margin-inline:auto}
 .preview-stage[data-viewport="mobile"] iframe{max-width:360px}
 .preview-stage[data-viewport="tablet"] iframe{max-width:768px}
+
+.bundle-source-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.bundle-source-header h5{margin:0}
+.bundle-source-header button{font-size:.85rem}
+.bundle-files [role="status"]:empty{display:none}

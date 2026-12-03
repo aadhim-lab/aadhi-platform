@@ -4,6 +4,7 @@ import re
 import uuid
 import unittest
 from pathlib import Path
+from zipfile import ZipFile
 from unittest.mock import patch
 from services.core import artifacts, identity, runtime
 from playwright.sync_api import sync_playwright, expect
@@ -375,6 +376,17 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             page.screenshot(path="test-reports/application-factory-dark-1440.png", full_page=True)
             if original_theme != "dark":
                 page.locator("#theme").click()
+        archive_url = f"{BASE}/api/tenants/{tenant}/artifacts/{bundle['id']}/archive"
+        with page.expect_response(archive_url) as archive_response, page.expect_download() as archive_download:
+            panel.get_by_role("button", name="Download source ZIP").click()
+        self.assertEqual(archive_response.value.headers["content-type"], "application/zip")
+        self.assertEqual(archive_response.value.headers["cache-control"], "no-store")
+        self.assertEqual(archive_download.value.suggested_filename, f"aadhi-source-{bundle['id']}.zip")
+        with ZipFile(archive_download.value.path()) as archive:
+            self.assertEqual(set(archive.namelist()), {"index.html", "src/components/header.js"})
+            self.assertEqual(archive.read("index.html").decode(), markup)
+            self.assertEqual(archive.read("src/components/header.js"), b'export const title = "Preview";\n')
+        self.assertEqual(page.request.get(archive_url).status, 401)
         panel.locator("summary").filter(has_text=re.compile(r"^index\.html$")).click()
         expect(panel.locator("pre:visible")).to_have_text(markup)
         with page.expect_download() as downloaded:
