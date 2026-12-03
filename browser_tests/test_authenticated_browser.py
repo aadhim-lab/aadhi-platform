@@ -283,6 +283,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         forecast_run.screenshot(path=f"test-reports/forecast-run-{page.viewport_size['width']}.png")
         page.get_by_role("link", name="Workspace", exact=True).click()
         expect(page.locator("#workspace-execution-total")).to_have_text("2")
+        expect(page.locator("#workspace-execution-chart")).to_have_css("background-image", re.compile(r"conic-gradient"))
         recent_entry = page.locator("#workspace-recent-runs").get_by_role("button", name=f"Inspect run {run_id}")
         expect(recent_entry).to_be_visible()
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))

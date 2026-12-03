@@ -2,12 +2,7 @@
 <div class="auth-brand"><div><h1>Welcome to AADHI</h1><p>Work with agents, review plans, and track executions in your organization’s workspace.</p></div><a href="/agents" data-page>Explore Agent Studio</a></div>
 <div class="auth-options"><form id="login" class="auth-card"><h2>Sign in</h2><p>Open your organization’s workspace.</p><label>Email<input name="email" type="email" autocomplete="username" required maxlength="254"></label><label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label><button>Sign in</button></form><form id="register" class="auth-card"><h2>Create an organization</h2><p>Set up a workspace for yourself or your team.</p><label>Organization<input name="tenant_name" required maxlength="120"></label><label>Email<input name="email" type="email" autocomplete="username" required maxlength="254"></label><label>Password<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="1024" aria-describedby="registration-password-hint"><span id="registration-password-hint" class="field-hint">At least 12 characters.</span></label><button>Create account</button></form></div></div><div id="tower-content"></div></section><section id="workspace-home" hidden>
 <div class="workspace-dashboard-header"><div><h1>Welcome to <span>AADHI</span></h1><p>Build applications, run automations, and monitor agent work for your organization.</p></div><a href="/automation" data-page class="cta">Start a task</a></div>
-<nav class="workspace-actions" aria-label="Workspace actions">
-<a href="/agents" data-page><strong>Find an agent</strong><span>Browse the agent library</span></a>
-<a href="/automation" data-page><strong>Automate work</strong><span>Plan a task or schedule a run</span></a>
-<a href="/factory" data-page><strong>Build an application</strong><span>Review generated applications</span></a>
-<a href="/browser" data-page><strong>Open AI Browser</strong><span>Manage browser sessions</span></a>
-</nav>
+
 <section class="workspace-overview" aria-labelledby="workspace-summary-title">
 <div class="workspace-dashboard-toolbar"><h2 id="workspace-summary-title">Workspace overview</h2><a href="/control-tower" data-page>Open Control Tower</a></div>
 <p id="workspace-summary-status" role="status"></p><div class="control-metrics" id="workspace-summary-metrics"></div>
@@ -28,6 +23,12 @@
   <p id="workspace-usage-count"></p><progress id="workspace-usage-meter" aria-label="Daily AI assistant allowance used"></progress><p id="workspace-usage-reset"></p>
  </section>
 </div></section>
+<nav class="workspace-actions" aria-label="Workspace actions">
+<a href="/agents" data-page><strong>Find an agent</strong><span>Browse the agent library</span></a>
+<a href="/automation" data-page><strong>Automate work</strong><span>Plan a task or schedule a run</span></a>
+<a href="/factory" data-page><strong>Build an application</strong><span>Review generated applications</span></a>
+<a href="/browser" data-page><strong>Open AI Browser</strong><span>Manage browser sessions</span></a>
+</nav>
 </section><section id="catalogue" hidden><div id="studio-root"></div></section><section id="ai-browser" class="panel" hidden><div class="studio-intro browser-product-heading"><h1>AI Browser</h1><p>Manage isolated browser sessions and use the AI assistant from your workspace.</p></div><p id="browser-signin">Sign in through <a href="/workspace" data-page>the workspace</a> to manage your browser sessions.</p><div id="browser-workspace"></div></section><section id="ai-hub" hidden>
 <div class="studio-intro"><h1>Universal AI Hub</h1><p>Explore the models available to your organization.</p></div>
 <section class="workspace-summary" aria-labelledby="hub-models-title">

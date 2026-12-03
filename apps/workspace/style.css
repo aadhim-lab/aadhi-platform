@@ -188,8 +188,10 @@ body[data-signed-in="true"] #account:has(.control-panel){background:transparent;
 .tower-runs button[data-run-status="failed"]{border-top:3px solid #d76b7b}
 
 /* Control Tower execution dashboard */
-.tower-execution{
+.tower-execution,.workspace-overview{
  --run-succeeded:#27c398;--run-running:#548fff;--run-queued:#eda74d;--run-failed:#dc6578;--run-cancelled:#8c99b6;
+}
+.tower-execution{
  display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:14px;margin-block:14px;
 }
 .tower-distribution,.tower-performance{min-width:0;padding:clamp(14px,2vw,22px);border:1px solid var(--line);border-radius:14px;margin:0}
@@ -417,15 +419,15 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 @media(max-width:420px){.factory-templates,.factory-rail{grid-template-columns:minmax(0,1fr)}}
 
 /* Keep the factory dashboard aligned with the compact workspace reference. */
-body[data-page="/applications"] #main-content{align-self:start;padding:12px clamp(12px,2vw,28px)}
-body[data-page="/applications"] #tenant-workspace:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:4px}
-body[data-page="/applications"] #tenant-workspace>*{margin:0}
-body[data-page="/applications"] .tenant-toolbar{flex:1;align-items:center;padding:4px 8px;border:0;gap:8px}
-body[data-page="/applications"] .tenant-toolbar>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-body[data-page="/applications"] .tenant-toolbar label{margin:0;white-space:nowrap;font-size:.85rem}
-body[data-page="/applications"] .tenant-toolbar select{width:auto;max-width:100%;min-height:34px}
-body[data-page="/applications"] .tenant-toolbar button{padding:5px 10px}
-body[data-page="/applications"] #account-status{margin:0 0 8px}
+body:is([data-page="/applications"],[data-page="/app"]) #main-content{align-self:start;padding:12px clamp(12px,2vw,28px)}
+body:is([data-page="/applications"],[data-page="/app"]) #tenant-workspace:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:4px}
+body:is([data-page="/applications"],[data-page="/app"]) #tenant-workspace>*{margin:0}
+body:is([data-page="/applications"],[data-page="/app"]) .tenant-toolbar{flex:1;align-items:center;padding:4px 8px;border:0;gap:8px}
+body:is([data-page="/applications"],[data-page="/app"]) .tenant-toolbar>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+body:is([data-page="/applications"],[data-page="/app"]) .tenant-toolbar label{margin:0;white-space:nowrap;font-size:.85rem}
+body:is([data-page="/applications"],[data-page="/app"]) .tenant-toolbar select{width:auto;max-width:100%;min-height:34px}
+body:is([data-page="/applications"],[data-page="/app"]) .tenant-toolbar button{padding:5px 10px}
+body:is([data-page="/applications"],[data-page="/app"]) #account-status{margin:0 0 8px}
 #application-page{padding:clamp(14px,1.5vw,22px)}
 #application-page .factory-heading{background:none;padding:0 0 10px;margin-bottom:4px;border:0}
 #application-page .factory-rail{padding:0;background:transparent;border:0}
@@ -435,8 +437,8 @@ body[data-page="/applications"] #account-status{margin:0 0 8px}
 #application-page .factory-templates button:nth-child(3){--factory-gradient:linear-gradient(135deg,#6545f5,#8530f5)}
 #application-page .factory-templates button:nth-child(4){--factory-gradient:linear-gradient(135deg,#1976f3,#4058f5)}
 @media(max-width:760px){
- body[data-page="/applications"] .tenant-toolbar{width:100%;flex-basis:100%}
- body[data-page="/applications"] .tenant-toolbar>div{flex:1 1 160px}
+ body:is([data-page="/applications"],[data-page="/app"]) .tenant-toolbar{width:100%;flex-basis:100%}
+ body:is([data-page="/applications"],[data-page="/app"]) .tenant-toolbar>div{flex:1 1 160px}
  #application-page .factory-templates button{min-height:0}
 }
 
@@ -533,3 +535,6 @@ main h1,main h2{line-height:1.18}
 :root[data-theme="dark"] .workspace-dashboard-card{background:linear-gradient(145deg,#101e38,#0b1529)}
 @media(max-width:1000px){.workspace-overview .control-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.workspace-dashboard-panels:not([hidden]){grid-template-columns:minmax(0,1fr)}}
+
+#workspace-home .workspace-actions{margin-top:16px}
+#workspace-home .workspace-overview{margin-top:12px}
