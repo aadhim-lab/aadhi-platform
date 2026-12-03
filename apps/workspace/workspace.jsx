@@ -72,6 +72,15 @@ const businessSamples = {
   '26': [{id: 'OPP-01', stage: 'qualified'}, {id: 'OPP-02', stage: 'proposal'}],
   '27': [{id: 'PO-01', status: 'open'}, {id: 'PO-02', status: 'closed'}],
 };
+const agentDescriptions = {
+  '2': 'Identify the scope, constraints, acceptance criteria, and open questions for a requirement.',
+  '26': 'Summarize CRM opportunities by stage using a sample dataset.',
+  '27': 'Summarize ERP orders by status using a sample dataset.',
+  '55': 'Select specified columns from a set of JSON records.',
+  '56': 'Calculate descriptive statistics for supplied numbers or a projected column.',
+  '57': 'Produce a baseline forecast from numeric history or an earlier projection.',
+};
+
 const examples = {
   '55': '{"records":[{"sales":10}],"columns":["sales"]}',
   '56': '[10, 20, 30]',
@@ -83,7 +92,9 @@ function Studio() {
   const [catalogue, setCatalogue] = useState(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
-  const [onlyReady, setOnlyReady] = useState(false);
+  const [availability, setAvailability] = useState('');
+  const [sort, setSort] = useState('catalogue');
+  const [view, setView] = useState('grid');
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
 
@@ -106,11 +117,16 @@ function Studio() {
     return () => request.abort();
   }, [attempt]);
 
+  const availabilityOf = agent => businessSamples[agent.id] ? 'sample'
+    : catalogue?.supported.has(String(agent.id)) ? 'ready' : 'planned';
   const categories = [...new Set(catalogue?.agents.map(agent => agent.category).filter(Boolean))].sort();
   const matches = catalogue?.agents.filter(agent =>
     (!category || agent.category === category) &&
-    (!onlyReady || catalogue.supported.has(String(agent.id))) &&
-    [agent.name, agent.category].join(' ').toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+    (!availability || availabilityOf(agent) === availability ||
+      (availability === 'ready' && availabilityOf(agent) === 'sample')) &&
+    [agent.name, agent.category, agentDescriptions[agent.id]].join(' ').toLowerCase()
+      .includes(query.trim().toLowerCase())) ?? [];
+  if (sort === 'name') matches.sort((a, b) => a.name.localeCompare(b.name));
 
   function tryAgent(agent) {
     const id = String(agent.id);
@@ -147,10 +163,16 @@ function Studio() {
   }
 
   return <>
-    <div className="studio-intro">
-      <h1>Agent Studio</h1>
-      <p>Find a specialist for your task, then prepare a run for review.</p>
+    <div className="studio-reference-header">
+      <span className="studio-agent-icon"><Icon name="agent" /></span>
+      <div><h1>Agent Studio</h1><p>Find a specialist for your task, then prepare a run for review.</p></div>
+      <a className="cta" href="/automation" data-page>Start a task</a>
     </div>
+    <nav className="studio-sections" aria-label="Agent Studio sections">
+      <a data-page href="/agents" aria-current="page"><Icon name="agents" />Agent Library</a>
+      <a data-page href="/automation"><Icon name="schedule" />Workflows</a>
+      <a data-page href="/runs"><Icon name="runs" />Execution &amp; Logs</a>
+    </nav>
     {catalogue && <dl className="studio-counts">
       <div><dt>Registered roles</dt><dd>{catalogue.agents.length}</dd></div>
       <div><dt>Available to run</dt><dd>{catalogue.supported.size}</dd></div>
@@ -167,9 +189,26 @@ function Studio() {
           {categories.map(name => <option key={name}>{name}</option>)}
         </select>
       </label>
-      <label className="studio-toggle">
-        <input type="checkbox" checked={onlyReady} onChange={event => setOnlyReady(event.target.checked)} />
-        Available to run
+      <label className="studio-category">Availability
+        <select value={availability} onChange={event => setAvailability(event.target.value)}>
+          <option value="">All statuses</option>
+          <option value="ready">Available to run</option>
+          <option value="sample">Sample data preview</option>
+          <option value="planned">Planned capability</option>
+        </select>
+      </label>
+      <div className="studio-view-switch" role="group" aria-label="Agent library layout">
+        <button type="button" aria-pressed={view === 'grid'} onClick={() => setView('grid')}>Grid view</button>
+        <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>List view</button>
+      </div>
+    </div>
+    <div className="studio-library-heading">
+      <h2>Agent Library</h2>
+      <label>Sort agents
+        <select value={sort} onChange={event => setSort(event.target.value)}>
+          <option value="catalogue">Catalogue order</option>
+          <option value="name">Name A–Z</option>
+        </select>
       </label>
     </div>
     <p id="status" role="status">{failed ? 'Catalogue unavailable.' :
@@ -178,19 +217,24 @@ function Studio() {
     {catalogue && !matches.length && <button type="button" onClick={() => {
       setQuery('');
       setCategory('');
-      setOnlyReady(false);
+      setAvailability('');
     }}>Clear filters</button>}
-    <div id="agents" className="cards">
+    <div id="agents" className="cards" data-view={view}>
       {matches.map(agent => {
         const available = catalogue.supported.has(String(agent.id));
         return <article className="agent studio-card" key={agent.id} data-available={available}>
-          <span className="studio-agent-icon"><Icon name="agent" /></span><small>{agent.category || 'Agent'}</small>
-          <h3>{agent.name || agent.id}</h3>
-          <p className="studio-status">{businessSamples[agent.id] ? 'Sample data preview · read-only' : available ? 'Available for approved runs' : 'Planned capability'}</p>
-          <a data-page className="agent-detail-link" href={'/agents/' + agent.id}
-            aria-label={'View ' + agent.name}>View details</a>
-          {available && <button className="agent-action" type="button"
-            aria-label={'Try ' + (agent.name || agent.id)} onClick={() => tryAgent(agent)}>Try in workspace</button>}
+          <div className="studio-card-heading">
+            <span className="studio-agent-icon"><Icon name="agent" /></span>
+            <div><h3>{agent.name || agent.id}</h3><small>{agent.category || 'Agent'}</small></div>
+          </div>
+          {agentDescriptions[agent.id] && <p className="studio-description">{agentDescriptions[agent.id]}</p>}
+          <p className="studio-status" data-state={availabilityOf(agent)}>{businessSamples[agent.id] ? 'Sample data preview · read-only' : available ? 'Available for approved runs' : 'Planned capability'}</p>
+          <div className="studio-card-actions">
+            <a data-page className="agent-detail-link" href={'/agents/' + agent.id}
+              aria-label={'View ' + agent.name}>View details</a>
+            {available && <button className="agent-action" type="button"
+              aria-label={'Try ' + (agent.name || agent.id)} onClick={() => tryAgent(agent)}>Try in workspace</button>}
+          </div>
         </article>;
       })}
     </div>
