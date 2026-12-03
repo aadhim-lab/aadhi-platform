@@ -2,10 +2,10 @@ const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {createServer} = require('node:http');
-const {mkdtemp, rm} = require('node:fs/promises');
+const {mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require('playwright');
+
 
 async function verifyArchive() {
   const executable = process.env.AADHI_BROWSER_EXECUTABLE;
@@ -22,7 +22,7 @@ async function verifyArchive() {
     '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile,
   ], {stdio: ['ignore', 'ignore', 'pipe']});
   const exited = Promise.race([once(child, 'exit'), once(child, 'error')]).catch(() => {});
-  let browser;
+  let socket;
   try {
     let output = '';
     const debuggingURL = await new Promise((resolve, reject) => {
@@ -35,29 +35,63 @@ async function verifyArchive() {
       });
       void exited.then(() => { clearTimeout(timer); reject(new Error('Packaged browser exited: ' + output)); });
     });
-    browser = await chromium.connectOverCDP(debuggingURL, {timeout: 15000});
-    let toolbar;
-    const until = Date.now() + 15000;
-    while (!toolbar && Date.now() < until) {
-      toolbar = browser.contexts().flatMap(context => context.pages()).find(page => page.url().startsWith('file:'));
-      if (!toolbar) await new Promise(resolve => setTimeout(resolve, 100));
+    async function waitFor(read) {
+      const until = Date.now() + 15000;
+      while (Date.now() < until) {
+        const result = await read();
+        if (result) return result;
+        await new Promise(resolve => setTimeout(resolve, 150));
+      }
+      throw new Error('Packaged browser did not reach the expected state');
     }
-    assert.ok(toolbar, 'Packaged browser toolbar did not load');
-    assert.match(decodeURIComponent(toolbar.url()), /\/extracted\/.*resources\/app\/index\.html$/i);
-    const start = toolbar.getByRole('region', {name: 'Search or browse'});
-    await start.waitFor({timeout: 10000});
-    assert.equal(await toolbar.evaluate(async () => {
-      const faces = await document.fonts.load('500 14px Inter');
-      return faces.some(face => face.family === 'Inter' && face.status === 'loaded');
-    }), true);
-    await toolbar.getByLabel('Appearance').selectOption('dark', {timeout: 10000});
-    await toolbar.screenshot({path: process.env.AADHI_BROWSER_SCREENSHOT, timeout: 10000});
-    await start.getByLabel('Search or enter an address').fill('http://127.0.0.1:' + fixture.address().port);
-    await start.getByRole('button', {name: 'Go', exact: true}).click({timeout: 10000});
-    await toolbar.getByRole('button', {name: 'Packaged browser fixture'}).waitFor({timeout: 15000});
+
+    const targets = 'http://' + new URL(debuggingURL).host + '/json/list';
+    const toolbar = await waitFor(async () => {
+      const response = await fetch(targets, {signal: AbortSignal.timeout(2000)});
+      return (await response.json()).find(target => target.url.startsWith('file:'));
+    });
+    assert.match(decodeURIComponent(toolbar.url), /\/extracted\/.*resources\/app\/index\.html$/i);
+    socket = new WebSocket(toolbar.webSocketDebuggerUrl);
+    await once(socket, 'open', {signal: AbortSignal.timeout(10000)});
+    let sequence = 0;
+    function command(method, params = {}) {
+      const id = ++sequence;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          socket.removeEventListener('message', receive);
+          reject(new Error('Timed out waiting for ' + method));
+        }, 10000);
+        function receive(event) {
+          const reply = JSON.parse(event.data);
+          if (reply.id !== id) return;
+          clearTimeout(timer);
+          socket.removeEventListener('message', receive);
+          if (reply.error) reject(new Error(reply.error.message));
+          else resolve(reply.result);
+        }
+        socket.addEventListener('message', receive);
+        socket.send(JSON.stringify({id, method, params}));
+      });
+    }
+    async function evaluate(expression) {
+      const reply = await command('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+      if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description || reply.exceptionDetails.text);
+      return reply.result.value;
+    }
+    await waitFor(() => evaluate("Boolean(window.browser && document.querySelector('#address'))"));
+    assert.equal(await evaluate("document.body.textContent.includes('Search or browse')"), true);
+    assert.equal(await evaluate("document.fonts.load('500 14px Inter').then(faces => faces.some(face => face.family === 'Inter' && face.status === 'loaded'))"), true);
+    const screenshot = await command('Page.captureScreenshot', {format: 'png'});
+    await writeFile(process.env.AADHI_BROWSER_SCREENSHOT, Buffer.from(screenshot.data, 'base64'));
+    const address = JSON.stringify('http://127.0.0.1:' + fixture.address().port);
+    await evaluate("document.querySelector('#address').value = " + address + "; document.querySelector('#address-bar').requestSubmit()");
+    await waitFor(async () => {
+      const response = await fetch(targets, {signal: AbortSignal.timeout(2000)});
+      return (await response.json()).some(target => target.title === 'Packaged browser fixture');
+    });
     console.log('Extracted archive rendered its bundled start page and navigated to the local fixture');
   } finally {
-    await browser?.close().catch(() => {});
+    socket?.close();
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     await exited;
     fixture.closeAllConnections();

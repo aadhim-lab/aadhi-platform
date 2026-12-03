@@ -56,6 +56,8 @@ jobs:
             node packaged-smoke.js
           else
             export AADHI_BROWSER_EXECUTABLE="$PWD/extracted/electron"
+            sudo chown root:root extracted/chrome-sandbox
+            sudo chmod 4755 extracted/chrome-sandbox
             xvfb-run -a node packaged-smoke.js
           fi
       - uses: actions/upload-artifact@v4
