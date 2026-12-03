@@ -19,6 +19,7 @@ def summary(uid,tenant):
         stopped=bool(db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone())
         upcoming=[dict(row) for row in db.execute(
             """SELECT next_at,interval_seconds FROM schedules WHERE tenant_id=?
+               AND NOT EXISTS (SELECT 1 FROM paused_schedules p WHERE p.schedule_id=schedules.id)
                ORDER BY next_at,id LIMIT 3""",(tenant,)
         )]
         pending_approval_count=db.execute(

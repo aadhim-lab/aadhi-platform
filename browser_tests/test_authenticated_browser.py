@@ -203,6 +203,15 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(count).to_have_text("1")
         expect(tower.locator(".tower-schedules li")).to_have_count(1)
 
+        schedules.get_by_role("button", name="Pause schedule").click()
+        expect(schedules.get_by_text("Paused", exact=True)).to_be_visible()
+        expect(tower.locator(".tower-schedules li")).to_have_count(0)
+        expect(count).to_have_text("1")
+        schedules.screenshot(path=f"test-reports/schedule-paused-{page.viewport_size['width']}.png")
+        schedules.get_by_role("button", name="Resume schedule").click()
+        expect(schedules.get_by_text("Active", exact=True)).to_be_visible()
+        expect(tower.locator(".tower-schedules li")).to_have_count(1)
+
         page.once("dialog", lambda dialog: dialog.accept())
         schedules.get_by_role("button", name="Remove schedule").click()
         expect(schedules).to_contain_text("No recurring schedules yet.")
