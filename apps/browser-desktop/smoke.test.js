@@ -33,9 +33,12 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   t.after(() => server.close());
   const profile = await mkdtemp(path.join(tmpdir(), 'aadhi-browser-'));
   const executablePath = process.env.AADHI_BROWSER_EXECUTABLE;
-  const args = executablePath ? [] : ['.'];
-  args.push('--user-data-dir=' + profile);
-  const launch = () => electron.launch({executablePath, args});
+  const resources = executablePath && path.resolve(path.dirname(executablePath),
+    process.platform === 'darwin' ? '../Resources' : 'resources');
+  const launch = () => electron.launch({
+    executablePath, args: [resources ? path.join(resources, 'app') : '.', '--user-data-dir=' + profile],
+    timeout: 20000,
+  });
   let browser;
   t.after(async () => {
     try { await browser?.close(); }
@@ -47,7 +50,6 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   await start.waitFor();
   if (executablePath) {
     const mainPath = await browser.evaluate(({app}) => app.getAppPath());
-    const resources = path.resolve(path.dirname(executablePath), process.platform === 'darwin' ? '../Resources' : 'resources');
     assert.equal(mainPath, path.join(resources, 'app'));
   }
   const faceLoaded = await window.evaluate(async () => {
