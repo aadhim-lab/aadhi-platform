@@ -49,9 +49,26 @@ jobs:
               if (!$start) { Start-Sleep -Seconds 1 }
             }
             if (!$start -or $start.Current.Name -ne 'Search or browse') { throw "New-tab search page was not visible" }
+            Add-Type -AssemblyName System.Drawing
+            $bounds = $window.Current.BoundingRectangle
+            if ($bounds.Width -lt 1 -or $bounds.Height -lt 1) { throw "Window is outside the desktop" }
+            $bitmap = New-Object System.Drawing.Bitmap ([int]$bounds.Width), ([int]$bounds.Height)
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            try {
+              $graphics.CopyFromScreen([int]$bounds.X, [int]$bounds.Y, 0, 0, $bitmap.Size)
+              $bitmap.Save((Join-Path $PWD 'AADHI-Windows-Desktop-Browser.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+            } finally {
+              $graphics.Dispose()
+              $bitmap.Dispose()
+            }
           } finally {
             if (!$browser.HasExited) { Stop-Process -Id $browser.Id }
           }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aadhi-windows-screenshot
+          path: AADHI-Windows-Desktop-Browser.png
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: aadhi-browser-windows-x64-preview
