@@ -850,20 +850,22 @@ function controlPanel(tenant,g){
    $('automation-total').textContent=String(total);
    const workspaceBreakdown=$('workspace-execution-breakdown');
    workspaceBreakdown.replaceChildren();
-   const recent=$('workspace-recent-runs');
-   recent.replaceChildren();
-   for(const entry of data.recent_runs){
-    const row=document.createElement('li');
-    const label=document.createElement('strong');label.textContent=entry.description.length>120?entry.description.slice(0,117)+'…':entry.description;
-    const link=document.createElement('button');link.type='button';link.className='run-state';
-    link.dataset.status=entry.status;link.textContent=entry.status;
-    link.setAttribute('aria-label','Inspect run '+entry.id);
-    link.onclick=()=>openRuns(entry.status,entry.id);
-    row.append(label,link);recent.append(row);
+   function renderRecentRuns(recent){
+    recent.replaceChildren();
+    for(const entry of data.recent_runs){
+     const row=document.createElement('li');
+     const label=document.createElement('strong');label.textContent=entry.description.length>120?entry.description.slice(0,117)+'…':entry.description;
+     const link=document.createElement('button');link.type='button';link.className='run-state';
+     link.dataset.status=entry.status;link.textContent=entry.status;
+     link.setAttribute('aria-label','Inspect run '+entry.id);
+     link.onclick=()=>openRuns(entry.status,entry.id);
+     row.append(label,link);recent.append(row);
+    }
+    if(!recent.childElementCount){
+     const item=document.createElement('li');item.textContent='No activity yet.';recent.append(item);
+    }
    }
-   if(!recent.childElementCount){
-    const item=document.createElement('li');item.textContent='No activity yet.';recent.append(item);
-   }
+   renderRecentRuns($('workspace-recent-runs'));
    $('workspace-usage-count').textContent=data.assistant_usage.used+' of '+data.assistant_usage.limit+' requests used';
    $('workspace-usage-meter').max=data.assistant_usage.limit;
    $('workspace-usage-meter').value=Math.min(data.assistant_usage.used,data.assistant_usage.limit);
@@ -977,11 +979,9 @@ function controlPanel(tenant,g){
    }
    const recentPanel=document.createElement('section');recentPanel.className='tower-recent';
    const recentTitle=document.createElement('h4');recentTitle.textContent='Recent executions';
-   recentPanel.append(recentTitle,recent.cloneNode(true));
-   [...recentPanel.querySelectorAll('button')].forEach((button,index)=>{
-    const entry=data.recent_runs[index];
-    button.onclick=()=>openRuns(entry.status,entry.id);
-   });
+   const recentList=document.createElement('ul');
+   renderRecentRuns(recentList);
+   recentPanel.append(recentTitle,recentList);
    details.append(activity,approvals,recentPanel);output.append(details,execution);
    const operations=document.createElement('div');operations.className='tower-details tower-operations';
    operations.append(schedulePanel,usagePanel);output.append(operations);
