@@ -5,6 +5,7 @@ import uuid
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 from .storage import connection
+from .static_validation import check_documents
 from .identity import require_membership
 from .application_factory import blueprint, source, validate_files, revise_source
 
@@ -51,6 +52,14 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None):
         design=json.loads(base["blueprint"])
         files=revise_source(json.loads(base["files"]),change_request)
     payload=json.dumps(validate_files(files),sort_keys=True)
+    validation_code=None
+    if base_id is not None:
+        try:
+            check_documents(files)
+        except (ValueError, AssertionError, RecursionError):
+            validation_code=1
+        else:
+            validation_code=0
     digest=hashlib.sha256(payload.encode()).hexdigest()
     aid=str(uuid.uuid4())
     with connection() as db:
@@ -60,6 +69,7 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None):
         db.execute("INSERT INTO artifacts VALUES (?,?,?,?,?,?,?)",(aid,tenant,pid,json.dumps(design),payload,digest,"untrusted_source"))
         if base_id is not None:
             db.execute("INSERT INTO artifact_revisions VALUES (?,?,?)",(aid,base_id,change_request))
+            _write_validation(db,tenant,aid,digest,validation_code)
     return {"id":aid,"digest":digest,"status":"untrusted_source"}
 
 def get(uid,tenant,aid):
@@ -101,6 +111,14 @@ def list_artifacts(uid,tenant):
                           v.created_at DESC, a.id
                  LIMIT 100""", (tenant,))]
 
+def _write_validation(db, tenant, artifact_id, digest, code):
+    validation_id=str(uuid.uuid4())
+    status="static_passed" if code==0 else "validation_failed"
+    db.execute("INSERT INTO artifact_validations(id,artifact_id,tenant_id,digest,status,exit_code) VALUES (?,?,?,?,?,?)",
+               (validation_id,artifact_id,tenant,digest,status,code))
+    return validation_id
+
+
 def record_validation(uid,tenant,aid,report):
     # Trusted operator only; never expose this writer as a customer endpoint.
     code=report["exit_code"]
@@ -109,7 +127,6 @@ def record_validation(uid,tenant,aid,report):
     status="static_passed" if code==0 else "validation_failed"
     if report["status"]!=status or report["scope"]!="static_structure_only":
         raise ValueError("Invalid validation report")
-    rid=str(uuid.uuid4())
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         if require_membership(db,uid,tenant) not in ("owner","admin"):
@@ -119,8 +136,7 @@ def record_validation(uid,tenant,aid,report):
             raise LookupError("Artifact not found")
         if row["digest"]!=report["digest"] or hashlib.sha256(row["files"].encode()).hexdigest()!=row["digest"]:
             raise ValueError("Artifact integrity check failed")
-        db.execute("INSERT INTO artifact_validations(id,artifact_id,tenant_id,digest,status,exit_code) VALUES (?,?,?,?,?,?)",(rid,aid,tenant,row["digest"],status,code))
-    return rid
+        return _write_validation(db,tenant,aid,row["digest"],code)
 
 def list_validations(uid,tenant,aid):
     with connection() as db:

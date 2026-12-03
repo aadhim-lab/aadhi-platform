@@ -1,8 +1,8 @@
 """Run only in an isolated build environment. Never execute generated JavaScript."""
-import json
-import sys
+from runpy import run_path
 from pathlib import Path
-from html.parser import HTMLParser
+
+check_documents = run_path("/static_validation.py")["check_documents"]
 
 def main():
     root=Path("/input")
@@ -12,6 +12,7 @@ def main():
     if not (root/"index.html").is_file():
         raise ValueError("Missing index.html")
     total=0
+    documents={}
     for p in files:
         if p.is_dir():
             continue
@@ -20,13 +21,8 @@ def main():
         total+=p.stat().st_size
         if total>500000:
             raise ValueError("Artifact too large")
-        body=p.read_text(encoding="utf-8")
-        if p.suffix==".json":
-            json.loads(body)
-        if p.suffix==".html":
-            parser=HTMLParser()
-            parser.feed(body)
-            parser.close()
+        documents[str(p.relative_to(root))]=p.read_text(encoding="utf-8")
+    check_documents(documents)
     print("Static structure checked; not a security or functional certification")
 
 if __name__=="__main__":

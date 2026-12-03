@@ -57,6 +57,12 @@ class ArtifactTests(unittest.TestCase):
         current=artifacts.get(self.uid,self.tid,result["id"])
         self.assertEqual(current["base_id"],original)
         self.assertEqual(current["change_request"],"Update title")
+        report=artifacts.list_validations(self.uid,self.tid,result["id"])[0]
+        self.assertEqual((report["status"],report["digest"]),("static_passed",current["digest"]))
+        with patch.object(artifacts,"revise_source",return_value={**path,"settings.json":"{invalid"}):
+            invalid=artifacts.create(self.uid,self.tid,"p",base_id=original,change_request="Add settings")
+        self.assertEqual(artifacts.list_validations(self.uid,self.tid,invalid["id"])[0]["status"],"validation_failed")
+
         self.assertNotEqual(current["digest"],artifacts.get(self.uid,self.tid,original)["digest"])
         with patch.object(artifacts,"revise_source") as revise:
             with self.assertRaises(PermissionError):

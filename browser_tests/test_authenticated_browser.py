@@ -458,6 +458,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         revision_card = panel.locator(f'[data-artifact-id="{revision["id"]}"]')
         expect(revision_card).to_contain_text(f"Revised from {bundle['id']}")
         expect(revision_card).to_contain_text(change)
+        expect(revision_card).to_contain_text("Static structure passed")
         revision_card.get_by_text("Open static application preview", exact=True).click()
         expect(revision_card.locator("iframe").content_frame.get_by_role("heading", name="Revised preview")).to_be_visible()
         revision_card.screenshot(path=f"test-reports/application-source-revision-{page.viewport_size['width']}.png")

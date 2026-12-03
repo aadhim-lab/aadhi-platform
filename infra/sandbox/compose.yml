@@ -12,6 +12,7 @@ services:
     cpus: 0.5
     volumes:
       - ./validate_static.py:/validator.py:ro
+      - ../../services/core/static_validation.py:/static_validation.py:ro
       - ${AADHI_ARTIFACT_DIR:?Set an isolated artifact directory}:/input:ro
     command: ["python","-I","-B","/validator.py"]
     restart: "no"
