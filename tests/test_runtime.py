@@ -71,7 +71,7 @@ class RuntimeTests(unittest.TestCase):
             with storage.connection() as db:
                 db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
                            ("inventory", draft, tenant, json.dumps([step]), "requires_review"))
-            with self.assertRaises(ValueError):
+            with self.assertRaises(PermissionError):
                 runtime.enqueue(uid, tenant, "inventory")
             plans.review(uid, tenant, "inventory", "approved")
             runtime.enqueue(uid, tenant, "inventory")
