@@ -32,7 +32,10 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const profile = await mkdtemp(path.join(tmpdir(), 'aadhi-browser-'));
-  const launch = () => electron.launch({args: ['.', '--user-data-dir=' + profile]});
+  const executablePath = process.env.AADHI_BROWSER_EXECUTABLE;
+  const args = executablePath ? [] : ['.'];
+  args.push('--user-data-dir=' + profile);
+  const launch = () => electron.launch({executablePath, args});
   let browser;
   t.after(async () => {
     try { await browser?.close(); }
@@ -42,6 +45,11 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   const window = await browser.firstWindow();
   const start = window.getByRole('region', {name: 'Search or browse'});
   await start.waitFor();
+  if (executablePath) {
+    const mainPath = await browser.evaluate(({app}) => app.getAppPath());
+    const resources = path.resolve(path.dirname(executablePath), process.platform === 'darwin' ? '../Resources' : 'resources');
+    assert.equal(mainPath, path.join(resources, 'app'));
+  }
   const faceLoaded = await window.evaluate(async () => {
     const faces = await document.fonts.load('500 14px Inter');
     return faces.some(face => face.family === 'Inter' && face.status === 'loaded') &&
@@ -50,6 +58,9 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   assert.equal(faceLoaded, true);
   await window.getByLabel('Appearance').selectOption('dark');
   assert.equal(await window.locator('html').getAttribute('data-theme'), 'dark');
+  if (process.env.AADHI_BROWSER_SCREENSHOT) {
+    await window.screenshot({path: process.env.AADHI_BROWSER_SCREENSHOT});
+  }
   await start.getByLabel('Search or enter an address').fill('http://127.0.0.1:' + server.address().port);
   await start.getByRole('button', {name: 'Go', exact: true}).click();
   await start.waitFor({state: 'hidden'});
