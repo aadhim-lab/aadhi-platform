@@ -28,10 +28,8 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
-      - if: runner.os == 'Linux'
-        run: xvfb-run -a npm test
-      - if: runner.os == 'macOS'
-        run: npm test
+      - name: Install the pinned Electron runtime
+        run: npm exec --no -- install-electron
       - name: Archive desktop preview
         shell: bash
         run: |
@@ -46,8 +44,26 @@ jobs:
           cp package.json main.js preload.js index.html style.css toolbar.js aadhi-wordmark.png "$resources/app/"
           cp -R fonts "$resources/app/"
           tar -czf "aadhi-browser-${{ matrix.platform }}.tar.gz" -C preview .
+      - name: Test the extracted preview archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p extracted
+          tar -xzf "aadhi-browser-${{ matrix.platform }}.tar.gz" -C extracted
+          export AADHI_BROWSER_SCREENSHOT="$PWD/aadhi-browser-${{ matrix.platform }}-start.png"
+          if [ "$RUNNER_OS" = macOS ]; then
+            export AADHI_BROWSER_EXECUTABLE="$PWD/extracted/Electron.app/Contents/MacOS/Electron"
+            node packaged-smoke.js
+          else
+            export AADHI_BROWSER_EXECUTABLE="$PWD/extracted/electron"
+            sudo chown root:root extracted/chrome-sandbox
+            sudo chmod 4755 extracted/chrome-sandbox
+            xvfb-run -a node packaged-smoke.js
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: aadhi-browser-${{ matrix.platform }}-preview
-          path: apps/browser-desktop/aadhi-browser-${{ matrix.platform }}.tar.gz
+          path: |
+            apps/browser-desktop/aadhi-browser-${{ matrix.platform }}.tar.gz
+            apps/browser-desktop/aadhi-browser-${{ matrix.platform }}-start.png
           if-no-files-found: error
