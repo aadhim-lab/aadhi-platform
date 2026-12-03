@@ -131,6 +131,12 @@ class AuthenticatedBrowserTests(unittest.TestCase):
     def verify_recurring_schedule(self, page, tower, account):
         page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         drafts = page.locator("#draft")
+        page.get_by_role("button", name="Use inventory reconciliation sample").click()
+        expect(drafts.locator("#draft-agent")).to_have_text("Selected agent: Inventory Management Agent")
+        expect(drafts.locator("textarea")).to_have_value(re.compile(r"SKU-001"))
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.screenshot(path=f"test-reports/inventory-agent-sample-{page.viewport_size['width']}.png")
+        page.once("dialog", lambda dialog: dialog.accept())
         page.get_by_role("button", name="Use statistics sample").click()
         expect(drafts.locator("textarea")).to_have_value("[1,2,3]")
         expect(drafts.locator("#draft-agent")).to_have_text("Selected agent: Data Analytics Agent")
@@ -450,9 +456,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         try:
             editor = panel.locator(f'[data-artifact-id="{bundle["id"]}"]')
             editor.get_by_label("Describe a source change").fill(change)
-            with page.expect_request(endpoint) as submitted:
+            with page.expect_request(endpoint) as submitted, page.expect_response(endpoint) as generated:
                 editor.get_by_role("button", name="Generate revised source").click()
             self.assertEqual(submitted.value.post_data_json, {"change_request": change})
+            self.assertEqual(generated.value.status, 201)
         finally:
             page.unroute(endpoint)
         revision_card = panel.locator(f'[data-artifact-id="{revision["id"]}"]')
