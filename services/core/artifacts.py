@@ -2,6 +2,8 @@
 import json
 import hashlib
 import uuid
+from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
 from .storage import connection
 from .identity import require_membership
 from .application_factory import blueprint, source, validate_files
@@ -54,6 +56,15 @@ def get(uid,tenant,aid):
             raise ValueError("Artifact integrity check failed")
         validate_files(json.loads(result["files"]))
         return result
+
+def source_archive(verified_artifact):
+    """Package the files returned by get() without executing the source."""
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
+        for name, body in json.loads(verified_artifact["files"]).items():
+            archive.writestr(name, body.encode("utf-8"))
+    return buffer.getvalue()
+
 
 def list_artifacts(uid,tenant):
     with connection() as db:

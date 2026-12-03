@@ -15,7 +15,7 @@ function downloadFile(name, content, type){
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-async function api(path,method='GET',body){
+async function apiResponse(path,method='GET',body){
  const requestToken=token;
  const headers={};
  if(token)headers.Authorization='Bearer '+token;
@@ -26,7 +26,11 @@ async function api(path,method='GET',body){
   if(typeof error?.detail==='string')throw Error(error.detail);
  }
  if(!r.ok){if(r.status===401&&requestToken&&token===requestToken)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
- return r.status===204?null:r.json();
+ return r;
+}
+async function api(path,method='GET',body){
+ const response=await apiResponse(path,method,body);
+ return response.status===204?null:response.json();
 }
 function reset(){generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
@@ -621,7 +625,23 @@ function applicationPanel(tenant,g,updateOverview){
     }
     const sourceFiles=document.createElement('section');sourceFiles.className='bundle-files';
    const sourceTitle=document.createElement('h5');sourceTitle.textContent='Source files';
-   sourceFiles.append(sourceTitle);
+   const sourceHeader=document.createElement('div');sourceHeader.className='bundle-source-header';
+   const archiveButton=document.createElement('button');archiveButton.type='button';archiveButton.textContent='Download source ZIP';
+   const archiveStatus=document.createElement('p');archiveStatus.setAttribute('role','status');
+   archiveButton.onclick=async()=>{
+    if(!active()||!archiveButton.isConnected)return;
+    archiveButton.disabled=true;archiveStatus.textContent='Preparing source ZIP…';
+    try{
+     const response=await apiResponse(artifact+'/archive');
+     const zip=await response.blob();
+     if(!active()||!archiveButton.isConnected)return;
+     downloadFile('aadhi-source-'+row.id+'.zip',zip,'application/zip');
+     archiveStatus.textContent='Source ZIP downloaded.';
+    }catch(e){if(active()&&archiveButton.isConnected)archiveStatus.textContent='Source ZIP unavailable: '+e.message;}
+    finally{archiveButton.disabled=false;}
+   };
+   sourceHeader.append(sourceTitle,archiveButton);
+   sourceFiles.append(sourceHeader,archiveStatus);
    const folders=new Map([['',sourceFiles]]);
    for(const [filename,source] of Object.entries(files).sort(([left],[right])=>left.localeCompare(right))){
     const segments=filename.split('/');
