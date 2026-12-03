@@ -1,19 +1,40 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 
+const iconPaths = {
+  "home": "M3 10l9-7 9 7M5 9v11h5v-6h4v6h5V9",
+  "workspace": "M3 4h18v16H3zM3 9h18M9 9v11",
+  "browser": "M3 5h18v14H3zM3 9h18M7 7h.01M10 7h.01M9 14h6",
+  "hub": "M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3z",
+  "agents": "M8 4h8v5H8zM4 15h6v5H4zM14 15h6v5h-6zM12 9v3M7 15v-3h10v3",
+  "schedule": "M4 6h16v14H4zM8 4v4M16 4v4M4 10h16M8 14h2M14 14h2",
+  "factory": "M12 3l9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5",
+  "tower": "M3 18h18M6 18v-7M12 18V6M18 18v-4",
+  "runs": "M3 12h4l3-6 4 12 3-6h4",
+  "team": "M14 19v-2c0-2-2-3-5-3s-5 1-5 3v2M16 14c2 0 4 1 4 3v2M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM16 5a3 3 0 0 1 0 6",
+  "agent": "M6 7h12v12H6zM12 4v3M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"
+};
+
+function Icon({name, className}) {
+  return <svg className={className} aria-hidden="true" focusable="false" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d={iconPaths[name]} />
+  </svg>;
+}
+
 const navigationGroups = [
   ['Workspace', [
-    ['/', 'Overview', '⌂'], ['/app', 'Workspace', '▦', '/app', true],
-    ['/browser', 'AI Browser', '◎'], ['/ai-hub', 'AI Hub', '✦', '/ai-hub', true],
+    ['/', 'Overview', 'home'], ['/app', 'Workspace', 'workspace', '/app', true],
+    ['/browser', 'AI Browser', 'browser'], ['/ai-hub', 'AI Hub', 'hub', '/ai-hub', true],
   ]],
   ['Build', [
-    ['/agents', 'Agent Studio', '◇'], ['/automation', 'Tasks & schedules', '↳', '/tasks', true],
-    ['/factory', 'Application Factory', '▤', '/applications', true],
+    ['/agents', 'Agent Studio', 'agents'], ['/automation', 'Tasks & schedules', 'schedule', '/tasks', true],
+    ['/factory', 'Application Factory', 'factory', '/applications', true],
   ]],
   ['Operate', [
-    ['/control-tower', 'Control Tower', '◉', '/workspace'],
-    ['/runs', 'Execution Monitoring', '▷', '/runs', true],
-    ['/settings', 'Team', '⚙', '/team', true],
+    ['/control-tower', 'Control Tower', 'tower', '/workspace'],
+    ['/runs', 'Execution Monitoring', 'runs', '/runs', true],
+    ['/settings', 'Team', 'team', '/team', true],
   ]],
 ];
 
@@ -33,7 +54,7 @@ function Navigation() {
           const active = routePath === route.path ||
             (routePath === '/agents' && route.path.startsWith('/agents/'));
           return <a key={path} data-page href={path} aria-current={active ? 'page' : undefined}>
-            <span className="nav-icon" aria-hidden="true">{icon}</span>{name}
+            <Icon name={icon} className="nav-icon" /><span>{name}</span>
           </a>;
         })}
       </div>
@@ -163,7 +184,7 @@ function Studio() {
       {matches.map(agent => {
         const available = catalogue.supported.has(String(agent.id));
         return <article className="agent studio-card" key={agent.id} data-available={available}>
-          <span className="studio-agent-icon" aria-hidden="true">{(agent.name || 'A').charAt(0)}</span><small>{agent.category || 'Agent'}</small>
+          <span className="studio-agent-icon"><Icon name="agent" /></span><small>{agent.category || 'Agent'}</small>
           <h3>{agent.name || agent.id}</h3>
           <p className="studio-status">{businessSamples[agent.id] ? 'Sample data preview · read-only' : available ? 'Available for approved runs' : 'Planned capability'}</p>
           <a data-page className="agent-detail-link" href={'/agents/' + agent.id}
