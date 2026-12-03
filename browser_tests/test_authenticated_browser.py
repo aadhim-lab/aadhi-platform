@@ -236,6 +236,8 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         finally:
             page.unroute(artifact_post)
         panel = page.get_by_role("heading", name="Generated applications", exact=True).locator("..")
+        expect(page.get_by_role("button", name="CRM Application", exact=False)).to_be_visible()
+        expect(page.locator("#factory-bundle-count")).to_have_text("1")
         expect(panel).to_contain_text(bundle["id"])
         expect(panel).to_contain_text(bundle["digest"])
         expect(panel).to_contain_text("Static structure passed")
@@ -243,7 +245,15 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         Path("test-reports").mkdir(exist_ok=True)
         page.screenshot(path=f"test-reports/application-factory-{page.viewport_size['width']}.png", full_page=True)
-        panel.get_by_text("index.html", exact=True).click()
+        if page.viewport_size["width"] == 1440:
+            original_theme = page.locator("html").get_attribute("data-theme")
+            if original_theme != "dark":
+                page.locator("#theme").click()
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            page.screenshot(path="test-reports/application-factory-dark-1440.png", full_page=True)
+            if original_theme != "dark":
+                page.locator("#theme").click()
+        panel.locator("summary").filter(has_text=re.compile(r"^index\.html$")).click()
         expect(panel.locator("pre:visible")).to_have_text(markup)
         with page.expect_download() as downloaded:
             panel.get_by_role("button", name="Download file").click()
@@ -252,7 +262,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         panel.get_by_text("src/", exact=True).click()
         panel.get_by_text("components/", exact=True).click()
         nested = panel.locator("details.bundle-file").filter(has_text="header.js")
-        nested.get_by_text("header.js", exact=True).click()
+        nested.locator("summary").filter(has_text=re.compile(r"^header\.js$")).click()
         expect(nested.locator("pre")).to_have_text('export const title = "Preview";')
         with page.expect_download() as nested_download:
             nested.get_by_role("button", name="Download file").click()
