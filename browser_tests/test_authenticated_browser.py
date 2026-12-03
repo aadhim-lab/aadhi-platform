@@ -456,9 +456,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         try:
             editor = panel.locator(f'[data-artifact-id="{bundle["id"]}"]')
             editor.get_by_label("Describe a source change").fill(change)
-            with page.expect_request(endpoint) as submitted:
+            with page.expect_request(endpoint) as submitted, page.expect_response(endpoint) as generated:
                 editor.get_by_role("button", name="Generate revised source").click()
             self.assertEqual(submitted.value.post_data_json, {"change_request": change})
+            self.assertEqual(generated.value.status, 201)
         finally:
             page.unroute(endpoint)
         revision_card = panel.locator(f'[data-artifact-id="{revision["id"]}"]')
