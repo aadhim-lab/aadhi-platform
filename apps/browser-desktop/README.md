@@ -14,8 +14,9 @@ are stored in the local browser profile and survive a restart.
 
 Run `npm ci` then `npm start` in this directory. Linux and macOS CI verifies
 the extracted preview archive by launching the packaged executable. It checks
-navigation, renderer isolation, downloads, bookmarks, history, theme persistence
-and the bundled Inter font. CI publishes the archive with a start-screen screenshot. On Linux extract the archive and launch `electron`. On macOS extract
+start-page rendering, local navigation, the theme control and the bundled Inter
+font. CI publishes the archive with a start-screen screenshot. Run `npm test`
+separately for the source-level downloads, bookmarks, history and isolation suite. On Linux extract the archive and launch `electron`. On macOS extract
 the archive and launch `Electron.app`. These are development previews.
 
 The Windows WebView2 preview lives in `apps/desktop-browser`. Android and iPhone

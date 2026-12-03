@@ -53,10 +53,10 @@ jobs:
           export AADHI_BROWSER_SCREENSHOT="$PWD/aadhi-browser-${{ matrix.platform }}-start.png"
           if [ "$RUNNER_OS" = macOS ]; then
             export AADHI_BROWSER_EXECUTABLE="$PWD/extracted/Electron.app/Contents/MacOS/Electron"
-            npm test
+            node packaged-smoke.js
           else
             export AADHI_BROWSER_EXECUTABLE="$PWD/extracted/electron"
-            xvfb-run -a npm test
+            xvfb-run -a node packaged-smoke.js
           fi
       - uses: actions/upload-artifact@v4
         with:
