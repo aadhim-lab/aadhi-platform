@@ -400,6 +400,13 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         preview.get_by_text("Options", exact=True).click()
         preview.get_by_label("Sample field").fill("Preview input")
         expect(preview.get_by_label("Sample field")).to_have_value("Preview input")
+        panel.get_by_label("Preview width").select_option("mobile")
+        expect(panel.locator(".preview-stage")).to_have_attribute("data-viewport", "mobile")
+        self.assertLessEqual(iframe.bounding_box()["width"], 360)
+        expect(preview.get_by_label("Sample field")).to_have_value("Preview input")
+        panel.get_by_role("button", name="Reset preview").click()
+        preview.get_by_text("Options", exact=True).click()
+        expect(preview.get_by_label("Sample field")).to_have_value("")
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         if page.viewport_size["width"] == 1440:
             panel.locator(".bundle-preview").screenshot(path="test-reports/application-static-preview-1440.png")

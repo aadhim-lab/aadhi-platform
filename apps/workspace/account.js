@@ -425,7 +425,14 @@ function staticApplicationPreview(source){
    if(node.localName==='input'){
     const type=node.type;
     element.type=['text','email','number','checkbox','radio','date','search'].includes(type)?type:'text';
-    if(node.hasAttribute('checked'))element.setAttribute('checked','');
+    for(const attribute of ['value','name','checked']){
+     if(node.hasAttribute(attribute))element.setAttribute(attribute,node.getAttribute(attribute));
+    }
+   }
+   if(node.localName==='option'){
+    for(const attribute of ['value','selected']){
+     if(node.hasAttribute(attribute))element.setAttribute(attribute,node.getAttribute(attribute));
+    }
    }
    if(node.localName==='button')element.type='button';
    append(node.childNodes,element,depth+1);
@@ -588,13 +595,26 @@ function applicationPanel(tenant,g,updateOverview){
      const heading=document.createElement('summary');heading.textContent='Open static application preview';
      const explanation=document.createElement('p');
      explanation.textContent='Inspect the HTML layout and try native controls. Scripts, submissions, and network access are disabled.';
+     const toolbar=document.createElement('div');toolbar.className='preview-toolbar';
+     const viewportLabel=document.createElement('label');viewportLabel.textContent='Preview width';
+     const viewport=document.createElement('select');
+     for(const [value,label] of [['available','Available width'],['mobile','Mobile · up to 360 px'],['tablet','Tablet · up to 768 px']]){
+      const option=document.createElement('option');option.value=value;option.textContent=label;viewport.append(option);
+     }
+     viewportLabel.append(viewport);
+     const reset=document.createElement('button');reset.type='button';reset.textContent='Reset preview';
+     const stage=document.createElement('div');stage.className='preview-stage';
      const frame=document.createElement('iframe');frame.title='Static application preview';
      frame.setAttribute('sandbox','');
-     preview.append(heading,explanation);
+     const loadPreview=()=>{frame.srcdoc=staticApplicationPreview(files['index.html']);};
+     reset.onclick=loadPreview;
+     viewport.onchange=()=>{stage.dataset.viewport=viewport.value;};
+     toolbar.append(viewportLabel,reset);
+     preview.append(heading,explanation,toolbar,stage);
      preview.addEventListener('toggle',()=>{
       if(preview.open){
-       frame.srcdoc=staticApplicationPreview(files['index.html']);
-       preview.append(frame);
+       loadPreview();
+       stage.append(frame);
       }else frame.remove();
      });
      output.append(preview);
