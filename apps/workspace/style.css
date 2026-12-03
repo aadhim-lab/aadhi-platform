@@ -590,3 +590,32 @@ main h1,main h2{line-height:1.18}
 .plan-flow[data-layout=canvas] .plan-flow-content{width:100%;flex:1;border-top:2px solid #5276ea;font-size:.86rem}
 @media(max-width:1000px){#task-page .automation-flow{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:620px){.plan-flow[data-layout=canvas]{display:grid;gap:12px}.plan-flow[data-layout=canvas] li{max-width:none}.plan-flow[data-layout=canvas] li:not(:last-child)::after{content:none}}
+
+/* Customer Control Tower */
+.control-panel .tower-header{align-items:center;gap:14px}
+.control-panel .tower-header h3{font-size:clamp(1.5rem,3vw,2rem);letter-spacing:-.035em}
+.control-panel .tower-header p{margin:5px 0 0;color:var(--muted)}
+.control-panel .tower-live{font-size:.78rem;color:var(--muted)}
+.tower-overview .control-metrics{grid-template-columns:repeat(5,minmax(0,1fr))}
+.tower-overview .control-metrics article{
+  --metric-glow:#287ad74d;
+  min-width:0;min-height:100px;padding:15px;border-radius:14px;
+  background:radial-gradient(ellipse at bottom right,var(--metric-glow),transparent 70%),var(--panel);
+}
+.tower-overview .control-metrics article:nth-child(2n){--metric-glow:#7847d153}
+.tower-overview .control-metrics article:nth-child(3n){--metric-glow:#18a89646}
+.tower-overview .control-metrics p{overflow-wrap:anywhere}
+.tower-overview .tower-details{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+.tower-overview .tower-operations{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tower-overview .tower-details section{min-width:0;border-radius:14px}
+.tower-recent ul{list-style:none;margin:0;padding:0}
+.tower-recent li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.tower-recent li strong{min-width:0;overflow-wrap:anywhere;font-size:.85rem}
+@media(max-width:1100px){
+  .tower-overview .control-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tower-overview .tower-details{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:580px){
+  .tower-overview .control-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tower-overview .tower-details{grid-template-columns:minmax(0,1fr)}
+}
