@@ -241,6 +241,17 @@ function planRevisionEditor(plan,catalogue,supported,g,onSave){
    const periodsLabel=document.createElement('label');periodsLabel.textContent='Forecast periods';
    const periods=document.createElement('input');periods.type='number';periods.min='1';periods.max='30';periods.step='1';periods.value='1';
    periodsLabel.append(periods);periodsLabel.hidden=!forecasts;
+   if(!binding.hidden){
+    try{
+     const current=JSON.parse(step.task);
+     if(Number.isInteger(current?.from_step)&&typeof current.column==='string'&&
+        [...source.options].some(option=>option.value===String(current.from_step))){
+      source.value=String(current.from_step);
+      column.value=current.column;
+      if(forecasts&&Number.isInteger(current.periods))periods.value=String(current.periods);
+     }
+    }catch{ /* Raw task inputs are retained in the editor. */ }
+   }
    const connect=document.createElement('button');connect.type='button';connect.textContent='Use column output';
    connect.onclick=()=>{
     if(source.value===''||!column.value.trim()){feedback.textContent='Select a source step and enter its column name.';return;}
