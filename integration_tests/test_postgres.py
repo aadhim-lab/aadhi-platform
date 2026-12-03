@@ -26,6 +26,8 @@ class PostgreSQLTests(unittest.TestCase):
                     artifact=artifacts.create(uid,tid,"p")
                 report={"digest":artifact["digest"],"status":"static_passed","scope":"static_structure_only","exit_code":0}
                 validation_id=artifacts.record_validation(uid,tid,artifact["id"],report)
+                with patch.object(artifacts,"revise_source",return_value={"index.html":"<h1>Revised demo</h1>"}):
+                    revised=artifacts.create(uid,tid,"p",base_id=artifact["id"],change_request="Update the heading")
                 with patch.dict(os.environ,{"AADHI_ASSISTANT_DAILY_LIMIT":"2"}), patch.object(assistant.time,"time",return_value=86400):
                     assistant.reserve_usage(uid,tid)
             migrate(path)
@@ -45,6 +47,14 @@ class PostgreSQLTests(unittest.TestCase):
                 self.assertEqual(row["requests"],2)
             self.assertEqual(artifacts.list_validations(uid,tid,artifact["id"])[0]["id"],validation_id)
             self.assertEqual(artifacts.get(uid,tid,artifact["id"])["digest"],artifact["digest"])
+            restored_revision=artifacts.get(uid,tid,revised["id"])
+            self.assertEqual(restored_revision["base_id"],artifact["id"])
+            self.assertEqual(restored_revision["change_request"],"Update the heading")
+            self.assertEqual(restored_revision["digest"],revised["digest"])
+            self.assertEqual(
+                [row["status"] for row in artifacts.list_validations(uid,tid,revised["id"])],
+                ["static_passed"],
+            )
             token = identity.login("pg@example.test","long-password-pg")
             self.assertTrue(token)
             self.assertEqual(identity.authenticate(token),uid)

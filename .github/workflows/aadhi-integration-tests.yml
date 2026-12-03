@@ -80,6 +80,7 @@ jobs:
               "schedules": "id",
               "events": "tenant_id,event_id",
               "artifacts": "id",
+              "artifact_revisions": "artifact_id",
               "artifact_validations": "id",
               "assistant_usage": "tenant_id,day",
           }
@@ -111,6 +112,13 @@ jobs:
                       or not scheduling.list_schedules(uid, tenant)
                       or not artifacts.list_validations(uid, tenant, artifact_id)):
                   raise SystemExit("Restored application reads failed")
+              revision = expected["artifact_revisions"][0]
+              result = artifacts.get(uid, tenant, revision["artifact_id"])
+              if (result["base_id"] != revision["base_id"]
+                      or result["change_request"] != revision["change_request"]
+                      or not any(report["status"] == "static_passed" and report["digest"] == result["digest"]
+                                 for report in artifacts.list_validations(uid, tenant, revision["artifact_id"]))):
+                  raise SystemExit("Restored source revision or validation evidence is incomplete")
               pending = identity.list_invitations(uid, tenant)
               if [invitation["email"] for invitation in pending] != ["pg-pending@example.test"]:
                   raise SystemExit("Restored invitation list is incomplete")

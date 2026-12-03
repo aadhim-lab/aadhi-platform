@@ -40,7 +40,7 @@ For an offline SQLite-to-PostgreSQL rehearsal, stop writers and use a backup sna
 python -m scripts.migrate_sqlite /path/to/rehearsal-snapshot.db --confirm-offline
 ```
 
-Keep production data, backups and credentials separate from staging and CI. Validate the rehearsal before scheduling migration or redirecting users.
+Keep production data, backups and credentials separate from staging and CI. Validate the rehearsal before scheduling migration or redirecting users. Open an original Application Factory bundle and one of its revisions after the restore. Compare the source digest, parent bundle, change request and recorded validation result with the source snapshot.
 
 ## Requirements for the production one-click entry point
 
