@@ -8,6 +8,8 @@ from .runtime import factory
 def initialize():
     with connection() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,plan_id TEXT NOT NULL,owner TEXT NOT NULL,interval_seconds INTEGER NOT NULL,next_at REAL NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS paused_schedules(
+            schedule_id TEXT PRIMARY KEY REFERENCES schedules(id) ON DELETE CASCADE)""")
         db.execute("""CREATE TABLE IF NOT EXISTS events(tenant_id TEXT NOT NULL,event_id TEXT NOT NULL,run_id TEXT NOT NULL,PRIMARY KEY(tenant_id,event_id))""")
 
 def authorized(db,uid,tenant):
@@ -45,7 +47,7 @@ def tick():
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         now=time.time()
-        rows=db.execute("SELECT * FROM schedules WHERE next_at<=? AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop) ORDER BY next_at, id LIMIT 20",(now,)).fetchall()
+        rows=db.execute("SELECT * FROM schedules WHERE next_at<=? AND NOT EXISTS (SELECT 1 FROM paused_schedules p WHERE p.schedule_id=schedules.id) AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop) ORDER BY next_at, id LIMIT 20",(now,)).fetchall()
         for r in rows:
             try:
                 spawn(db,r["tenant_id"],r["plan_id"],r["owner"])
@@ -68,10 +70,33 @@ def event(uid,tenant,pid,event_id):
 def list_schedules(uid,tenant):
     with connection() as db:
         require_membership(db,uid,tenant)
-        return [dict(r) for r in db.execute("SELECT id,plan_id,interval_seconds,next_at FROM schedules WHERE tenant_id=? ORDER BY next_at LIMIT 100",(tenant,))]
+        return [dict(r) for r in db.execute("""SELECT s.id,s.plan_id,s.interval_seconds,s.next_at,
+            CASE WHEN p.schedule_id IS NULL THEN 0 ELSE 1 END AS paused
+            FROM schedules s LEFT JOIN paused_schedules p ON p.schedule_id=s.id
+            WHERE s.tenant_id=? ORDER BY paused,s.next_at,s.id LIMIT 100""",(tenant,))]
+
+def set_paused(uid,tenant,sid,paused):
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if require_membership(db,uid,tenant) not in ("owner","admin"):
+            raise PermissionError("Administrator required")
+        row=db.execute("SELECT owner,plan_id,interval_seconds FROM schedules WHERE tenant_id=? AND id=?",(tenant,sid)).fetchone()
+        if not row:
+            raise LookupError("Schedule not found")
+        if paused:
+            db.execute("INSERT INTO paused_schedules(schedule_id) VALUES (?) ON CONFLICT DO NOTHING",(sid,))
+        else:
+            authorized(db,row["owner"],tenant)
+            source(db,tenant,row["plan_id"])
+            result=db.execute("DELETE FROM paused_schedules WHERE schedule_id=?",(sid,))
+            if result.rowcount:
+                db.execute("UPDATE schedules SET next_at=? WHERE tenant_id=? AND id=?",
+                           (time.time()+row["interval_seconds"],tenant,sid))
+        return {"id":sid,"paused":paused}
 
 def remove_schedule(uid,tenant,sid):
     with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
         if require_membership(db,uid,tenant) not in ("owner","admin"):
             raise PermissionError("Administrator required")
         result=db.execute("DELETE FROM schedules WHERE tenant_id=? AND id=?",(tenant,sid))

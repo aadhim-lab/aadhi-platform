@@ -23,7 +23,21 @@ class SchedulingTests(unittest.TestCase):
             scheduling.schedule(uid,tid,"p",300)
             with storage.connection() as db:
                 db.execute("UPDATE schedules SET next_at=0")
+            sid=scheduling.list_schedules(uid,tid)[0]["id"]
+            other=identity.register("other@example.test","long-password-b","B")
+            with self.assertRaises(LookupError):
+                scheduling.set_paused(other["user_id"],other["tenant_id"],sid,True)
+            scheduling.set_paused(uid,tid,sid,True)
             scheduling.tick()
+            self.assertEqual(runtime.list_runs(uid,tid),[])
+            self.assertEqual(scheduling.list_schedules(uid,tid)[0]["paused"],1)
+            with patch("services.core.scheduling.time.time",return_value=1000):
+                scheduling.set_paused(uid,tid,sid,False)
+                scheduling.tick()
+                self.assertEqual(scheduling.list_schedules(uid,tid)[0]["next_at"],1300)
+            self.assertEqual(runtime.list_runs(uid,tid),[])
+            with patch("services.core.scheduling.time.time",return_value=1300):
+                scheduling.tick()
             self.assertEqual(len(runtime.list_runs(uid,tid)),1)
             first=scheduling.event(uid,tid,"p","event-1")
             self.assertEqual(first,scheduling.event(uid,tid,"p","event-1"))

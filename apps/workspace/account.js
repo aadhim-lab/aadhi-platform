@@ -972,22 +972,36 @@ function schedulePanel(tenant,g,canManage,updateOverview){
     const details=document.createElement('div');
     const interval=document.createElement('strong');
     interval.textContent='Every '+(row.interval_seconds%60===0?row.interval_seconds/60+' min':row.interval_seconds+' sec');
+    const state=document.createElement('span');state.className='schedule-state';state.dataset.paused=String(Boolean(row.paused));
+    state.textContent=row.paused?'Paused':'Active';
     const next=document.createElement('p');
-    next.textContent='Scheduled for '+new Date(row.next_at*1000).toLocaleString();
+    next.textContent=row.paused?'Future runs are paused.':'Scheduled for '+new Date(row.next_at*1000).toLocaleString();
     const plan=document.createElement('small');plan.textContent='Plan '+row.plan_id;
-    details.append(interval,next,plan);item.append(details);
+    details.append(interval,state,next,plan);item.append(details);
     if(canManage){
+     const actions=document.createElement('div');actions.className='schedule-actions';
+     const toggle=document.createElement('button');toggle.type='button';
+     toggle.textContent=row.paused?'Resume schedule':'Pause schedule';
+     toggle.onclick=async()=>{
+      if(!active())return;
+      toggle.disabled=true;remove.disabled=true;
+      try{
+       await api(base+'/schedules/'+encodeURIComponent(row.id),'PATCH',{paused:!row.paused});
+       if(active()){void updateOverview();await load();}
+      }catch(error){if(active())message.textContent=error.message;}
+      finally{toggle.disabled=false;remove.disabled=false;}
+     };
      const remove=document.createElement('button');remove.type='button';remove.textContent='Remove schedule';
      remove.onclick=async()=>{
       if(!active()||!confirm('Remove this recurring schedule?'))return;
-      remove.disabled=true;
+      remove.disabled=true;toggle.disabled=true;
       try{
        await api(base+'/schedules/'+encodeURIComponent(row.id),'DELETE');
        if(active()){void updateOverview();await load();}
       }catch(e){if(active())message.textContent=e.message;}
-      finally{remove.disabled=false;}
+      finally{remove.disabled=false;toggle.disabled=false;}
      };
-     item.append(remove);
+     actions.append(toggle,remove);item.append(actions);
     }
     list.append(item);
    }

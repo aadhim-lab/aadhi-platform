@@ -308,6 +308,13 @@ def cancel_run(tenant_id:str,run_id:str,uid=Depends(current_user)):
 def list_schedules(tenant_id:str,uid=Depends(current_user)):
     return automation_call(scheduling.list_schedules,uid,tenant_id)
 
+class ScheduleStateRequest(BaseModel):
+    paused: bool
+
+@app.patch("/api/tenants/{tenant_id}/schedules/{schedule_id}")
+def update_schedule_state(tenant_id:str,schedule_id:str,body:ScheduleStateRequest,uid=Depends(current_user)):
+    return automation_call(scheduling.set_paused,uid,tenant_id,schedule_id,body.paused)
+
 @app.delete("/api/tenants/{tenant_id}/schedules/{schedule_id}")
 def remove_schedule(tenant_id:str,schedule_id:str,uid=Depends(current_user)):
     return automation_call(scheduling.remove_schedule,uid,tenant_id,schedule_id)
