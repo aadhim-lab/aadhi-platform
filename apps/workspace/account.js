@@ -35,6 +35,7 @@ async function refresh(){
  if(!tenant)return;
  $('workspace-summary-metrics').replaceChildren();
  $('workspace-priorities').hidden=true;
+ $('workspace-dashboard-panels').hidden=true;
  $('workspace-summary-status').textContent='Loading workspace overview…';
  const updateOverview=refreshOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
@@ -800,11 +801,13 @@ function controlPanel(tenant,g){
    if(!active())return;
    const metrics=$('workspace-summary-metrics');
    metrics.replaceChildren();
-   for(const [label,count] of [
-    ['Task requests',data.counts.jobs],['Scheduled workflows',data.counts.schedules],
-    ['Applications',data.counts.artifacts],['Running executions',data.runs.running??0],
+   for(const [label,count,kind] of [
+    ['Running executions',data.runs.running??0,'running'],
+    ['Completed runs',data.runs.succeeded??0,'completed'],
+    ['AI requests today',data.assistant_usage.used,'usage'],
+    ['Generated applications',data.counts.artifacts,'applications'],
    ]){
-    const card=document.createElement('article');
+    const card=document.createElement('article');card.dataset.kind=kind;
     const value=document.createElement('strong');value.textContent=count;
     const caption=document.createElement('p');caption.textContent=label;
     card.append(value,caption);metrics.append(card);
@@ -820,13 +823,13 @@ function controlPanel(tenant,g){
    output.replaceChildren();
    const state=document.createElement('p');state.className='tower-state';state.dataset.stopped=String(data.automation_stopped);
    state.textContent=data.automation_stopped?'Automation stopped':'Automation enabled';output.append(state);
-   function openRuns(runStatus){
+   function openRuns(runStatus,runId=''){
     if(g!==generation)return;
     navigate('/runs');
     const filter=$('run-content').querySelector('.run-status');
     if(!filter)return;
     const query=$('run-content').querySelector('.run-search input');
-    if(query)query.value='';
+    if(query)query.value=runId;
     filter.value=runStatus;filter.dispatchEvent(new Event('change'));filter.focus();
    }
    const runGrid=document.createElement('div');runGrid.className='tower-runs';
@@ -836,6 +839,28 @@ function controlPanel(tenant,g){
     ['cancelled','Cancelled','var(--run-cancelled)']
    ];
    const total=statuses.reduce((sum,[key])=>sum+(data.runs[key]||0),0);
+   $('workspace-execution-total').textContent=String(total);
+   const workspaceBreakdown=$('workspace-execution-breakdown');
+   workspaceBreakdown.replaceChildren();
+   const recent=$('workspace-recent-runs');
+   recent.replaceChildren();
+   for(const entry of data.recent_runs){
+    const row=document.createElement('li');
+    const label=document.createElement('strong');label.textContent=entry.description.length>120?entry.description.slice(0,117)+'…':entry.description;
+    const link=document.createElement('button');link.type='button';link.className='run-state';
+    link.dataset.status=entry.status;link.textContent=entry.status;
+    link.setAttribute('aria-label','Inspect run '+entry.id);
+    link.onclick=()=>openRuns(entry.status,entry.id);
+    row.append(label,link);recent.append(row);
+   }
+   if(!recent.childElementCount){
+    const item=document.createElement('li');item.textContent='No activity yet.';recent.append(item);
+   }
+   $('workspace-usage-count').textContent=data.assistant_usage.used+' of '+data.assistant_usage.limit+' requests used';
+   $('workspace-usage-meter').max=data.assistant_usage.limit;
+   $('workspace-usage-meter').value=Math.min(data.assistant_usage.used,data.assistant_usage.limit);
+   $('workspace-usage-reset').textContent=data.assistant_usage.remaining+' remaining today';
+   $('workspace-dashboard-panels').hidden=false;
    let start=0;
    const segments=[];
    for(const [key,label,color] of statuses){
@@ -851,7 +876,11 @@ function controlPanel(tenant,g){
     link.append(dot,name,value);
     link.onclick=()=>openRuns(key);
     runGrid.append(link);
+    const dashboardLink=link.cloneNode(true);
+    dashboardLink.onclick=()=>openRuns(key);
+    workspaceBreakdown.append(dashboardLink);
    }
+   $('workspace-execution-chart').style.background=segments.length?'conic-gradient('+segments.join(',')+')':'var(--line)';
    const performance=document.createElement('section');performance.className='tower-performance';
    const performanceTitle=document.createElement('h4');performanceTitle.textContent='Execution success rate';
    const rate=document.createElement('strong');

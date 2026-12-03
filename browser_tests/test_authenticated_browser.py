@@ -60,6 +60,9 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             page.get_by_role("link", name="Workspace", exact=True).click()
                             expect(page.get_by_role("heading", name="Welcome to AADHI")).to_be_visible()
                             expect(page.locator("#workspace-summary-metrics article")).to_have_count(4)
+                            expect(page.locator("#workspace-execution-total")).to_have_text("0")
+                            expect(page.locator("#workspace-recent-runs")).to_contain_text("No activity yet.")
+                            expect(page.locator("#workspace-usage-count")).to_contain_text("0 of")
                             expect(page.locator(".control-panel")).to_be_hidden()
                             page.get_by_role("link", name="Team", exact=True).click()
                             team = page.locator(".team-panel")
@@ -278,6 +281,19 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertEqual(payload["results"][2]["forecast"], [10.0, 12.0])
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         forecast_run.screenshot(path=f"test-reports/forecast-run-{page.viewport_size['width']}.png")
+        page.get_by_role("link", name="Workspace", exact=True).click()
+        expect(page.locator("#workspace-execution-total")).to_have_text("2")
+        recent_entry = page.locator("#workspace-recent-runs").get_by_role("button", name=f"Inspect run {run_id}")
+        expect(recent_entry).to_be_visible()
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        if page.viewport_size["width"] == 1440:
+            page.locator("#theme").click()
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            page.screenshot(path="test-reports/workspace-dashboard-dark-1440.png")
+            page.locator("#theme").click()
+        recent_entry.click()
+        expect(forecast_run).to_be_visible()
+        expect(monitor.locator(".run-card")).to_have_count(1)
 
     def verify_application_bundle(self, page, account, plan_id):
         tenant, user = account["tenant_id"], account["user_id"]
