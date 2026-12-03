@@ -136,6 +136,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(drafts.locator("textarea")).to_have_value(re.compile(r"SKU-001"))
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         page.screenshot(path=f"test-reports/inventory-agent-sample-{page.viewport_size['width']}.png")
+        page.once("dialog", lambda dialog: dialog.accept())
         page.get_by_role("button", name="Use statistics sample").click()
         expect(drafts.locator("textarea")).to_have_value("[1,2,3]")
         expect(drafts.locator("#draft-agent")).to_have_text("Selected agent: Data Analytics Agent")
