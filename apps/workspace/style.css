@@ -451,3 +451,25 @@ body[data-page="/applications"] #account-status{margin:0 0 8px}
 .factory-validation[data-state="static_passed"]{background:#d6f4e7;color:#075d39}
 .factory-validation[data-state="validation_failed"]{background:#fde4e4;color:#7b1818}
 .factory-rail dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+
+.factory-spotlight{background:linear-gradient(120deg,var(--factory-tile),var(--factory-card))}
+.factory-spotlight-body{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.factory-spotlight-body p{margin:4px 0 0;color:var(--muted);font-size:.875rem}
+.factory-spotlight-body button{padding:5px 9px;font-size:.875rem}
+#factory-spotlight-stages{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;padding:0;list-style:none;font-size:.875rem}
+#factory-spotlight-stages li{display:flex;align-items:center;gap:6px}
+#factory-spotlight-stages li::before{content:"";width:8px;height:8px;background:var(--muted);border-radius:50%;flex:none}
+#factory-spotlight-stages li[data-state="complete"]::before,#factory-spotlight-stages li[data-state="static_passed"]::before{background:#1a9f67}
+#factory-spotlight-stages li[data-state="validation_failed"]::before{background:#e45959}
+.factory-validation[data-state="generating"]{background:#dce8ff;color:#163d87}
+
+.factory-activity-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.factory-activity-actions select{margin:0;width:auto;max-width:100%;padding:5px 8px;font-size:.85rem}
+
+.bundle-preview{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--factory-tile,var(--panel))}
+.bundle-preview summary{font-weight:700;cursor:pointer;color:var(--accent)}
+.bundle-preview p{font-size:.875rem;margin:8px 0}
+.bundle-preview iframe{display:block;width:100%;height:320px;border:1px solid var(--line);border-radius:8px;background:#fff}
+
+.application-list{grid-template-columns:minmax(0,1fr)}
+.application-item,.bundle-files,.bundle-file,.bundle-preview{min-width:0}

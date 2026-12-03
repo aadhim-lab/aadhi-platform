@@ -76,3 +76,18 @@ The [team access baseline](https://github.com/aadhim-lab/aadhi-platform/commit/1
 | 59 | [Original development roadmap preservation](browser-product-requirements.md#59-original-development-roadmap-preservation) | Criteria | Linked handoff | Applies to overall delivery | Pending |
 | 60 | [Additional acceptance requirements](browser-product-requirements.md#60-additional-acceptance-requirements) | Criteria | Linked handoff | Applies to overall delivery | Pending |
 | 61 | [Final scope and development instruction](browser-product-requirements.md#61-final-scope-and-development-instruction) | Criteria | Linked handoff | Applies to overall delivery | Pending |
+
+
+## Additional commercial acceptance requirements
+
+The sections above remain the baseline. These rows track the additional acceptance criteria from the updated handover. Use the same PR, screenshot, CI and deployment evidence for an individual capability before marking it accepted.
+
+| Requirement | Status | Evidence or outstanding acceptance |
+|---|---|---|
+| Full application generation | Partial | Static HTML/CSS/JS source bundles exist. End-to-end frontend, backend, database, API, authentication and business logic acceptance remains open. |
+| Live Application Testing Centre | Partial | Application Factory has an isolated static HTML inspector with native controls. The authenticated browser regression covers rendering, isolation and input. Application runtime provisioning, authenticated transactions, automated API/UI/database/integration/security tests and live results remain open. |
+| Application lifecycle and trials | Open | Natural-language changes, automatic rebuild/retest, preview refresh, immutable versions, deployment, upgrades, rollback and seven-day environment lifecycle require acceptance across AADHI-hosted and customer-managed targets. |
+| 160 functional agents and coordinated execution | Partial | Explicitly registered capabilities use the approved queue. Transaction-capable business roles across generated, existing and hybrid applications, role-by-role coverage, and cross-agent operations require evidence. Trading Agent #160 has separate data, paper-trading, risk and approval gates. |
+| Autonomous Agent Testing Centre | Partial | Plans and execution results exist. Provide sample data, customer sandbox and mapping controls, transaction evidence and logs. Demonstrate continuous, scheduled and event-driven runs with approval, retry, recovery, cancellation and emergency stop. |
+| Commercial self-service | Open | Demonstrate pre-purchase working previews, independent lifecycle management, separate test and production environments, and gated production activation. |
+| Design and release | Partial | Workspace, browser and role-specific work continue in the monorepo. Record responsive screenshots, exact reference comparison, device and CI evidence, deployed revision and known limitations per feature. Universal AI Hub, real Video Studio and paper-trading acceptance remain tracked in the master requirements. |
