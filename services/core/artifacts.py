@@ -19,6 +19,8 @@ def initialize():
         tenant_id TEXT NOT NULL REFERENCES tenants(id), digest TEXT NOT NULL,
         status TEXT NOT NULL, exit_code INTEGER NOT NULL,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        db.execute("""CREATE INDEX IF NOT EXISTS artifact_validations_latest
+            ON artifact_validations (tenant_id, artifact_id, created_at DESC, id)""")
 
 def create(uid,tenant,pid):
     with connection() as db:
@@ -57,7 +59,19 @@ def list_artifacts(uid,tenant):
     with connection() as db:
         require_membership(db,uid,tenant)
         return [dict(row) for row in db.execute(
-            "SELECT id,plan_id,digest,status FROM artifacts WHERE tenant_id=? ORDER BY id LIMIT 100",(tenant,))]
+            """SELECT a.id, a.plan_id, a.digest, a.status,
+                      v.status AS validation_status, v.created_at AS validated_at
+                 FROM artifacts a
+                 LEFT JOIN artifact_validations v ON v.id = (
+                    SELECT history.id FROM artifact_validations history
+                    WHERE history.tenant_id = a.tenant_id AND history.artifact_id = a.id
+                      AND history.digest = a.digest
+                    ORDER BY history.created_at DESC, history.id LIMIT 1
+                 )
+                 WHERE a.tenant_id = ?
+                 ORDER BY CASE WHEN v.created_at IS NULL THEN 1 ELSE 0 END,
+                          v.created_at DESC, a.id
+                 LIMIT 100""", (tenant,))]
 
 def record_validation(uid,tenant,aid,report):
     # Trusted operator only; never expose this writer as a customer endpoint.

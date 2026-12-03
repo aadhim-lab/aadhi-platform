@@ -389,18 +389,69 @@ function applicationPanel(tenant,g,updateOverview){
  const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Refresh applications';
  const message=document.createElement('p');message.setAttribute('role','status');
  const list=document.createElement('div');list.className='application-list';
+ const activity=document.getElementById('factory-activity-results');
+ const activityStatus=document.getElementById('factory-activity-status');
+ const counters=['bundle','passed','failed','awaiting'].map(key=>document.getElementById('factory-'+key+'-count'));
+ function setCounts(values){counters.forEach((counter,index)=>{counter.textContent=values?.[index]??'—';});}
+ function showActivity(rows){
+  activity.replaceChildren();
+  setCounts(undefined);
+  activityStatus.textContent='Loading source bundle activity…';
+  if(!rows)return;
+  activityStatus.textContent=rows.length?'':'No source bundle activity yet.';
+  const passed=rows.filter(row=>row.validation_status==='static_passed').length;
+  const failed=rows.filter(row=>row.validation_status==='validation_failed').length;
+  setCounts([rows.length,passed,failed,rows.length-passed-failed]);
+  if(!rows.length)return;
+  const table=document.createElement('table');table.setAttribute('aria-label','Source bundle activity');
+  const head=table.createTHead().insertRow();
+  for(const label of ['Bundle','Static validation','Last checked','Source']){
+   const cell=document.createElement('th');cell.scope='col';cell.textContent=label;head.append(cell);
+  }
+  const body=table.createTBody();
+  for(const bundle of rows.slice(0,5)){
+   const row=body.insertRow();
+   const id=row.insertCell();id.textContent=bundle.id.slice(0,8);id.title=bundle.id;
+   const state=row.insertCell();
+   const badge=document.createElement('span');badge.className='factory-validation';
+   badge.dataset.state=bundle.validation_status??'awaiting';
+   badge.textContent={static_passed:'Passed',validation_failed:'Failed'}[bundle.validation_status]??'Awaiting validation';
+   state.append(badge);
+   row.insertCell().textContent=bundle.validated_at?bundle.validated_at+' UTC':'—';
+   const inspect=document.createElement('button');inspect.type='button';inspect.textContent='Inspect source';
+   inspect.setAttribute('aria-label','Inspect source bundle '+bundle.id);
+   inspect.onclick=()=>inspectBundle(bundle.id);
+   row.insertCell().append(inspect);
+  }
+  activity.append(table);
+ }
+ function inspectBundle(id){
+  const bundle=list.querySelector('[data-artifact-id="'+CSS.escape(id)+'"]');
+  if(!bundle)return false;
+  const review=bundle.querySelector('button');
+  review.scrollIntoView({block:'nearest'});
+  review.focus({preventScroll:true});
+  review.click();
+  return true;
+ }
+ showActivity(undefined);
  let request=0;
  async function load(){
   if(!active())return;
   const current=++request;
   const latest=()=>active()&&current===request;
   refresh.disabled=true;message.textContent='Loading applications…';
+  showActivity(undefined);
   try{
    const rows=await api(path);
    if(!latest())return;
    list.replaceChildren(...rows.map(applicationCard));
+   showActivity(rows);
    message.textContent=rows.length?'':'No generated applications yet.';
-  }catch(e){if(latest())message.textContent='Applications unavailable: '+e.message;}
+  }catch(e){if(latest()){
+   activityStatus.textContent='Source bundle activity unavailable.';
+   message.textContent='Applications unavailable: '+e.message;
+  }}
   finally{if(latest())refresh.disabled=false;}
  }
  function applicationCard(row){
@@ -430,14 +481,30 @@ function applicationPanel(tenant,g,updateOverview){
     const sourceFiles=document.createElement('section');sourceFiles.className='bundle-files';
    const sourceTitle=document.createElement('h5');sourceTitle.textContent='Source files';
    sourceFiles.append(sourceTitle);
-   for(const [filename,source] of Object.entries(files)){
-     const file=document.createElement('details');
-     const label=document.createElement('summary');label.textContent=filename;
-     const content=document.createElement('pre');content.textContent=source;
-     const download=document.createElement('button');download.type='button';download.textContent='Download file';
-     download.onclick=()=>downloadFile(filename.split('/').at(-1),source,'application/octet-stream');
-     file.append(label,download,content);sourceFiles.append(file);
+   const folders=new Map([['',sourceFiles]]);
+   for(const [filename,source] of Object.entries(files).sort(([left],[right])=>left.localeCompare(right))){
+    const segments=filename.split('/');
+    const basename=segments.pop();
+    let folderPath='';
+    let parent=sourceFiles;
+    for(const segment of segments){
+     folderPath+=segment+'/';
+     if(!folders.has(folderPath)){
+      const folder=document.createElement('details');folder.className='bundle-folder';
+      const folderLabel=document.createElement('summary');folderLabel.textContent=segment+'/';
+      const children=document.createElement('div');children.className='bundle-folder-children';
+      folder.append(folderLabel,children);parent.append(folder);folders.set(folderPath,children);
+     }
+     parent=folders.get(folderPath);
     }
+    const file=document.createElement('details');file.className='bundle-file';
+    const label=document.createElement('summary');label.textContent=basename;label.title=filename;
+    const location=document.createElement('p');location.className='bundle-plan';location.textContent=filename;
+    const content=document.createElement('pre');content.textContent=source;
+    const download=document.createElement('button');download.type='button';download.textContent='Download file';
+    download.onclick=()=>downloadFile(basename,source,'application/octet-stream');
+    file.append(label,location,download,content);parent.append(file);
+   }
     output.append(sourceFiles);
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
    finally{review.disabled=false;}
@@ -459,9 +526,7 @@ function applicationPanel(tenant,g,updateOverview){
       void updateOverview();await load();
      if(!active())return;
      navigate('/applications');
-     const generated=list.querySelector('[data-artifact-id="'+CSS.escape(result.id)+'"]');
-     if(generated){generated.querySelector('button').click();generated.querySelector('button').focus();}
-     else message.textContent='Source saved. Refresh applications to locate bundle '+result.id+'.';
+     if(!inspectBundle(result.id))message.textContent='Source saved. Refresh applications to locate bundle '+result.id+'.';
     }
    }catch(e){if(active())feedback.textContent='Source generation failed: '+e.message;}
    finally{button.disabled=false;}
@@ -964,3 +1029,34 @@ form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error(
 $('tenant').addEventListener('change',()=>refresh().catch(e=>status.textContent=e.message));
 $('logout').addEventListener('click',async()=>{try{await api('logout','POST');reset();}catch(e){reset();status.textContent='Signed out locally; server session revocation could not be confirmed.';}});
 })();
+
+const factoryPage=document.querySelector('#application-page');
+const factorySections=factoryPage.querySelectorAll('.factory-navigation [data-factory-section]');
+const factoryTemplates={
+ CRM:'Plan a CRM application for accounts, contacts, leads, opportunities, and pipeline reporting. Define roles and acceptance criteria.',
+ ERP:'Plan an ERP application for purchasing, inventory, orders, and financial reporting. Define roles, approvals, and acceptance criteria.',
+ Helpdesk:'Plan a helpdesk application for service requests, ticket assignment, SLA tracking, and knowledge articles. Define roles and acceptance criteria.',
+ Analytics:'Plan an analytics application for data imports, dashboards, and scheduled reporting. Define data sources, roles, and acceptance criteria.',
+};
+factoryPage.addEventListener('click',event=>{
+ const section=event.target.closest('[data-factory-section]');
+ if(section){
+  const target=document.getElementById(section.dataset.factorySection);
+  for(const control of factorySections){
+   if(control.dataset.factorySection===target.id)control.setAttribute('aria-current','true');
+   else control.removeAttribute('aria-current');
+  }
+  target.scrollIntoView({block:'nearest'});
+  if(target.hasAttribute('tabindex'))target.focus({preventScroll:true});
+  return;
+ }
+ const template=event.target.closest('[data-factory-template]');
+ if(!template)return;
+ const description=document.getElementById('description');
+ if(description.value.trim()&&!window.confirm('Replace the current task description with this template?'))return;
+ selectedAgent='';
+ document.getElementById('draft-agent').textContent='';
+ navigate('/tasks');
+ description.value=factoryTemplates[template.dataset.factoryTemplate];
+ description.focus();
+});

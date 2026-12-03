@@ -217,7 +217,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         tenant, user = account["tenant_id"], account["user_id"]
         markup = "<h1>Generated preview</h1>"
         with patch.object(artifacts, "blueprint", return_value={"title": "Preview"}), patch.object(
-            artifacts, "source", return_value={"files": {"index.html": markup}}
+            artifacts, "source", return_value={"files": {
+                "index.html": markup,
+                "src/components/header.js": 'export const title = "Preview";\n',
+            }}
         ):
             bundle = artifacts.create(user, tenant, plan_id)
         artifacts.record_validation(user, tenant, bundle["id"], {
@@ -233,6 +236,12 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         finally:
             page.unroute(artifact_post)
         panel = page.get_by_role("heading", name="Generated applications", exact=True).locator("..")
+        expect(page.get_by_role("button", name="CRM Application", exact=False)).to_be_visible()
+        expect(page.locator("#factory-bundle-count")).to_have_text("1")
+        expect(page.locator("#factory-passed-count")).to_have_text("1")
+        activity = page.get_by_role("table", name="Source bundle activity")
+        expect(activity.get_by_text("Passed", exact=True)).to_be_visible()
+        activity.get_by_role("button", name=f'Inspect source bundle {bundle["id"]}').click()
         expect(panel).to_contain_text(bundle["id"])
         expect(panel).to_contain_text(bundle["digest"])
         expect(panel).to_contain_text("Static structure passed")
@@ -240,12 +249,29 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         Path("test-reports").mkdir(exist_ok=True)
         page.screenshot(path=f"test-reports/application-factory-{page.viewport_size['width']}.png", full_page=True)
-        panel.get_by_text("index.html", exact=True).click()
-        expect(panel.locator("pre")).to_have_text(markup)
+        if page.viewport_size["width"] == 1440:
+            original_theme = page.locator("html").get_attribute("data-theme")
+            if original_theme != "dark":
+                page.locator("#theme").click()
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            page.screenshot(path="test-reports/application-factory-dark-1440.png", full_page=True)
+            if original_theme != "dark":
+                page.locator("#theme").click()
+        panel.locator("summary").filter(has_text=re.compile(r"^index\.html$")).click()
+        expect(panel.locator("pre:visible")).to_have_text(markup)
         with page.expect_download() as downloaded:
             panel.get_by_role("button", name="Download file").click()
         self.assertEqual(downloaded.value.suggested_filename, "index.html")
         self.assertEqual(downloaded.value.path().read_text(), markup)
+        panel.get_by_text("src/", exact=True).click()
+        panel.get_by_text("components/", exact=True).click()
+        nested = panel.locator("details.bundle-file").filter(has_text="header.js")
+        nested.locator("summary").filter(has_text=re.compile(r"^header\.js$")).click()
+        expect(nested.locator("pre")).to_have_text('export const title = "Preview";')
+        with page.expect_download() as nested_download:
+            nested.get_by_role("button", name="Download file").click()
+        self.assertEqual(nested_download.value.suggested_filename, "header.js")
+        self.assertEqual(nested_download.value.path().read_text(), 'export const title = "Preview";\n')
         expect(panel.get_by_role("heading", name="Generated preview")).to_have_count(0)
 
     def verify_member_permissions(self, page, account, email, password):

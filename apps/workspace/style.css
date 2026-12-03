@@ -380,3 +380,74 @@ body>header{padding:10px clamp(14px,3vw,32px)}
 
 .browser-product-heading{margin-bottom:14px;padding:clamp(20px,3vw,38px)}
 .browser-product-heading h1{font-size:clamp(1.75rem,4vw,2.7rem)}
+
+.bundle-folder-children{display:grid;gap:6px;margin-top:8px;padding-inline-start:10px;border-inline-start:2px solid var(--line);min-width:0}
+.bundle-folder>summary{font-weight:700}
+.bundle-file>summary{overflow-wrap:anywhere}
+.bundle-file pre{max-width:100%;overflow:auto;white-space:pre}
+
+/* Application Factory dashboard */
+#application-page{--factory-card:var(--panel);--factory-tile:var(--bg);--factory-gradient:linear-gradient(120deg,#2454df,#653cf1);min-width:0}
+:root[data-theme="dark"] #application-page{--factory-card:#0b1930;--factory-tile:#0c1c39;--line:#263e69;background:#070f23}
+.factory-heading-copy{display:flex;gap:14px;align-items:center;min-width:0}
+.factory-glyph,.factory-tile-icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:10px;background:var(--factory-gradient);color:white;font-size:1.4rem}
+.factory-heading .cta,.factory-rail .cta{background:var(--factory-gradient);color:#fff}
+.factory-navigation{display:flex;gap:8px;flex-wrap:wrap;padding:8px 0 14px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.factory-navigation button{background:transparent;color:var(--ink);border:1px solid transparent}
+.factory-navigation button[aria-current=true]{background:var(--factory-gradient);color:#fff}
+.factory-dashboard{display:grid;grid-template-columns:minmax(0,1fr) minmax(165px,22%);gap:16px}
+.factory-primary,.factory-rail{min-width:0;display:grid;align-content:start;gap:14px}
+.factory-templates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.factory-templates button{display:grid;align-content:start;justify-items:start;gap:8px;min-width:0;text-align:left;padding:14px;background:var(--factory-tile);color:var(--ink);border:1px solid var(--line);border-radius:14px}
+.factory-templates button>span:last-child{color:var(--muted);font-weight:400;font-size:.85rem;line-height:1.45}
+.factory-module{min-width:0;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--factory-card)}
+.factory-module h2{font-size:1rem;margin:0 0 12px}
+.factory-module .factory-pipeline{margin:0}
+.factory-pipeline li::before{content:attr(data-icon);background:var(--factory-gradient)}
+.factory-rail .cta,.factory-rail button{display:block;width:100%;margin-top:8px;text-align:center}
+.factory-rail dl{margin:0}
+.factory-rail dt{color:var(--muted);font-size:.85rem}
+.factory-rail dd{margin:4px 0 0;font-size:1.4rem;font-weight:700}
+.factory-primary .application-panel{background:var(--factory-card);min-width:0}
+.factory-templates button:hover,.factory-navigation button:hover:not([aria-current=true]){border-color:var(--accent)}
+#application-page :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:1100px){.factory-templates{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.factory-dashboard{grid-template-columns:minmax(0,1fr)}.factory-rail{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.factory-templates,.factory-rail{grid-template-columns:minmax(0,1fr)}}
+
+/* Keep the factory dashboard aligned with the compact workspace reference. */
+body[data-page="/applications"] #main-content{align-self:start;padding:12px clamp(12px,2vw,28px)}
+body[data-page="/applications"] #tenant-workspace:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:4px}
+body[data-page="/applications"] #tenant-workspace>*{margin:0}
+body[data-page="/applications"] .tenant-toolbar{flex:1;align-items:center;padding:4px 8px;border:0;gap:8px}
+body[data-page="/applications"] .tenant-toolbar>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+body[data-page="/applications"] .tenant-toolbar label{margin:0;white-space:nowrap;font-size:.85rem}
+body[data-page="/applications"] .tenant-toolbar select{width:auto;max-width:100%;min-height:34px}
+body[data-page="/applications"] .tenant-toolbar button{padding:5px 10px}
+body[data-page="/applications"] #account-status{margin:0 0 8px}
+#application-page{padding:clamp(14px,1.5vw,22px)}
+#application-page .factory-heading{background:none;padding:0 0 10px;margin-bottom:4px;border:0}
+#application-page .factory-rail{padding:0;background:transparent;border:0}
+#application-page .factory-rail button,#application-page .factory-rail .cta{padding:7px 9px;font-size:.875rem}
+#application-page .factory-templates button{min-height:140px}
+#application-page .factory-templates button:nth-child(2){--factory-gradient:linear-gradient(135deg,#1f64ed,#1950b7)}
+#application-page .factory-templates button:nth-child(3){--factory-gradient:linear-gradient(135deg,#6545f5,#8530f5)}
+#application-page .factory-templates button:nth-child(4){--factory-gradient:linear-gradient(135deg,#1976f3,#4058f5)}
+@media(max-width:760px){
+ body[data-page="/applications"] .tenant-toolbar{width:100%;flex-basis:100%}
+ body[data-page="/applications"] .tenant-toolbar>div{flex:1 1 160px}
+ #application-page .factory-templates button{min-height:0}
+}
+
+.factory-module-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.factory-module-heading h2{margin:0}
+.factory-module-heading button,.factory-activity button{padding:5px 9px;font-size:.85rem}
+.factory-activity table{border-collapse:collapse;width:100%;font-size:.875rem;text-align:left}
+.factory-activity th,.factory-activity td{padding:8px;border-bottom:1px solid var(--line)}
+.factory-activity th{font-weight:650;color:var(--muted);background:var(--factory-tile)}
+#factory-activity-results{overflow:auto}
+#factory-activity-status:empty{display:none}
+.factory-validation{display:inline-block;border-radius:999px;padding:2px 8px;background:var(--factory-tile);white-space:nowrap}
+.factory-validation[data-state="static_passed"]{background:#d6f4e7;color:#075d39}
+.factory-validation[data-state="validation_failed"]{background:#fde4e4;color:#7b1818}
+.factory-rail dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}

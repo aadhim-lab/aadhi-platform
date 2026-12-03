@@ -18,11 +18,48 @@
 <a href="#draft">New task</a><a href="#workflow-drafts">Task drafts</a><a href="#workflow-schedules">Schedules</a><a href="/runs" data-page>Execution history</a>
 </nav><div class="automation-flow"><section class="agent automation-draft" aria-labelledby="draft-title"><h2 id="draft-title">Create a task draft</h2><p>Describe what you want done. You can review the plan before you run it.</p><form id="draft"><p id="draft-agent"></p><label for="description">Describe your task</label><textarea id="description" name="description" required maxlength="10000" rows="4"></textarea><button>Save task draft</button></form></section><section id="workflow-schedules" aria-label="Recurring schedules"><div id="schedule-content"></div></section><section id="workflow-drafts" aria-labelledby="workflow-drafts-title"><h2 id="workflow-drafts-title">Task drafts</h2><div id="jobs" class="cards"></div></section></div></section>
 <section id="run-page" class="panel" hidden><div class="product-heading"><h1>Execution Monitoring</h1><p>Track agent runs, inspect step results, and manage active executions.</p></div><div id="run-content"></div></section>
-<section id="application-page" class="panel" hidden><div class="product-heading factory-heading"><div><h1>Application Factory</h1><p>Generate source from an approved plan and inspect the resulting files.</p></div><a class="cta" href="/automation" data-page>Start an application draft</a></div>
-<ol class="factory-pipeline" aria-label="Application generation steps">
-<li><strong>Requirements</strong><span>Describe the application in a task draft.</span></li>
-<li><strong>Plan review</strong><span>Review and approve the implementation plan.</span></li>
-<li><strong>Generate source</strong><span>Create a source bundle from the approved plan.</span></li>
-<li><strong>Inspect &amp; validate</strong><span>Review files and recorded static checks.</span></li>
-</ol><div id="application-content"></div></section>
+<section id="application-page" class="panel" hidden>
+ <header class="product-heading factory-heading">
+  <div class="factory-heading-copy"><span class="factory-glyph" aria-hidden="true">▱</span><div><h1>Application Factory</h1><p>Generate source from an approved plan and inspect the resulting files.</p></div></div>
+  <a class="cta" href="/automation" data-page>Create application</a>
+ </header>
+ <nav class="factory-navigation" aria-label="Application Factory sections">
+  <button type="button" data-factory-section="factory-overview" aria-current="true">Overview</button>
+  <button type="button" data-factory-section="application-content">My applications</button>
+  <button type="button" data-factory-section="factory-templates">Templates</button>
+ </nav>
+ <div class="factory-dashboard" id="factory-overview">
+  <div class="factory-primary">
+   <section id="factory-templates" aria-label="Application templates" tabindex="-1" class="factory-templates">
+    <button type="button" data-factory-template="CRM"><span class="factory-tile-icon" aria-hidden="true">♧</span><strong>CRM Application</strong><span>Customer relationships, sales, and pipeline management.</span></button>
+    <button type="button" data-factory-template="ERP"><span class="factory-tile-icon" aria-hidden="true">▦</span><strong>ERP Application</strong><span>Finance, procurement, inventory, and operations.</span></button>
+    <button type="button" data-factory-template="Helpdesk"><span class="factory-tile-icon" aria-hidden="true">◎</span><strong>Helpdesk Application</strong><span>Service requests, SLAs, and knowledge support.</span></button>
+    <button type="button" data-factory-template="Analytics"><span class="factory-tile-icon" aria-hidden="true">▥</span><strong>Analytics Application</strong><span>Data integration, dashboards, and business insights.</span></button>
+   </section>
+   <section class="factory-module" aria-labelledby="factory-pipeline-title">
+    <h2 id="factory-pipeline-title">Application generation pipeline</h2>
+    <ol class="factory-pipeline" aria-label="Application generation steps">
+     <li data-icon="▤"><strong>Requirements</strong><span>Describe the application in a task draft.</span></li>
+     <li data-icon="◇"><strong>Plan review</strong><span>Review and approve the implementation plan.</span></li>
+     <li data-icon="‹›"><strong>Generate source</strong><span>Create a source bundle from the approved plan.</span></li>
+     <li data-icon="✓"><strong>Inspect &amp; validate</strong><span>Review files and recorded static checks.</span></li>
+    </ol>
+   </section>
+   <section class="factory-module factory-activity" aria-labelledby="factory-activity-title">
+    <div class="factory-module-heading"><h2 id="factory-activity-title">Source bundle activity</h2><button type="button" data-factory-section="application-content">View all bundles</button></div>
+    <p id="factory-activity-status" role="status"></p>
+    <div id="factory-activity-results"></div>
+   </section>
+   <div id="application-content" tabindex="-1"></div>
+  </div>
+  <aside class="factory-rail" aria-label="Factory overview and actions">
+   <section class="factory-module"><h2>Factory overview</h2><dl><div><dt>Listed bundles</dt><dd id="factory-bundle-count">—</dd></div><div><dt>Static checks passed</dt><dd id="factory-passed-count">—</dd></div><div><dt>Static checks failed</dt><dd id="factory-failed-count">—</dd></div><div><dt>Awaiting validation</dt><dd id="factory-awaiting-count">—</dd></div></dl></section>
+   <section class="factory-module"><h2>Quick actions</h2>
+    <a class="cta" href="/automation" data-page>Create application</a>
+    <button type="button" data-factory-section="factory-templates">Browse templates</button>
+    <button type="button" data-factory-section="application-content">View source bundles</button>
+   </section>
+  </aside>
+ </div>
+</section>
 <section id="team-page" class="panel" hidden><div class="product-heading"><h1>Settings &amp; Access</h1><p>Organization membership and team roles</p></div><div id="team-content"></div></section></main></div></body></html>
