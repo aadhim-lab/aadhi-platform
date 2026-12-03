@@ -2,7 +2,7 @@
 
 ## What can be launched today
 
-The five-host command below runs a readiness inventory. The repository also ships a one-command **private staging** deploy. The production deployment remains gated on the distributed manifests, secret provisioning, and acceptance evidence listed below. Use a reviewed Git revision throughout.
+The five-host command below runs a readiness inventory. The repository also ships a one-command **private staging** deploy. The production deployment remains gated on host-specific networking and secret provisioning, runtime deployment, and acceptance evidence listed below. Use a reviewed Git revision throughout.
 
 ### One-command five-host readiness check
 
@@ -50,7 +50,7 @@ Keep production data, backups and credentials separate from staging and CI. Vali
 4. Record per-host results, image digests and previous revision/configuration. On a failed gate, stop promotion and retain the previous gateway and workers. Roll back a database change through the rehearsed recovery procedure rather than automatically overwriting productive data.
 5. Keep public DNS cutover and production activation gated on authorized approval, verified rollback, and sign-off for the relevant product release criteria.
 
-The repository currently has no production-wide installer implementing these steps. Production acceptance also needs a cross-host recovery rehearsal, VPS4 isolation evidence and explicit public activation approval.
+The repository ships separate launch profiles for the VPS1 application and VPS3 worker. A fleet-wide installer remains open. Production acceptance also needs a cross-host recovery rehearsal, VPS4 isolation evidence and explicit public activation approval.
 
 ## Operator walkthrough and evidence
 
@@ -92,7 +92,37 @@ Use a release record with the full Git SHA, previous healthy SHA, operator, UTC 
 | VPS4 | Provision separate browser and build runtime identities and private ingress. The repository supplies a network-isolated static validator via `python -m scripts.validate_artifact --user-id USER --tenant-id TENANT --artifact-id BUNDLE`. Invoke it with an authorized operator identity and a test bundle. | Tenant isolation, resource and egress limits, cleanup, and artifact integrity. The static validator evidence covers source structure. |
 | VPS1 | Run the reviewed application image and production database configuration. Configure public TLS and route `aadhi.io` to `/public/platform.html`, `aadhi.online` to workspace/API, and `aadhi.shop` to `/public/marketplace.html`. | External HTTPS checks, intended home page on each host, same-origin workspace sign-in, tenant isolation and a model-backed business journey. |
 
-The preview Compose files do not inject a production database DSN or split the worker across hosts. Use the production release manifests and secret bindings reviewed for your host network when these are available. Keep public traffic on its current gateway until each enabled product passes the corresponding release gate.
+### Launch the application and worker on separate hosts
+
+Use the same reviewed checkout on VPS1 and VPS3. Publish the tested application image to your approved registry and record its full digest. Provision a restricted environment file on each host, for example `/etc/aadhi/production.env`, through the operations secret process.
+
+| Setting | Required value |
+|---|---|
+| `AADHI_PRODUCTION_IMAGE` | The same registry image reference including `@sha256:<digest>` on both hosts. |
+| `AADHI_DATABASE_URL` | Private PostgreSQL URI with `sslmode=verify-full`. Use the hostname in the server certificate and percent-encode reserved characters in credentials. |
+| `AADHI_POSTGRES_CA_FILE` | Absolute host path to the trusted public CA certificate. The application container user must be able to read it. |
+| `AADHI_AI_BASE_URL`, `AADHI_AI_MODEL` | Approved private inference route and model. Supply any provider credential through the restricted environment file. |
+
+Before rollout, sign in to the approved image registry with the deployment identity. Ensure VPS5 database access and the release's schema initialization path are ready. Run the matching check on each host first.
+
+```bash
+# On VPS1
+python3 -m scripts.production_service check vps1 --env-file /etc/aadhi/production.env
+# On VPS3
+python3 -m scripts.production_service check vps3 --env-file /etc/aadhi/production.env
+```
+
+After approval to start the release, bring up VPS1 first and verify its private readiness. Then start the worker on VPS3 after stopping the previous worker for the same queue.
+
+```bash
+# On VPS1
+python3 -m scripts.production_service up vps1 --env-file /etc/aadhi/production.env
+curl -fsS http://127.0.0.1:18083/api/ready
+# On VPS3
+python3 -m scripts.production_service up vps3 --env-file /etc/aadhi/production.env
+```
+
+The VPS1 profile listens on loopback for the local TLS gateway. The VPS3 profile exposes no inbound port. After starting the worker, verify it by completing an approved workflow backed by the shared database. Keep public traffic on its current gateway until each enabled product passes its release gate.
 
 ### Cutover and rollback
 
