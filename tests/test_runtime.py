@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -22,3 +23,27 @@ class RuntimeTests(unittest.TestCase):
             self.assertTrue(runtime.run_once(registry))
             self.assertEqual(runtime.list_runs(uid,tid)[0]["status"],"succeeded")
             self.assertFalse(runtime.run_once(registry))
+
+    def test_approved_projection_drives_forecast(self):
+        steps=[
+            {"agent_id":"55","task":json.dumps({"records":[{"qty":2},{"qty":4},{"qty":6}],"columns":["qty"]})},
+            {"agent_id":"57","task":json.dumps({"from_step":0,"column":"qty","periods":2})},
+        ]
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{"AADHI_DB_PATH":d+"/db","AADHI_DATABASE_URL":""}):
+            storage.initialize()
+            plans.initialize()
+            runtime.initialize()
+            account=identity.register("forecast@example.test","long-password-a","Forecast")
+            uid,tid=account["user_id"],account["tenant_id"]
+            job=jobs.create_draft(uid,tid,"Forecast quantity")
+            validated=plans.revision_steps(steps)
+            with storage.connection() as db:
+                db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
+                           ("forecast",job,tid,json.dumps(validated),"requires_review"))
+            plans.review(uid,tid,"forecast","approved")
+            runtime.enqueue(uid,tid,"forecast")
+            self.assertTrue(runtime.run_once())
+            self.assertTrue(runtime.run_once())
+            run=runtime.list_runs(uid,tid)[0]
+            self.assertEqual(run["status"],"succeeded")
+            self.assertEqual(json.loads(run["results"])[1]["forecast"],[8.0,10.0])

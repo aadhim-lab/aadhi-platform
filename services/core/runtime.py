@@ -109,22 +109,25 @@ def claim():
         return {**dict(row),"lease_token":token,"attempts":row["attempts"]+1}
 
 def resolve_task(body,index,results):
-    """Only explicit same-run engineering-to-analytics column bindings."""
+    """Resolve explicit, approved bindings to an earlier projection in the same run."""
     step=body["steps"][index]
-    if str(step["agent_id"])!="56":
+    agent=str(step["agent_id"])
+    if agent not in {"56","57"}:
         return body
     task=json.loads(step["task"])
-    if not isinstance(task,dict):
+    if not isinstance(task,dict) or (agent=="57" and "from_step" not in task):
         return body
-    if set(task)!={"from_step","column"} or type(task["from_step"]) is not int or not 0<=task["from_step"]<index or not isinstance(task["column"],str):
+    fields={"from_step","column"} if agent=="56" else {"from_step","column","periods"}
+    if set(task)!=fields or type(task["from_step"]) is not int or not 0<=task["from_step"]<index or not isinstance(task["column"],str):
         raise ValueError("Invalid result binding")
     source=task["from_step"]
     if str(body["steps"][source]["agent_id"])!="55" or len(results)!=index:
         raise ValueError("Invalid source step")
     previous=results[source]
-    if previous.get("scope")!="column_projection" or task["column"] not in previous["columns"]:
+    if not isinstance(previous,dict) or previous.get("scope")!="column_projection" or task["column"] not in previous["columns"]:
         raise ValueError("Invalid source column")
-    resolved=json.dumps([record[task["column"]] for record in previous["records"]])
+    values=[record[task["column"]] for record in previous["records"]]
+    resolved=json.dumps(values if agent=="56" else {"history":values,"periods":task["periods"]})
     return {**body,"steps":[{**s,"task":resolved} if i==index else s for i,s in enumerate(body["steps"])]}
 
 def run_once(registry=None):

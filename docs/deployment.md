@@ -4,7 +4,9 @@ Follow the [private preview guide](foundation-preview.md) to start the local
 workspace and worker. The [architecture](architecture.md#five-vps-target-deployment)
 maps the five existing hosts to their intended production roles. Run the
 read-only `scripts/preflight.sh` inventory on an authorized host before changing
-its configuration and review the output before sharing it.
+its configuration and review the output before sharing it. See the
+[five-host setup runbook](vps1-5-production-setup.md) for the one-command inventory,
+role-specific rollout order, and production activation gates.
 
 | Gate | Current status |
 |---|---|

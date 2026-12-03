@@ -233,17 +233,27 @@ function planRevisionEditor(plan,catalogue,supported,g,onSave){
    steps.slice(0,index).forEach((previous,position)=>{
     if(previous.agent_id==='55')source.add(new Option('Step '+(position+1)+' · '+(available.find(agent=>String(agent.id)==='55')?.name||'Column projection'),position));
    });
-   binding.hidden=step.agent_id!=='56'||source.options.length<2;
+   const forecasts=step.agent_id==='57';
+   binding.hidden=!['56','57'].includes(step.agent_id)||source.options.length<2;
    sourceLabel.append(source);
    const columnLabel=document.createElement('label');columnLabel.textContent='Projected column';
    const column=document.createElement('input');column.type='text';columnLabel.append(column);
+   const periodsLabel=document.createElement('label');periodsLabel.textContent='Forecast periods';
+   const periods=document.createElement('input');periods.type='number';periods.min='1';periods.max='30';periods.step='1';periods.value='1';
+   periodsLabel.append(periods);periodsLabel.hidden=!forecasts;
    const connect=document.createElement('button');connect.type='button';connect.textContent='Use column output';
    connect.onclick=()=>{
     if(source.value===''||!column.value.trim()){feedback.textContent='Select a source step and enter its column name.';return;}
-    task.value=step.task=JSON.stringify({from_step:Number(source.value),column:column.value.trim()});
+    const input={from_step:Number(source.value),column:column.value.trim()};
+    if(forecasts){
+     const count=periods.valueAsNumber;
+     if(!Number.isInteger(count)||count<1||count>30){feedback.textContent='Enter 1 to 30 forecast periods.';return;}
+     input.periods=count;
+    }
+    task.value=step.task=JSON.stringify(input);
     feedback.textContent='Connected to step '+(Number(source.value)+1)+'. The connection follows the source when steps move.';
    };
-   binding.append(bindingTitle,sourceLabel,columnLabel,connect);
+   binding.append(bindingTitle,sourceLabel,columnLabel,periodsLabel,connect);
    const controls=document.createElement('div');controls.className='task-actions';
    for(const [label,disabled,action] of [
     ['Move up',index===0,()=>steps.splice(index-1,0,steps.splice(index,1)[0])],
@@ -256,7 +266,7 @@ function planRevisionEditor(plan,catalogue,supported,g,onSave){
      action();
      const connections=[];
      for(const target of steps){
-      if(target.agent_id!=='56')continue;
+      if(!['56','57'].includes(target.agent_id))continue;
       try{
        const input=JSON.parse(target.task);
        if(!Number.isInteger(input?.from_step))continue;
@@ -347,14 +357,15 @@ async function showJobs(tenant,g,updateOverview,schedules,applications,canManage
   const content=document.createElement('div');content.className='plan-flow-content';
   const name=document.createElement('strong');name.textContent=agentNames.get(String(step.agent_id))||'Agent '+step.agent_id;
   const task=document.createElement('p');task.textContent=step.task;
-  if(String(step.agent_id)==='56'){
+  if(['56','57'].includes(String(step.agent_id))){
    let input;
    try{input=JSON.parse(step.task);}catch{}
    const source=input?.from_step;
    if(Number.isInteger(source)&&source>=0&&source<index&&
       String(p.steps[source].agent_id)==='55'&&typeof input.column==='string'){
     task.className='plan-connected-input';
-    task.textContent='Input from step '+(source+1)+' · Column: '+input.column;
+    task.textContent='Input from step '+(source+1)+' · Column: '+input.column+
+      (String(step.agent_id)==='57'?' · Forecast periods: '+input.periods:'');
    }
   }
   content.append(name,task);item.append(number,content);list.append(item);

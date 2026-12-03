@@ -43,3 +43,16 @@ class PlanningTests(unittest.TestCase):
             with self.subTest(agent=agent):
                 with self.assertRaises(ValueError):
                     plan("Process data",[{"id":agent,"name":"Data"}],lambda _:json.dumps({"steps":[{"agent_id":agent,"task":"Analyze data"}]}))
+
+    def test_projection_forecast_binding_validated_before_review(self):
+        roles=[{"id":55,"name":"Projection"},{"id":57,"name":"Forecast"}]
+        source={"agent_id":55,"task":json.dumps({"records":[{"q":2},{"q":4},{"q":6}],"columns":["q"]})}
+        for column,periods,valid in (("q",2,True),("missing",2,False),("q",31,False)):
+            with self.subTest(column=column,periods=periods):
+                task=json.dumps({"from_step":0,"column":column,"periods":periods})
+                model=lambda _:json.dumps({"steps":[source,{"agent_id":57,"task":task}]})
+                if valid:
+                    self.assertEqual(plan("Forecast quantity",roles,model)["steps"][1]["task"],task)
+                else:
+                    with self.assertRaises(ValueError):
+                        plan("Forecast quantity",roles,model)
