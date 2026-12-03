@@ -40,6 +40,12 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   });
   browser = await launch();
   const window = await browser.firstWindow();
+  const faceLoaded = await window.evaluate(async () => {
+    const faces = await document.fonts.load('500 14px Inter');
+    return faces.some(face => face.family === 'Inter' && face.status === 'loaded') &&
+      getComputedStyle(document.body).fontFamily.startsWith('Inter');
+  });
+  assert.equal(faceLoaded, true);
   const start = window.getByRole('region', {name: 'Search or browse'});
   await start.waitFor();
   await window.getByLabel('Appearance').selectOption('dark');

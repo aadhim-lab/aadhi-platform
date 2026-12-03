@@ -1,3 +1,10 @@
+@font-face {
+  font-family: Inter;
+  src: url("fonts/InterVariable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
 :root {
   color-scheme: light dark;
   --canvas: #f2f5fc;
@@ -26,7 +33,7 @@
   --danger: light-dark(#a62e23, #ffb3a8);
 }
 * { box-sizing: border-box; }
-body { margin: 0; color: var(--text); background: var(--canvas); font: 13px system-ui, sans-serif; }
+body { margin: 0; color: var(--text); background: var(--canvas); font: 13px Inter, system-ui, sans-serif; }
 [hidden] { display: none !important; }
 .chrome { height: var(--header-height); background: var(--surface); border-bottom: 1px solid var(--line); }
 .tab-strip, #tabs, form { display: flex; gap: 6px; align-items: center; }

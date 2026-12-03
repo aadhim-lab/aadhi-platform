@@ -1,7 +1,7 @@
 <Window x:Class="Aadhi.Browser.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="AADHI Browser" Width="1240" Height="820" MinWidth="650" MinHeight="450"
+        FontFamily="./Fonts/#Inter" Title="AADHI Browser" Width="1240" Height="820" MinWidth="650" MinHeight="450"
         Background="{DynamicResource BrowserCanvas}" Foreground="{DynamicResource BrowserText}">
   <Window.Resources>
     <SolidColorBrush x:Key="BrowserCanvas" Color="#F2F5FC" />

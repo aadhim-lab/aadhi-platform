@@ -1,10 +1,23 @@
+import CoreText
 import SwiftUI
+import UIKit
 import WebKit
 
 @main
 struct AadhiBrowserApp: App {
+    init() {
+        if let fontURL = Bundle.main.url(forResource: "Inter", withExtension: "ttf") {
+            CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)
+        }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--smoke-fixture") {
+            assert(UIFont(name: "Inter-Regular", size: 17) != nil, "Bundled Inter did not load.")
+        }
+        #endif
+    }
+
     var body: some Scene {
-        WindowGroup { BrowserView() }
+        WindowGroup { BrowserView().font(.custom("Inter-Regular", size: 17, relativeTo: .body)) }
     }
 }
 
@@ -194,7 +207,7 @@ struct BrowserTabView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("AADHI Browser").font(.headline)
+                Text("AADHI Browser").font(.custom("Inter-Regular", size: 17, relativeTo: .headline).weight(.semibold))
                 HStack {
                     TextField("Website address", text: $browser.address, prompt: Text("Search or enter an address"))
                         .accessibilityLabel("Website address")
@@ -216,7 +229,7 @@ struct BrowserTabView: View {
                     Spacer()
                     Button("AI workspace") { browser.navigate("https://aadhi.online/") }
                 }
-                Text(browser.status).font(.caption).lineLimit(1).accessibilityIdentifier("browser-status")
+                Text(browser.status).font(.custom("Inter-Regular", size: 12, relativeTo: .caption)).lineLimit(1).accessibilityIdentifier("browser-status")
             }
             .padding(12)
             .background(Color(red: 0.063, green: 0.102, blue: 0.2))

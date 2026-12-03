@@ -29,7 +29,11 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             overview = navigation.get_by_role("link", name="Overview", exact=True)
                             expect(overview.locator("svg")).to_have_attribute("aria-hidden", "true")
                             expect(overview.locator("svg")).to_have_attribute("focusable", "false")
-                            self.assertIn("system-ui", page.locator("body").evaluate("(body) => getComputedStyle(body).fontFamily"))
+                            self.assertTrue(page.evaluate("""async () => {
+                                const faces = await document.fonts.load('650 16px Inter');
+                                return faces.some(face => face.family === 'Inter' && face.status === 'loaded')
+                                    && getComputedStyle(document.body).fontFamily.startsWith('Inter');
+                            }"""))
                             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                             Path("test-reports").mkdir(exist_ok=True)
                             page.screenshot(path=f"test-reports/onboarding-{width}.png", full_page=True)
