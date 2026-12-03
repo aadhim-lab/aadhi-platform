@@ -131,6 +131,11 @@ class AuthenticatedBrowserTests(unittest.TestCase):
     def verify_recurring_schedule(self, page, tower, account):
         page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         drafts = page.locator("#draft")
+        page.get_by_role("button", name="Use inventory reconciliation sample").click()
+        expect(drafts.locator("#draft-agent")).to_have_text("Selected agent: Inventory Management Agent")
+        expect(drafts.locator("textarea")).to_have_value(re.compile(r"SKU-001"))
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.screenshot(path=f"test-reports/inventory-agent-sample-{page.viewport_size['width']}.png")
         page.get_by_role("button", name="Use statistics sample").click()
         expect(drafts.locator("textarea")).to_have_value("[1,2,3]")
         expect(drafts.locator("#draft-agent")).to_have_text("Selected agent: Data Analytics Agent")

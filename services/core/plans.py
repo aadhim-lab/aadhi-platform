@@ -3,7 +3,7 @@ import uuid
 from .storage import connection
 from .identity import require_membership
 from .orchestrator import plan
-from .business_preview import crm_preview, erp_preview
+from .business_preview import crm_preview, erp_preview, inventory_reconciliation
 
 def initialize():
     with connection() as db:
@@ -53,7 +53,7 @@ def manual_step(agent_id,task):
     step={"agent_id":agent_id,"task":task,"status":"proposed"}
     if not task.strip() or factory().prepare({"status":"approved","steps":[step]})["status"]!="ready":
         raise ValueError("Selected agent is unavailable or task is empty")
-    validate={"26":crm_preview,"27":erp_preview,"55":transform_records,"56":numeric_analysis,"57":forecast}.get(agent_id)
+    validate={"26":crm_preview,"27":erp_preview,"30":inventory_reconciliation,"55":transform_records,"56":numeric_analysis,"57":forecast}.get(agent_id)
     if validate:
         validate(task)
     return step

@@ -47,3 +47,37 @@ class RuntimeTests(unittest.TestCase):
             run=runtime.list_runs(uid,tid)[0]
             self.assertEqual(run["status"],"succeeded")
             self.assertEqual(json.loads(run["results"])[1]["forecast"],[8.0,10.0])
+
+    def test_inventory_reconciliation_requires_approval_and_records_item_evidence(self):
+        records = [
+            {"sku": "SKU-001", "expected": 12, "counted": 9},
+            {"sku": "SKU-002", "expected": 4, "counted": 4},
+            {"sku": "SKU-003", "expected": 1, "counted": 3},
+        ]
+        with self.assertRaises(ValueError):
+            plans.manual_step("30", json.dumps([records[0], records[0]]))
+        with self.assertRaises(ValueError):
+            plans.manual_step("30", json.dumps([{"sku": "SKU-001", "expected": True, "counted": 0}]))
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "AADHI_DB_PATH": directory + "/db", "AADHI_DATABASE_URL": "",
+        }):
+            storage.initialize()
+            plans.initialize()
+            runtime.initialize()
+            account = identity.register("inventory@example.test", "long-password-a", "Inventory")
+            uid, tenant = account["user_id"], account["tenant_id"]
+            draft = jobs.create_draft(uid, tenant, "Reconcile inventory snapshot")
+            step = plans.manual_step("30", json.dumps(records))
+            with storage.connection() as db:
+                db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
+                           ("inventory", draft, tenant, json.dumps([step]), "requires_review"))
+            with self.assertRaises(ValueError):
+                runtime.enqueue(uid, tenant, "inventory")
+            plans.review(uid, tenant, "inventory", "approved")
+            runtime.enqueue(uid, tenant, "inventory")
+            self.assertTrue(runtime.run_once())
+            run = runtime.list_runs(uid, tenant)[0]
+            self.assertEqual(run["status"], "succeeded")
+            result = json.loads(run["results"])[0]
+            self.assertEqual(result["counts"], {"matched": 1, "overage": 1, "shortage": 1})
+            self.assertEqual([row["difference"] for row in result["records"]], [-3, 0, 2])
