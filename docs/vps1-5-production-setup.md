@@ -51,3 +51,54 @@ Keep production data, backups and credentials separate from staging and CI. Vali
 5. Keep public DNS cutover and production activation gated on authorized approval, verified rollback, and sign-off for the relevant product release criteria.
 
 The repository currently has no production-wide installer implementing these steps. Production acceptance also needs a cross-host recovery rehearsal, VPS4 isolation evidence and explicit public activation approval.
+
+## Operator walkthrough and evidence
+
+Use a release record with the full Git SHA, previous healthy SHA, operator, UTC timestamp, environment, and test links. Record the host alias and result for each step below. Store backup identifiers and secret references in the operations system.
+
+### Rehearse staging on the existing five hosts
+
+1. From an authorized operations machine, run `bash scripts/preflight_vps.sh`. Resolve inaccessible aliases and unexpected listeners before rollout.
+2. On VPS2, verify `ollama list` includes `qwen3:8b`. From VPS1, establish or verify the existing loopback forward. For a supervised rehearsal with the preconfigured VPS2 alias, run the following in a separate VPS1 terminal and keep it open for the rehearsal.
+
+   ```bash
+   ssh -NT -o BatchMode=yes -o StrictHostKeyChecking=yes \
+     -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+     -L 127.0.0.1:11435:127.0.0.1:11434 aadhi-vps2
+   ```
+
+   Use the configured forward if it already owns port 11435. An unattended deployment needs a supervised, operator-provisioned forward or a private inference route.
+
+3. On VPS1, run the existing staging script from the clean release checkout and retain its revision and readiness output.
+
+   ```bash
+   git rev-parse HEAD
+   bash scripts/deploy_staging.sh
+   curl -fsS --max-time 5 http://127.0.0.1:18082/api/ready
+   docker compose -p aadhi-platform-staging -f docker-compose.yml \
+     -f infra/staging/compose.yml ps
+   ```
+
+4. On VPS5, confirm the integration job and isolated PostgreSQL restore evidence for the same revision. Check the hosted browser workflow and VPS1 deployment step. Keep the CI database, runner identity, and production database independently scoped.
+5. Before enabling VPS3 or VPS4 production work, complete the runtime checks in the next section. The verified VPS1 staging topology keeps its workspace and worker together and uses a staging SQLite volume.
+
+### Distributed production release checks
+
+| Host | Required configuration | Evidence to record |
+|---|---|---|
+| VPS5 | PostgreSQL 16 reachable through private TLS from the two application hosts. Provision independent application, migration and backup credentials. The included PostgreSQL Compose starts a standalone service without a host port. Configure private connectivity and TLS before using it cross-host. | Verified backup and restore into an empty recovery database, access tests from VPS1 and VPS3, and recorded recovery time and backup age. |
+| VPS2 | Ollama serves the approved model through the private route. Configure identical operator-approved model settings on API and workers. | Run `python -m scripts.check_ai_models --model qwen3:8b --samples 5 --timeout-seconds 30 --warmup-timeout-seconds 120` from both approved consumers using their configured route. Record capacity results separately. |
+| VPS3 | Run `python -m services.core.worker` from the same immutable application image as VPS1. Set `AADHI_DATABASE_URL` and the approved `AADHI_AI_*` environment through service secrets. Start with a single queue owner during migration. | Approved background execution with the browser closed, followed by worker restart, retry, cancellation and result verification. |
+| VPS4 | Provision separate browser and build runtime identities and private ingress. The repository supplies a network-isolated static validator via `python -m scripts.validate_artifact --user-id USER --tenant-id TENANT --artifact-id BUNDLE`. Invoke it with an authorized operator identity and a test bundle. | Tenant isolation, resource and egress limits, cleanup, and artifact integrity. The static validator evidence covers source structure. |
+| VPS1 | Run the reviewed application image and production database configuration. Configure public TLS and route `aadhi.io` to `/public/platform.html`, `aadhi.online` to workspace/API, and `aadhi.shop` to `/public/marketplace.html`. | External HTTPS checks, intended home page on each host, same-origin workspace sign-in, tenant isolation and a model-backed business journey. |
+
+The preview Compose files do not inject a production database DSN or split the worker across hosts. Use the production release manifests and secret bindings reviewed for your host network when these are available. Keep public traffic on its current gateway until each enabled product passes the corresponding release gate.
+
+### Cutover and rollback
+
+1. Back up database and gateway configuration. Record the previous image digest and verify its compatibility with the release schema using a restore rehearsal.
+2. Pause queue intake, stop old workers, apply the reviewed database migration, start the new API on the private upstream, and check readiness. Start one new worker and run a controlled workflow. Capture the result and build identifiers before changing public routes.
+3. After activation approval, update the gateway, confirm certificates and domain routes from an external client, and monitor readiness, errors and queue progress.
+4. If a gate fails, pause queue intake and stop the new workers. Restore the previous gateway target and image when schema compatibility has been verified. Incompatible schema recovery uses the rehearsed database restore with writers stopped. Preserve the failed release logs and avoid deleting either environment's persistent volume.
+
+For the **5 December 2026 EOD IST** target, record deployed staging, distributed production readiness, exact visual parity, and platform acceptance separately. Evidence still required includes VPS4 isolation, the distributed recovery rehearsal, all-agent operation coverage, native builds, and public activation sign-off.
