@@ -470,3 +470,6 @@ body[data-page="/applications"] #account-status{margin:0 0 8px}
 .bundle-preview summary{font-weight:700;cursor:pointer;color:var(--accent)}
 .bundle-preview p{font-size:.875rem;margin:8px 0}
 .bundle-preview iframe{display:block;width:100%;height:320px;border:1px solid var(--line);border-radius:8px;background:#fff}
+
+.application-list{grid-template-columns:minmax(0,1fr)}
+.application-item,.bundle-files,.bundle-file,.bundle-preview{min-width:0}

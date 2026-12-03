@@ -295,6 +295,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         preview.get_by_text("Options", exact=True).click()
         preview.get_by_label("Sample field").fill("Preview input")
         expect(preview.get_by_label("Sample field")).to_have_value("Preview input")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         if page.viewport_size["width"] == 1440:
             panel.locator(".bundle-preview").screenshot(path="test-reports/application-static-preview-1440.png")
         page.get_by_role("button", name="CRM Application", exact=False).click()
