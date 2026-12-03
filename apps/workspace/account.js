@@ -669,6 +669,10 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
  const panel=document.createElement('section');panel.className='agent run-panel';
  const title=document.createElement('h3');title.textContent='Execution monitoring';
  const controls=document.createElement('div');controls.className='run-controls';
+ const queryLabel=document.createElement('label');queryLabel.className='run-search';queryLabel.textContent='Find a run';
+ const query=document.createElement('input');query.type='search';query.maxLength=120;
+ query.placeholder='Enter a run or plan ID';queryLabel.append(query);
+ let loadedRows=null;
  const filterLabel=document.createElement('label');filterLabel.textContent='Run status';
  const filter=document.createElement('select');filter.className='run-status';
  for(const [value,label] of [['','All statuses'],['queued','Queued'],['running','Running'],['succeeded','Succeeded'],['failed','Failed'],['cancelled','Cancelled']]){
@@ -692,20 +696,36 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
  async function runs(){
   const current=++request;
   const active=()=>g===generation&&current===request;
+  loadedRows=null;
   runMessage.textContent='Loading runs…';
   results.setAttribute('aria-busy','true');
   try{
    const rows=await api(base+'/runs'+(filter.value?'?status='+encodeURIComponent(filter.value):''));
    if(!active())return;
-   results.replaceChildren();
-   runMessage.textContent=rows.length?'Showing '+rows.length+(rows.length===1?' run':' runs'):filter.value?'No '+filter.value+' runs.':'No execution runs yet.';
-   for(const row of rows){
+   loadedRows=rows;
+   renderRuns();
+  }catch(e){
+   if(active()){results.replaceChildren();runMessage.textContent='Runs unavailable: '+e.message;}
+  }finally{if(active())results.removeAttribute('aria-busy');}
+ }
+ function renderRuns(){
+  if(g!==generation||!loadedRows)return;
+  const term=query.value.trim().toLowerCase();
+  const rows=term?loadedRows.filter(run=>[run.id,run.plan_id].some(id=>id.toLowerCase().includes(term))):loadedRows;
+  results.replaceChildren();
+  runMessage.textContent=rows.length?'Showing '+rows.length+(rows.length===1?' run':' runs'):
+   term?'No loaded runs match this search.':filter.value?'No '+filter.value+' runs.':'No execution runs yet.';
+  for(const row of rows){
     const item=document.createElement('article');item.className='run-card';
     const header=document.createElement('div');header.className='run-card-header';
     const id=document.createElement('h4');id.textContent=row.id;
     const badge=document.createElement('span');badge.className='run-state';badge.dataset.status=row.status;badge.textContent=row.status;
     const progress=document.createElement('p');progress.textContent='Completed steps: '+row.step;
-    header.append(id,badge);item.append(header,progress);
+    const summary=document.createElement('div');summary.className='run-card-identity';
+    const plan=document.createElement('p');plan.className='run-plan-id';plan.textContent='Plan '+row.plan_id;
+    summary.append(id,plan);header.append(summary,badge);
+    progress.className='run-progress';
+    item.append(header,progress);
     if(row.error){
      const error=document.createElement('p');error.textContent=row.error;item.append(error);
     }
@@ -718,6 +738,11 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
       try{
        const steps=JSON.parse(row.results);
        if(!Array.isArray(steps)||!steps.length)throw Error('Missing results');
+       const evidence=button('Download run evidence',()=>{
+        const payload={run_id:row.id,plan_id:row.plan_id,status:row.status,completed_steps:row.step,results:steps};
+        downloadFile('run-'+row.id+'.json',JSON.stringify(payload,null,2),'application/json');
+       });
+       output.append(evidence);
        for(const [index,step] of steps.entries()){
         const heading=document.createElement('h4');heading.textContent='Step '+(index+1);
         const content=document.createElement('pre');content.textContent=JSON.stringify(step,null,2);
@@ -734,10 +759,7 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
      item.append(button('Cancel run',()=>change(base+'/runs/'+encodeURIComponent(row.id)+'/cancel')));
     }
     results.append(item);
-   }
-  }catch(e){
-   if(active()){results.replaceChildren();runMessage.textContent='Runs unavailable: '+e.message;}
-  }finally{if(active())results.removeAttribute('aria-busy');}
+  }
  }
  async function change(path){
   await api(path,'POST');
@@ -745,7 +767,8 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
   await runs();
  }
  filter.onchange=runs;
- controls.append(filterLabel,button('Refresh runs',runs));
+ query.oninput=renderRuns;
+ controls.append(queryLabel,filterLabel,button('Refresh runs',runs));
  if(canManage)controls.append(
   button('Emergency stop',async()=>{
    if(confirm('Cancel active runs and stop new execution for this organization?')){
@@ -802,6 +825,8 @@ function controlPanel(tenant,g){
     navigate('/runs');
     const filter=$('run-content').querySelector('.run-status');
     if(!filter)return;
+    const query=$('run-content').querySelector('.run-search input');
+    if(query)query.value='';
     filter.value=runStatus;filter.dispatchEvent(new Event('change'));filter.focus();
    }
    const runGrid=document.createElement('div');runGrid.className='tower-runs';
