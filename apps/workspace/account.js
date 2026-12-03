@@ -789,7 +789,10 @@ function controlPanel(tenant,g){
  const panel=document.createElement('section');panel.className='agent control-panel';
  const heading=document.createElement('h3');heading.textContent='Customer Control Tower';
  const masthead=document.createElement('div');masthead.className='tower-header';
- const output=document.createElement('div');
+ const intro=document.createElement('div');
+ const description=document.createElement('p');description.textContent='Monitor organization runs, approvals, schedules and AI usage.';
+ intro.append(heading,description);
+ const output=document.createElement('div');output.className='tower-overview';
  const live=document.createElement('p');live.className='tower-live';live.setAttribute('role','status');
  const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.className='control-refresh';refreshButton.textContent='Refresh overview';
  let request=0;
@@ -910,7 +913,7 @@ function controlPanel(tenant,g){
     const metric=document.createElement('article');const number=document.createElement('strong');number.textContent=String(data.counts[key]);const caption=document.createElement('p');caption.textContent=label;metric.append(number,caption);grid.append(metric);
    }
    const execution=document.createElement('div');execution.className='tower-execution';execution.append(distribution,performance);
-   output.append(grid,execution);
+   output.append(grid);
    const usage=data.assistant_usage;
    const usagePanel=document.createElement('section');usagePanel.className='assistant-usage';
    const usageTitle=document.createElement('h4');usageTitle.textContent='AI assistant daily usage';
@@ -957,7 +960,7 @@ function controlPanel(tenant,g){
     const empty=document.createElement('p');empty.textContent='No plans awaiting review.';approvals.append(empty);
    }
    const activity=document.createElement('section');activity.className='tower-activity';
-   const activityTitle=document.createElement('h4');activityTitle.textContent='Runs to watch';
+   const activityTitle=document.createElement('h4');activityTitle.textContent='Execution alerts';
    activity.append(activityTitle);
    if(!data.attention_runs.length){
     const empty=document.createElement('p');empty.textContent='No failed, running, or queued executions.';activity.append(empty);
@@ -969,16 +972,25 @@ function controlPanel(tenant,g){
     const steps=document.createElement('small');steps.textContent=row.step+' completed steps';
     information.append(id,steps);
     const state=document.createElement('span');state.className='run-state';state.dataset.status=row.status;state.textContent=row.status;
-    item.append(information,state);item.onclick=()=>openRuns(row.status);
+    item.append(information,state);item.onclick=()=>openRuns(row.status,row.id);
     activity.append(item);
    }
-   details.append(activity,approvals,schedulePanel,usagePanel);output.append(details);
-   live.textContent='';
+   const recentPanel=document.createElement('section');recentPanel.className='tower-recent';
+   const recentTitle=document.createElement('h4');recentTitle.textContent='Recent executions';
+   recentPanel.append(recentTitle,recent.cloneNode(true));
+   [...recentPanel.querySelectorAll('button')].forEach((button,index)=>{
+    const entry=data.recent_runs[index];
+    button.onclick=()=>openRuns(entry.status,entry.id);
+   });
+   details.append(activity,approvals,recentPanel);output.append(details,execution);
+   const operations=document.createElement('div');operations.className='tower-details tower-operations';
+   operations.append(schedulePanel,usagePanel);output.append(operations);
+   live.textContent='Last updated '+new Intl.DateTimeFormat(undefined,{timeStyle:'short'}).format(new Date());
   }catch(e){if(active()){live.textContent='Overview unavailable: '+e.message;$('workspace-summary-status').textContent=live.textContent;}}
   finally{if(active())refreshButton.disabled=false;}
  }
  live.textContent='Loading overview…';
- refreshButton.onclick=load;masthead.append(heading,refreshButton);panel.append(masthead,live,output);$('tower-content').append(panel);
+ refreshButton.onclick=load;masthead.append(intro,refreshButton);panel.append(masthead,live,output);$('tower-content').append(panel);
  void load();
  return load;
 }
