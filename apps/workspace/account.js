@@ -1,8 +1,9 @@
 (()=> {
 const $=id=>document.getElementById(id);
-let token=null, generation=0, selectedAgent='', refreshOverview=null;
+let token=null, generation=0, selectedAgent='', refreshOverview=null, refreshMonitor=null;
 document.addEventListener('aadhi-route',({detail})=>{
  if(detail.signedIn&&['/workspace','/app'].includes(detail.path))void refreshOverview?.();
+ if(detail.signedIn&&detail.path==='/runs')void refreshMonitor?.();
 });
 const draftAgents=new Map();
 function setSession(signedIn){document.body.dataset.signedIn=String(signedIn);document.dispatchEvent(new Event('aadhi-session'));}
@@ -27,7 +28,7 @@ async function api(path,method='GET',body){
  if(!r.ok){if(r.status===401&&requestToken&&token===requestToken)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
  return r.status===204?null:r.json();
 }
-function reset(){generation++;refreshOverview=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+function reset(){generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
  for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
@@ -754,6 +755,7 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
   button('Resume automation',()=>change(base+'/control/resume'))
  );
  panel.append(title,controls,runMessage,results);$('run-content').append(panel);
+ refreshMonitor=()=>{if(g===generation)return runs();};
  await runs();
 }
 
