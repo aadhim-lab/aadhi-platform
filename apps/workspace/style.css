@@ -451,3 +451,14 @@ body[data-page="/applications"] #account-status{margin:0 0 8px}
 .factory-validation[data-state="static_passed"]{background:#d6f4e7;color:#075d39}
 .factory-validation[data-state="validation_failed"]{background:#fde4e4;color:#7b1818}
 .factory-rail dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+
+.factory-spotlight{background:linear-gradient(120deg,var(--factory-tile),var(--factory-card))}
+.factory-spotlight-body{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.factory-spotlight-body p{margin:4px 0 0;color:var(--muted);font-size:.875rem}
+.factory-spotlight-body button{padding:5px 9px;font-size:.875rem}
+#factory-spotlight-stages{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;padding:0;list-style:none;font-size:.875rem}
+#factory-spotlight-stages li{display:flex;align-items:center;gap:6px}
+#factory-spotlight-stages li::before{content:"";width:8px;height:8px;background:var(--muted);border-radius:50%;flex:none}
+#factory-spotlight-stages li[data-state="complete"]::before,#factory-spotlight-stages li[data-state="static_passed"]::before{background:#1a9f67}
+#factory-spotlight-stages li[data-state="validation_failed"]::before{background:#e45959}
+.factory-validation[data-state="generating"]{background:#dce8ff;color:#163d87}

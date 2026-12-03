@@ -391,9 +391,39 @@ function applicationPanel(tenant,g,updateOverview){
  const list=document.createElement('div');list.className='application-list';
  const activity=document.getElementById('factory-activity-results');
  const activityStatus=document.getElementById('factory-activity-status');
+ const spotlightState=$('factory-spotlight-state');
+ const spotlightBundle=$('factory-spotlight-bundle');
+ const spotlightDetail=$('factory-spotlight-detail');
+ const spotlightInspect=$('factory-spotlight-inspect');
+ const spotlightStages=$('factory-spotlight-stages');
+ const spotlightValidation=$('factory-spotlight-validation');
+ const validationLabels={static_passed:'Passed',validation_failed:'Failed'};
+ let listedBundles;
+ let selectedBundle;
+ let pendingGenerations=0;
+ function showSpotlight(){
+  const bundle=listedBundles?.find(row=>row.id===selectedBundle)??listedBundles?.[0];
+  const generating=pendingGenerations>0;
+  const validation=bundle?.validation_status;
+  spotlightState.dataset.state=generating?'generating':validation??'awaiting';
+  spotlightState.textContent=generating?'Generating source':bundle?validationLabels[validation]??'Awaiting validation':
+   listedBundles===null?'Unavailable':listedBundles?'No bundles':'Loading';
+  spotlightBundle.textContent=generating?'Application source generation':bundle?'Source bundle '+bundle.id.slice(0,8):'Source bundles';
+  spotlightDetail.textContent=generating?'The workspace is waiting for the generation request to finish.':
+   bundle?.validated_at?'Last static check · '+bundle.validated_at+' UTC':bundle?'Source is saved and awaiting a static check.':
+   listedBundles===null?'Refresh applications to retry.':listedBundles?'Generate source from an approved plan.':'';
+  spotlightStages.hidden=generating||!bundle;
+  spotlightValidation.dataset.state=validation??'awaiting';
+  spotlightValidation.textContent=validation==='static_passed'?'Static validation passed':
+   validation==='validation_failed'?'Static validation failed':'Awaiting static validation';
+  spotlightInspect.hidden=generating||!bundle;
+  spotlightInspect.onclick=()=>{if(bundle)inspectBundle(bundle.id);};
+ }
  const counters=['bundle','passed','failed','awaiting'].map(key=>document.getElementById('factory-'+key+'-count'));
  function setCounts(values){counters.forEach((counter,index)=>{counter.textContent=values?.[index]??'—';});}
  function showActivity(rows){
+  listedBundles=rows;
+  showSpotlight();
   activity.replaceChildren();
   setCounts(undefined);
   activityStatus.textContent='Loading source bundle activity…';
@@ -415,7 +445,7 @@ function applicationPanel(tenant,g,updateOverview){
    const state=row.insertCell();
    const badge=document.createElement('span');badge.className='factory-validation';
    badge.dataset.state=bundle.validation_status??'awaiting';
-   badge.textContent={static_passed:'Passed',validation_failed:'Failed'}[bundle.validation_status]??'Awaiting validation';
+   badge.textContent=validationLabels[bundle.validation_status]??'Awaiting validation';
    state.append(badge);
    row.insertCell().textContent=bundle.validated_at?bundle.validated_at+' UTC':'—';
    const inspect=document.createElement('button');inspect.type='button';inspect.textContent='Inspect source';
@@ -428,6 +458,8 @@ function applicationPanel(tenant,g,updateOverview){
  function inspectBundle(id){
   const bundle=list.querySelector('[data-artifact-id="'+CSS.escape(id)+'"]');
   if(!bundle)return false;
+  selectedBundle=id;
+  showSpotlight();
   const review=bundle.querySelector('button');
   review.scrollIntoView({block:'nearest'});
   review.focus({preventScroll:true});
@@ -449,6 +481,8 @@ function applicationPanel(tenant,g,updateOverview){
    showActivity(rows);
    message.textContent=rows.length?'':'No generated applications yet.';
   }catch(e){if(latest()){
+   listedBundles=null;
+   showSpotlight();
    activityStatus.textContent='Source bundle activity unavailable.';
    message.textContent='Applications unavailable: '+e.message;
   }}
@@ -519,6 +553,8 @@ function applicationPanel(tenant,g,updateOverview){
   button.onclick=async()=>{
    if(!active())return;
    button.disabled=true;feedback.textContent='Generating application source…';
+   pendingGenerations++;
+   showSpotlight();
    try{
     const result=await api(base+'/plans/'+encodeURIComponent(planId)+'/artifacts','POST');
     if(active()){
@@ -529,7 +565,11 @@ function applicationPanel(tenant,g,updateOverview){
      if(!inspectBundle(result.id))message.textContent='Source saved. Refresh applications to locate bundle '+result.id+'.';
     }
    }catch(e){if(active())feedback.textContent='Source generation failed: '+e.message;}
-   finally{button.disabled=false;}
+   finally{
+    pendingGenerations--;
+    if(active())showSpotlight();
+    button.disabled=false;
+   }
   };
   control.append(button,feedback);
   return control;

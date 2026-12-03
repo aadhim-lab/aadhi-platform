@@ -239,6 +239,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(page.get_by_role("button", name="CRM Application", exact=False)).to_be_visible()
         expect(page.locator("#factory-bundle-count")).to_have_text("1")
         expect(page.locator("#factory-passed-count")).to_have_text("1")
+        spotlight = page.get_by_role("region", name="Source generation status")
+        expect(spotlight.get_by_role("status")).to_have_text("Passed")
+        expect(spotlight).to_contain_text(bundle["id"][:8])
+        expect(spotlight.get_by_role("list")).to_contain_text("Static validation passed")
         activity = page.get_by_role("table", name="Source bundle activity")
         expect(activity.get_by_text("Passed", exact=True)).to_be_visible()
         activity.get_by_role("button", name=f'Inspect source bundle {bundle["id"]}').click()
@@ -273,6 +277,9 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertEqual(nested_download.value.suggested_filename, "header.js")
         self.assertEqual(nested_download.value.path().read_text(), 'export const title = "Preview";\n')
         expect(panel.get_by_role("heading", name="Generated preview")).to_have_count(0)
+        page.get_by_role("button", name="CRM Application", exact=False).click()
+        expect(page).to_have_url(re.compile(r"/tasks$"))
+        expect(page.locator("#description")).to_have_value(re.compile(r"^Plan a CRM application"))
 
     def verify_member_permissions(self, page, account, email, password):
         tenant, user = account["tenant_id"], account["user_id"]

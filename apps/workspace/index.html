@@ -45,6 +45,16 @@
      <li data-icon="✓"><strong>Inspect &amp; validate</strong><span>Review files and recorded static checks.</span></li>
     </ol>
    </section>
+   <section class="factory-module factory-spotlight" aria-labelledby="factory-spotlight-title">
+    <div class="factory-module-heading"><h2 id="factory-spotlight-title">Source generation status</h2><span id="factory-spotlight-state" class="factory-validation" role="status">Loading</span></div>
+    <div class="factory-spotlight-body">
+     <div><strong id="factory-spotlight-bundle">Source bundles</strong><p id="factory-spotlight-detail"></p></div>
+     <button type="button" id="factory-spotlight-inspect" hidden>Inspect source</button>
+    </div>
+    <ol id="factory-spotlight-stages" aria-label="Selected bundle stages" hidden>
+     <li data-state="complete">Source saved</li><li id="factory-spotlight-validation">Static validation</li>
+    </ol>
+   </section>
    <section class="factory-module factory-activity" aria-labelledby="factory-activity-title">
     <div class="factory-module-heading"><h2 id="factory-activity-title">Source bundle activity</h2><button type="button" data-factory-section="application-content">View all bundles</button></div>
     <p id="factory-activity-status" role="status"></p>
