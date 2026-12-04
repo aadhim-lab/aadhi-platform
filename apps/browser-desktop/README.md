@@ -24,3 +24,19 @@ The separate Windows WebView2 preview lives in `apps/desktop-browser`. Android a
 are separate app targets. The iPhone implementation targets WKWebView. The
 five-platform product goal includes consistent browsing and AADHI workspace
 access, with platform-appropriate packaging and distribution.
+
+## Windows x64 installer
+
+Download `AADHI-Browser-Setup.exe` from the Windows setup artifact in the
+cross-platform desktop browser workflow. Setup installs for the current user
+without administrator access, adds Start Menu and desktop shortcuts, and
+registers AADHI Browser under Installed apps. Close the browser before
+installing a newer build or uninstalling. Uninstall removes the application and
+shortcuts and retains the browser profile.
+
+The main-branch workflow signs and verifies the setup executable when both
+`AADHI_SIGNING_PFX_BASE64` and `AADHI_SIGNING_PFX_PASSWORD` are configured
+with an authorized, exportable Authenticode signing identity. Use an approved
+hardware-backed signing service if the publisher key cannot be exported.
+Without configured credentials the artifact is an unsigned preview. The
+generated uninstaller and bundled binaries are outside this signing step.

@@ -20,7 +20,7 @@ jobs:
           - runner: macos-15
             platform: macos-arm64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: apps/browser-desktop
@@ -66,6 +66,37 @@ jobs:
             sudo chmod 4755 extracted/chrome-sandbox
             xvfb-run -a node packaged-smoke.js
           fi
+      - name: Build Windows x64 setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install nsis --version=3.11 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          & $compiler "/DPRODUCT_VERSION=$version" windows-setup.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
+      - name: Sign Windows setup when a release identity is configured
+        if: runner.os == 'Windows' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          AADHI_SIGNING_PFX_BASE64: ${{ secrets.AADHI_SIGNING_PFX_BASE64 }}
+          AADHI_SIGNING_PFX_PASSWORD: ${{ secrets.AADHI_SIGNING_PFX_PASSWORD }}
+        run: ./sign-windows-setup.ps1
+      - name: Verify Windows setup, shortcuts, installed browser and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./test-windows-setup.ps1
+      - name: Upload Windows installer and installed browser screenshot
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: aadhi-browser-windows-x64-setup
+          path: |
+            apps/browser-desktop/AADHI-Browser-Setup.exe
+            apps/browser-desktop/aadhi-browser-windows-installed.png
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: aadhi-browser-${{ matrix.platform }}-preview

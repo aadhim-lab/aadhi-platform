@@ -5,6 +5,7 @@ const {createServer} = require('node:http');
 const {mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
+const {fileURLToPath} = require('node:url');
 
 
 async function verifyArchive() {
@@ -50,7 +51,9 @@ async function verifyArchive() {
       const response = await fetch(targets, {signal: AbortSignal.timeout(2000)});
       return (await response.json()).find(target => target.url.startsWith('file:'));
     });
-    assert.match(decodeURIComponent(toolbar.url), /\/extracted\/.*resources\/app\/index\.html$/i);
+    const resources = path.resolve(path.dirname(executable),
+      process.platform === 'darwin' ? '../Resources' : 'resources');
+    assert.equal(path.normalize(fileURLToPath(toolbar.url)), path.join(resources, 'app', 'index.html'));
     socket = new WebSocket(toolbar.webSocketDebuggerUrl);
     await once(socket, 'open', {signal: AbortSignal.timeout(10000)});
     let sequence = 0;
