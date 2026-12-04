@@ -31,7 +31,13 @@ try {
         if ($process.ExitCode -ne 0) { throw "Uninstaller exited with $($process.ExitCode)" }
     }
 }
-foreach ($path in @($browser, $uninstaller, $registry) + $shortcuts) {
-    if (Test-Path $path) { throw "Uninstall left an installed item: $path" }
-}
+# NSIS delegates self-removal to a temporary uninstaller process.
+$items = @($browser, $uninstaller, $registry) + $shortcuts
+$deadline = (Get-Date).AddSeconds(30)
+do {
+    $remaining = @($items | Where-Object { Test-Path $_ })
+    if (!$remaining.Count) { break }
+    Start-Sleep -Milliseconds 250
+} while ((Get-Date) -lt $deadline)
+if ($remaining.Count) { throw "Uninstall left installed items: $($remaining -join ', ')" }
 Write-Host 'Installed browser, shortcuts, uninstall registration and removal verified'
