@@ -28,10 +28,16 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
+  ClearErrors
+  RMDir /r "$INSTDIR\app"
+  IfErrors 0 app_removed
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Close AADHI Browser before uninstalling." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  app_removed:
   Delete "$SMPROGRAMS\AADHI Browser.lnk"
   Delete "$DESKTOP\AADHI Browser.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
-  RMDir /r "$INSTDIR\app"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd

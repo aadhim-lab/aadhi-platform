@@ -26,6 +26,13 @@ try {
     node packaged-smoke.js
     if ($LASTEXITCODE -ne 0) { throw 'Installed browser smoke failed' }
 } finally {
+    # Electron renderer processes can outlive the smoke harness's main process.
+    Get-Process electron -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $browser } |
+        ForEach-Object {
+            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+            Wait-Process -Id $_.Id -Timeout 15 -ErrorAction SilentlyContinue
+        }
     if (Test-Path $uninstaller) {
         $process = Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
         if ($process.ExitCode -ne 0) { throw "Uninstaller exited with $($process.ExitCode)" }
