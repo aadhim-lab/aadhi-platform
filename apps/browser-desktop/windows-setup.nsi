@@ -5,7 +5,7 @@ InstallDir "$LOCALAPPDATA\Programs\AADHI Browser"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 Page instfiles
-UninstPage confirm
+UninstPage uninstConfirm
 UninstPage instfiles
 
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AADHIBrowser"
