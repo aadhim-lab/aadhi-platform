@@ -3,7 +3,7 @@ Name "AADHI Browser"
 OutFile "AADHI-Browser-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\AADHI Browser"
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
+SetCompressor zlib
 Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
@@ -21,7 +21,7 @@ Section
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "AADHI"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\app\electron.exe"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$"$INSTDIR\Uninstall.exe$"'
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
 SectionEnd
