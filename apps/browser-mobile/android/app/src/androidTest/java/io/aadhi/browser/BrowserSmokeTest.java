@@ -18,8 +18,12 @@ public class BrowserSmokeTest extends Instrumentation {
             Intent intent = new Intent(getTargetContext(), BrowserActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             BrowserActivity browser = (BrowserActivity) startActivitySync(intent);
+            runOnMainSync(() -> {
+                browser.navigate("https://example.com/");
+                if (browser.page.getUrl() != null) throw new AssertionError("Child Mode allowed an external address");
+            });
             runOnMainSync(() -> browser.page.loadDataWithBaseURL(
-                "https://fixture.invalid/", "<title>AADHI fixture</title><h1>Native browser fixture</h1>",
+                "https://aadhi.online/", "<title>AADHI fixture</title><h1>Native browser fixture</h1>",
                 "text/html", "UTF-8", null));
             String[] title = new String[1];
             for (int attempt = 0; attempt < 100; attempt++) {

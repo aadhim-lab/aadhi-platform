@@ -26,6 +26,7 @@ public class BrowserActivity extends Activity {
     private static final String WORKSPACE = "https://aadhi.online/";
     WebView page;
     private EditText address;
+    private boolean childMode = true;
     private TextView status;
     private LinearLayout pages;
     private final ArrayList<WebView> tabs = new ArrayList<>();
@@ -34,6 +35,11 @@ public class BrowserActivity extends Activity {
     static boolean isWebsite(Uri uri) {
         return "https".equalsIgnoreCase(uri.getScheme()) &&
             uri.getHost() != null && !uri.getHost().isEmpty() && uri.getUserInfo() == null;
+    }
+
+    private static boolean allowedInChildMode(Uri uri) {
+        return isWebsite(uri) && "aadhi.online".equalsIgnoreCase(uri.getHost()) &&
+            (uri.getPort() == -1 || uri.getPort() == 443);
     }
 
     @Override public void onCreate(Bundle state) {
@@ -70,6 +76,21 @@ public class BrowserActivity extends Activity {
         addButton(tabTools, "Close tab", this::closeTab);
         addButton(tabTools, "Bookmarks", this::showBookmarks);
         root.addView(tabTools);
+        Button mode = new Button(this);
+        mode.setText("Child Mode");
+        mode.setOnClickListener(view -> new AlertDialog.Builder(this)
+            .setTitle(childMode ? "Switch to Adult Mode?" : "Switch to Child Mode?")
+            .setMessage("Switching modes closes all tabs.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Switch", (dialog, choice) -> {
+                pages.removeAllViews();
+                for (WebView tab : tabs) tab.destroy();
+                tabs.clear();
+                childMode = !childMode;
+                mode.setText(childMode ? "Child Mode" : "Adult Mode");
+                newTab();
+            }).show());
+        root.addView(mode);
         status = new TextView(this);
         status.setText("Search or enter an HTTPS address");
         root.addView(status);
@@ -77,7 +98,7 @@ public class BrowserActivity extends Activity {
         pages = new LinearLayout(this);
         root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
-        if (state != null) {
+        if (state != null && state.getBoolean("childMode")) {
             int count = Math.min(TAB_LIMIT, state.getInt("tabCount"));
             for (int index = 0; index < count; index++) {
                 WebView restored = createTab();
@@ -101,6 +122,7 @@ public class BrowserActivity extends Activity {
     }
 
     private WebView createTab() {
+        final boolean restricted = childMode;
         WebView page = new WebView(this);
         page.getSettings().setJavaScriptEnabled(true);
         page.getSettings().setDomStorageEnabled(true);
@@ -110,7 +132,14 @@ public class BrowserActivity extends Activity {
         page.setWebChromeClient(new WebChromeClient());
         page.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (restricted) return !allowedInChildMode(request.getUrl());
                 return request.isForMainFrame() && !isWebsite(request.getUrl());
+            }
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(
+                    WebView view, WebResourceRequest request) {
+                if (!restricted || allowedInChildMode(request.getUrl())) return null;
+                return new android.webkit.WebResourceResponse("text/plain", "UTF-8",
+                    new java.io.ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageFinished(WebView view, String url) {
                 if (view == BrowserActivity.this.page && isWebsite(Uri.parse(url))) address.setText(url);
@@ -186,7 +215,7 @@ public class BrowserActivity extends Activity {
         row.addView(button);
     }
 
-    private void navigate(String input) {
+    void navigate(String input) {
         String value = input.trim();
         if (value.isEmpty()) {
             status.setText("Enter an address or search terms.");
@@ -202,6 +231,10 @@ public class BrowserActivity extends Activity {
             status.setText("Enter a valid HTTPS address.");
             return;
         }
+        if (childMode && !allowedInChildMode(uri)) {
+            status.setText("Child Mode allows aadhi.online only.");
+            return;
+        }
         status.setText("");
         page.loadUrl(uri.toString());
         ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
@@ -210,6 +243,7 @@ public class BrowserActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("childMode", childMode);
         state.putInt("tabCount", tabs.size());
         state.putInt("selectedTab", tabs.indexOf(page));
         for (int index = 0; index < tabs.size(); index++) {
