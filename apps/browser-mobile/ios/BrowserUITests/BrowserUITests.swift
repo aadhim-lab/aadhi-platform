@@ -8,8 +8,10 @@ final class BrowserUITests: XCTestCase {
         XCTAssertTrue(address.waitForExistence(timeout: 10))
         address.tap()
         address.typeText("https://example.com/")
-        app.buttons["Go"].tap()
-        XCTAssertTrue(app.staticTexts["Child Mode allows aadhi.online only."].waitForExistence(timeout: 5))
+        app.buttons["browser-go"].tap()
+        let status = app.staticTexts["browser-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertEqual(status.label, "Child Mode allows aadhi.online only.")
     }
 
     func testBrowserRendersHTML() {

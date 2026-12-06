@@ -257,6 +257,7 @@ struct BrowserTabView: View {
                         .submitLabel(.go)
                         .onSubmit { browser.navigate(browser.address) }
                     Button("Go") { browser.navigate(browser.address) }
+                        .accessibilityIdentifier("browser-go")
                 }
                 HStack {
                     Button { browser.web.goBack() } label: { Image(systemName: "chevron.left") }
