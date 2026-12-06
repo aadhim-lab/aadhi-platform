@@ -42,6 +42,7 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   const window = await browser.firstWindow();
   const start = window.getByRole('region', {name: 'Search or browse'});
   await start.waitFor();
+  await window.evaluate(() => window.browser.command('toggle-child-mode'));
   const faceLoaded = await window.evaluate(async () => {
     const faces = await document.fonts.load('500 14px Inter');
     return faces.some(face => face.family === 'Inter' && face.status === 'loaded') &&
@@ -105,6 +106,8 @@ test('browser renders a website and switches between isolated tabs', {timeout: 6
   await browser.close();
   browser = await launch();
   const reopened = await browser.firstWindow();
+  await reopened.locator('#browser-mode').waitFor();
+  await reopened.evaluate(() => window.browser.command('toggle-child-mode'));
   await reopened.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await reopened.locator('#history option', {hasText: 'AADHI local test page'}).waitFor({state: 'attached'});
   await reopened.locator('#bookmarks option', {hasText: 'AADHI local test page'}).waitFor({state: 'attached'});
