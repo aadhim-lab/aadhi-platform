@@ -40,7 +40,9 @@ public class BrowserActivity extends Activity {
         super.onCreate(state);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(16, 26, 51));
+        root.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(20, 27, 67), Color.rgb(56, 36, 95)}));
         LinearLayout urlBar = new LinearLayout(this);
         address = new EditText(this);
         address.setSingleLine(true);
