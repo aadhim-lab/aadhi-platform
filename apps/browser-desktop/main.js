@@ -212,6 +212,7 @@ app.whenReady().then(() => {
         }
         tabs.clear();
         add();
+        publish();
         break;
       case 'new': add(); break;
       case 'workspace': add(workspace); break;
