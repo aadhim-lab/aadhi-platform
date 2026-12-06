@@ -40,3 +40,13 @@ with an authorized, exportable Authenticode signing identity. Use an approved
 hardware-backed signing service if the publisher key cannot be exported.
 Without configured credentials the artifact is an unsigned preview. The
 generated uninstaller and bundled binaries are outside this signing step.
+
+### Desktop browsing modes
+
+Every launch starts in Child Mode. Ordinary browsing requests in the child
+profile are restricted to the exact HTTPS origin `https://aadhi.online`.
+External links and downloads are unavailable. The allowlist limits site access;
+content supplied by the allowed workspace still requires its own controls.
+An explicit mode change closes open tabs and switches the website session.
+Adult Mode allows general browsing. This is a local browsing preference and
+can be changed by anyone with access to the browser.

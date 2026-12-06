@@ -1,3 +1,4 @@
+const mode = document.querySelector('#browser-mode');
 const address = document.querySelector('#address');
 const status = document.querySelector('#status');
 const tabs = document.querySelector('#tabs');
@@ -56,6 +57,8 @@ function renderDownloads(state) {
 }
 
 function render(state) {
+  mode.textContent = state.childMode ? 'Child Mode' : 'Adult Mode';
+  mode.setAttribute('aria-pressed', String(state.childMode));
   renderDownloads(state);
   const current = state.tabs.find(tab => tab.id === state.selected);
   start.hidden = Boolean(current?.url) || state.downloadsOpen;
@@ -92,7 +95,11 @@ async function command(name, input) {
   status.textContent = '';
   try {
     render(await window.browser.command(name, input));
-  } catch {
+  } catch (error) {
+    if (error.message.includes('Site is unavailable in Child Mode.')) {
+      status.textContent = 'Child Mode allows aadhi.online only.';
+      return;
+    }
     status.textContent = name === 'reveal-download'
       ? 'The downloaded file is no longer available.'
       : 'Browser action failed. Check the address or try again.';
@@ -109,6 +116,10 @@ document.querySelector('#start-search').onsubmit = event => {
 for (const button of document.querySelectorAll('[data-command]')) {
   button.onclick = () => {
     if (button.dataset.command === 'clear-history' && !window.confirm('Clear saved browsing history?')) return;
+    if (button === mode && !window.confirm(
+      mode.getAttribute('aria-pressed') === 'true'
+        ? 'Switch to Adult Mode and close all tabs? General web browsing will be enabled.'
+        : 'Switch to Child Mode and close all tabs? Only aadhi.online will be available.')) return;
     void command(button.dataset.command);
   };
 }

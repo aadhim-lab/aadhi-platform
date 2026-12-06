@@ -96,11 +96,16 @@ async function verifyArchive() {
     const screenshot = await command('Page.captureScreenshot', {format: 'png'});
     await writeFile(process.env.AADHI_BROWSER_SCREENSHOT, Buffer.from(screenshot.data, 'base64'));
     const address = JSON.stringify('http://127.0.0.1:' + fixture.address().port);
+    assert.equal(await evaluate("window.browser.command('state').then(state => state.childMode)"), true);
+    assert.equal(await evaluate("window.browser.command('navigate', " + address +
+      ").then(() => false, error => error.message.includes('Child Mode'))"), true);
+    await evaluate("window.browser.command('toggle-child-mode')");
     await evaluate("document.querySelector('#address').value = " + address + "; document.querySelector('#address-bar').requestSubmit()");
     await waitFor(async () => {
       const response = await fetch(targets, {signal: AbortSignal.timeout(2000)});
       return (await response.json()).some(target => target.title === 'Packaged browser fixture');
     });
+    assert.equal(await evaluate("window.browser.command('toggle-child-mode').then(state => state.childMode && state.tabs.length === 1 && !state.tabs[0].url)"), true);
     console.log('Extracted archive rendered its bundled start page and navigated to the local fixture');
   } finally {
     socket?.close();

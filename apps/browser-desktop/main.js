@@ -20,8 +20,21 @@ if (!app.requestSingleInstanceLock()) app.quit();
 app.whenReady().then(() => {
   if (!app.hasSingleInstanceLock()) return;
   const browsing = session.fromPartition('persist:aadhi-browser');
-  browsing.setPermissionCheckHandler(() => false);
-  browsing.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
+  const childBrowsing = session.fromPartition('persist:aadhi-browser-child');
+  const childOrigin = new URL(workspace).origin;
+  const childAllows = value => {
+    const url = website(value);
+    return Boolean(url && new URL(url).origin === childOrigin);
+  };
+  let childMode = true;
+  for (const profile of [browsing, childBrowsing]) {
+    profile.setPermissionCheckHandler(() => false);
+    profile.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
+  }
+  childBrowsing.webRequest.onBeforeRequest((details, respond) => {
+    respond({cancel: !childAllows(details.url)});
+  });
+  childBrowsing.on('will-download', event => event.preventDefault());
 
   const window = new BrowserWindow({
     width: 1180, height: 780, minWidth: 620, minHeight: 360, autoHideMenuBar: true,
@@ -99,12 +112,13 @@ app.whenReady().then(() => {
   }
 
   function state() {
-    return {selected, downloadsOpen, downloadCount: downloads.size,
-      downloads: downloadsOpen ? [...downloads.values()].reverse().map(entry => ({
+    return {selected, childMode, downloadsOpen, downloadCount: childMode ? 0 : downloads.size,
+      downloads: !childMode && downloadsOpen ? [...downloads.values()].reverse().map(entry => ({
         id: entry.id, name: entry.name, status: entry.status, percent: entry.percent,
         canCancel: Boolean(entry.item), canReveal: Boolean(entry.savePath),
       })) : [],
-      bookmarks: [...bookmarks.values()], visited: [...visited.values()].reverse(), tabs: [...tabs].map(([id, view]) => ({
+      bookmarks: [...bookmarks.values()].filter(entry => !childMode || childAllows(entry.url)),
+      visited: [...visited.values()].filter(entry => !childMode || childAllows(entry.url)).reverse(), tabs: [...tabs].map(([id, view]) => ({
       id, title: view.webContents.getTitle() || 'New tab', url: website(view.webContents.getURL()) || '',
       back: view.webContents.navigationHistory.canGoBack(),
       forward: view.webContents.navigationHistory.canGoForward(),
@@ -127,13 +141,17 @@ app.whenReady().then(() => {
 
   function add(target) {
     const id = ++nextId;
-    const view = new WebContentsView({webPreferences: {...preferences, session: browsing}});
+    const limited = childMode;
+    const view = new WebContentsView({webPreferences: {
+      ...preferences, session: limited ? childBrowsing : browsing,
+    }});
     tabs.set(id, view);
     const contents = view.webContents;
     contents.setWindowOpenHandler(() => ({action: 'deny'}));
     for (const event of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {
       contents.on(event, (navigation, url) => {
-        if (!website(typeof url === 'string' ? url : navigation.url)) navigation.preventDefault();
+        const targetURL = typeof url === 'string' ? url : navigation.url;
+        if (limited ? !childAllows(targetURL) : !website(targetURL)) navigation.preventDefault();
       });
     }
     contents.on('did-finish-load', () => {
@@ -185,6 +203,16 @@ app.whenReady().then(() => {
     const current = tabs.get(selected)?.webContents;
     const history = current?.navigationHistory;
     switch (command) {
+      case 'toggle-child-mode':
+        childMode = !childMode;
+        if (childMode) for (const download of downloads.values()) download.item?.cancel();
+        for (const view of tabs.values()) {
+          if (view === tabs.get(selected)) window.contentView.removeChildView(view);
+          view.webContents.close();
+        }
+        tabs.clear();
+        add();
+        break;
       case 'new': add(); break;
       case 'workspace': add(workspace); break;
       case 'select': select(input); break;
@@ -201,6 +229,7 @@ app.whenReady().then(() => {
           ? !/\s/.test(value) && (website(value) || (!value.includes('://') && website('https://' + value)))
           : 'https://duckduckgo.com/?' + new URLSearchParams({q: value});
         if (!url || !current) throw new Error('Enter a valid HTTP or HTTPS address.');
+        if (childMode && !childAllows(url)) throw new Error('Site is unavailable in Child Mode.');
         downloadsOpen = false;
         layout();
         await current.loadURL(url);
@@ -211,10 +240,10 @@ app.whenReady().then(() => {
         layout();
         break;
       case 'cancel-download':
-        downloads.get(input)?.item?.cancel();
+        if (!childMode) downloads.get(input)?.item?.cancel();
         break;
       case 'reveal-download': {
-        const file = downloads.get(input)?.savePath;
+        const file = !childMode && downloads.get(input)?.savePath;
         if (!file || !fs.existsSync(file)) throw new Error('File is no longer available.');
         shell.showItemInFolder(file);
         break;
