@@ -144,6 +144,8 @@ struct BrowserView: View {
                 }
             }
             .padding(12)
+            .tint(Color(red: 0.67, green: 0.59, blue: 1.0))
+            .background(Color(red: 0.07, green: 0.09, blue: 0.23))
             BrowserTabView(browser: tabs[selected]).id(ObjectIdentifier(tabs[selected]))
         }
         .sheet(isPresented: $showBookmarks) {
@@ -232,7 +234,7 @@ struct BrowserTabView: View {
                 Text(browser.status).font(.custom("Inter-Regular", size: 12, relativeTo: .caption)).lineLimit(1).accessibilityIdentifier("browser-status")
             }
             .padding(12)
-            .background(Color(red: 0.063, green: 0.102, blue: 0.2))
+            .background(LinearGradient(colors: [Color(red: 0.10, green: 0.13, blue: 0.31), Color(red: 0.23, green: 0.15, blue: 0.39)], startPoint: .topLeading, endPoint: .bottomTrailing))
             .environment(\.colorScheme, .dark)
             BrowserPage(web: browser.web)
         }

@@ -10,7 +10,7 @@
 <body>
   <header class="chrome">
     <nav aria-label="Browser tabs" class="tab-strip">
-      <span class="brand">AADHI</span>
+      <span class="brand"><img src="aadhi-wordmark.png" alt="AADHI"> AI Browser</span>
       <div id="tabs"></div>
       <button data-command="new" class="icon" aria-label="New tab" title="New tab">+</button>
       <button data-command="close" class="icon" aria-label="Close tab" title="Close tab">×</button>
@@ -39,11 +39,15 @@
       <div class="start-card">
         <img src="aadhi-wordmark.png" alt="AADHI">
         <h1 id="start-title">Search or browse</h1>
+        <p class="start-description">Browse the web or open your AADHI workspace.</p>
         <form id="start-search">
           <input id="start-query" type="text" aria-label="Search or enter an address" placeholder="Search or enter an address" required>
           <button class="primary">Go</button>
         </form>
-        <button data-command="workspace">Open AI Workspace</button>
+        <div class="start-actions">
+          <button data-command="workspace">Open AI Workspace</button>
+          <button data-command="toggle-downloads">View downloads</button>
+        </div>
       </div>
     </section>
     <section id="downloads" aria-labelledby="downloads-title" hidden>
