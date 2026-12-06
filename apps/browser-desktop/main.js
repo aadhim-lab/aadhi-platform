@@ -158,7 +158,7 @@ app.whenReady().then(() => {
       });
     }
     window.contentView.addChildView(view);
-    const target = new URL(workspace);
+    const target = new URL('/app', workspace);
     target.searchParams.set('open-assistant', '1');
     void contents.loadURL(target.href).catch(() => {});
   }
