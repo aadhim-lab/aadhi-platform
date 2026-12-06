@@ -25,9 +25,14 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
     @Published var address = ""
     @Published private(set) var title = "New tab"
     @Published var status = "Search or enter an HTTPS address"
-    let web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+    let web: WKWebView
+    private let childMode: Bool
 
-    override init() {
+    init(childMode: Bool = true) {
+        self.childMode = childMode
+        let configuration = WKWebViewConfiguration()
+        if childMode { configuration.websiteDataStore = .nonPersistent() }
+        web = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         web.navigationDelegate = self
     }
@@ -35,6 +40,11 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
     fileprivate func isWebsite(_ url: URL) -> Bool {
         url.scheme?.lowercased() == "https" && !(url.host?.isEmpty ?? true) &&
             url.user == nil && url.password == nil
+    }
+
+    private func permits(_ url: URL) -> Bool {
+        isWebsite(url) && (!childMode ||
+            (url.host?.lowercased() == "aadhi.online" && (url.port == nil || url.port == 443)))
     }
 
     func navigate(_ value: String) {
@@ -64,6 +74,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
             status = "Enter a valid HTTPS address."
             return
         }
+        guard permits(url) else { status = "Child Mode allows aadhi.online only."; return }
         status = "Loading…"
         web.load(URLRequest(url: url))
     }
@@ -73,7 +84,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         if url.absoluteString == "about:blank" {
             decisionHandler(.allow)
-        } else if isWebsite(url) {
+        } else if permits(url) {
             if action.targetFrame == nil {
                 decisionHandler(.cancel)
                 if action.navigationType == .linkActivated { view.load(action.request) }
@@ -82,6 +93,15 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
             }
         } else {
             decisionHandler(.cancel)
+        }
+    }
+
+    func webView(_ view: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if childMode, let url = response.response.url, !permits(url), url.absoluteString != "about:blank" {
+            decisionHandler(.cancel)
+        } else {
+            decisionHandler(.allow)
         }
     }
 
@@ -103,6 +123,8 @@ struct BrowserView: View {
     @State private var selected = 0
     @State private var initializedFixture = false
     @State private var showBookmarks = false
+    @State private var childMode = true
+    @State private var confirmMode = false
     @AppStorage("browserBookmarks") private var bookmarkData = Data()
 
     private var bookmarks: [URL] {
@@ -134,19 +156,34 @@ struct BrowserView: View {
                 .accessibilityLabel("Bookmarks")
                 Spacer()
                 Button("New tab") {
-                    tabs.append(BrowserModel())
+                    tabs.append(BrowserModel(childMode: childMode))
                     selected = tabs.count - 1
                 }.disabled(tabs.count >= 12)
                 Button("Close tab") {
                     tabs.remove(at: selected)
-                    if tabs.isEmpty { tabs.append(BrowserModel()) }
+                    if tabs.isEmpty { tabs.append(BrowserModel(childMode: childMode)) }
                     selected = min(selected, tabs.count - 1)
                 }
             }
             .padding(12)
             .tint(Color(red: 0.67, green: 0.59, blue: 1.0))
             .background(Color(red: 0.07, green: 0.09, blue: 0.23))
+            Button(childMode ? "Child Mode" : "Adult Mode") { confirmMode = true }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .background(Color(red: 0.07, green: 0.09, blue: 0.23))
             BrowserTabView(browser: tabs[selected]).id(ObjectIdentifier(tabs[selected]))
+        }
+        .confirmationDialog(childMode ? "Switch to Adult Mode?" : "Switch to Child Mode?",
+                            isPresented: $confirmMode, titleVisibility: .visible) {
+            Button("Switch") {
+                childMode.toggle()
+                selected = 0
+                tabs = [BrowserModel(childMode: childMode)]
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Switching modes closes all tabs.")
         }
         .sheet(isPresented: $showBookmarks) {
             NavigationStack {
@@ -182,7 +219,7 @@ struct BrowserView: View {
                 initializedFixture = true
                 tabs[0].web.loadHTMLString(
                     "<title>AADHI fixture</title><h1>Native browser fixture</h1>",
-                    baseURL: URL(string: "https://fixture.invalid/"))
+                    baseURL: URL(string: "https://aadhi.online/"))
             }
             #endif
         }
