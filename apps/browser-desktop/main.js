@@ -43,6 +43,7 @@ app.whenReady().then(() => {
   const tabs = new Map();
   const downloads = new Map();
   let downloadsOpen = false;
+  let assistantView;
   let nextDownloadId = 0;
 
   function trackDownload(_event, item) {
@@ -107,12 +108,15 @@ app.whenReady().then(() => {
   function layout() {
     const [width, height] = window.getContentSize();
     const view = tabs.get(selected);
-    view?.setBounds({x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight)});
+    const sideWidth = assistantView ? Math.min(420, Math.floor(width * 0.48)) : 0;
+    const bodyHeight = Math.max(0, height - headerHeight);
+    view?.setBounds({x: 0, y: headerHeight, width: width - sideWidth, height: bodyHeight});
+    assistantView?.setBounds({x: width - sideWidth, y: headerHeight, width: sideWidth, height: bodyHeight});
     view?.setVisible(!downloadsOpen && Boolean(website(view.webContents.getURL())));
   }
 
   function state() {
-    return {selected, childMode, downloadsOpen, downloadCount: childMode ? 0 : downloads.size,
+    return {selected, childMode, assistantOpen: Boolean(assistantView), downloadsOpen, downloadCount: childMode ? 0 : downloads.size,
       downloads: !childMode && downloadsOpen ? [...downloads.values()].reverse().map(entry => ({
         id: entry.id, name: entry.name, status: entry.status, percent: entry.percent,
         canCancel: Boolean(entry.item), canReveal: Boolean(entry.savePath),
@@ -128,6 +132,35 @@ app.whenReady().then(() => {
     if (window.isDestroyed()) return;
     layout();
     window.webContents.send('browser:state', state());
+  }
+
+  function closeAssistant() {
+    if (!assistantView) return;
+    window.contentView.removeChildView(assistantView);
+    assistantView.webContents.close();
+    assistantView = undefined;
+  }
+
+  function toggleAssistant() {
+    if (assistantView) {
+      closeAssistant();
+      return;
+    }
+    const view = new WebContentsView({webPreferences: {
+      ...preferences, session: childMode ? childBrowsing : browsing,
+    }});
+    assistantView = view;
+    const contents = view.webContents;
+    contents.setWindowOpenHandler(() => ({action: 'deny'}));
+    for (const name of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {
+      contents.on(name, (event, url) => {
+        if (!childAllows(typeof url === 'string' ? url : event.url)) event.preventDefault();
+      });
+    }
+    window.contentView.addChildView(view);
+    const target = new URL('/app', workspace);
+    target.searchParams.set('open-assistant', '1');
+    void contents.loadURL(target.href).catch(() => {});
   }
 
   function select(id) {
@@ -193,6 +226,7 @@ app.whenReady().then(() => {
   window.once('closed', () => {
     ipcMain.removeHandler('browser:command');
     browsing.removeListener('will-download', trackDownload);
+    assistantView?.webContents.close();
     for (const view of tabs.values()) view.webContents.close();
   });
 
@@ -203,7 +237,12 @@ app.whenReady().then(() => {
     const current = tabs.get(selected)?.webContents;
     const history = current?.navigationHistory;
     switch (command) {
+      case 'toggle-assistant':
+        toggleAssistant();
+        publish();
+        break;
       case 'toggle-child-mode':
+        closeAssistant();
         childMode = !childMode;
         if (childMode) for (const download of downloads.values()) download.item?.cancel();
         for (const view of tabs.values()) {

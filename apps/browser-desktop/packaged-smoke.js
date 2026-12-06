@@ -95,6 +95,10 @@ async function verifyArchive() {
     }
     const screenshot = await command('Page.captureScreenshot', {format: 'png'});
     await writeFile(process.env.AADHI_BROWSER_SCREENSHOT, Buffer.from(screenshot.data, 'base64'));
+    await evaluate("document.querySelector('#assistant-toggle').click()");
+    await waitFor(() => evaluate("document.querySelector('#assistant-toggle').getAttribute('aria-pressed') === 'true'"));
+    await evaluate("document.querySelector('#assistant-toggle').click()");
+    await waitFor(() => evaluate("document.querySelector('#assistant-toggle').getAttribute('aria-pressed') === 'false'"));
     const address = JSON.stringify('http://127.0.0.1:' + fixture.address().port);
     assert.equal(await evaluate("window.browser.command('state').then(state => state.childMode)"), true);
     assert.equal(await evaluate("window.browser.command('navigate', " + address +

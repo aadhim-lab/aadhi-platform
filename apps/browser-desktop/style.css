@@ -113,3 +113,6 @@ h1 { margin: 0; font-size: clamp(20px, 2.2vw, 28px); }
 .start-actions button { background: #202859; color: #f5f4ff; border-color: #65649b; }
 .start-actions button:hover { background: #3b377f; }
 @media (max-width: 720px) { .brand img { display: none; } }
+
+body.assistant-open main { right: min(420px, 48vw); }
+#assistant-toggle[aria-pressed="true"] { background: var(--active); border-color: var(--focus); }

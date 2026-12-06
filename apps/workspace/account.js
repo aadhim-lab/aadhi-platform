@@ -1271,6 +1271,7 @@ async function browserPanel(tenant,g,updateOverview){
  close.onclick=()=>assistant.close();
  assistant.append(close);
  $('assistant-tools').append(launcher,assistant);
+ if(new URLSearchParams(location.search).get('open-assistant')==='1')assistant.showModal();
  shell.append(viewport);
  const controls=document.createElement('div');controls.className='browser-controls';
  const output=document.createElement('div');output.setAttribute('aria-live','polite');

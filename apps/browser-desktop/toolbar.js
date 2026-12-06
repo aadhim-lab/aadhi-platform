@@ -57,6 +57,8 @@ function renderDownloads(state) {
 }
 
 function render(state) {
+  document.body.classList.toggle('assistant-open', state.assistantOpen);
+  document.querySelector('#assistant-toggle').setAttribute('aria-pressed', String(state.assistantOpen));
   mode.textContent = state.childMode ? 'Child Mode' : 'Adult Mode';
   mode.setAttribute('aria-pressed', String(state.childMode));
   renderDownloads(state);
