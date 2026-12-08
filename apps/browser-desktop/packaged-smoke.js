@@ -103,7 +103,11 @@ async function verifyArchive() {
     assert.equal(await evaluate("window.browser.command('state').then(state => state.childMode)"), true);
     assert.equal(await evaluate("window.browser.command('navigate', " + address +
       ").then(() => false, error => error.message.includes('Child Mode'))"), true);
-    await evaluate("window.browser.command('toggle-child-mode')");
+    await evaluate("window.browser.command('set-parent-pin', '602193')");
+    assert.equal(await evaluate("window.browser.command('state').then(state => state.parentPinSet)"), true);
+    assert.equal(await evaluate("window.browser.command('toggle-child-mode').then(() => false, error => error.message.includes('parent PIN'))"), true);
+    assert.equal(await evaluate("window.browser.command('toggle-child-mode', '111111').then(() => false, error => error.message.includes('incorrect'))"), true);
+    await waitFor(() => evaluate("window.browser.command('toggle-child-mode', '602193').then(state => !state.childMode, () => false)"));
     await evaluate("document.querySelector('#address').value = " + address + "; document.querySelector('#address-bar').requestSubmit()");
     await waitFor(async () => {
       const response = await fetch(targets, {signal: AbortSignal.timeout(2000)});

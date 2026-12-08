@@ -17,6 +17,7 @@
       <button type="button" id="browser-mode" data-command="toggle-child-mode"
         aria-pressed="true" title="Child Mode allows only aadhi.online. Switching mode closes all tabs.">Child Mode</button>
       <button type="button" id="assistant-toggle" data-command="toggle-assistant" aria-pressed="false">AI Assistant</button>
+      <button id="parent-pin-settings" type="button" hidden>Set parent PIN</button>
       <select id="theme" aria-label="Appearance">
         <option value="system">System theme</option>
         <option value="light">Light</option>
@@ -61,5 +62,17 @@
       </div>
     </section>
   </main>
+  <dialog id="parent-pin-dialog" aria-labelledby="parent-pin-title">
+    <form id="parent-pin-form">
+      <h2 id="parent-pin-title">Parent PIN</h2>
+      <label>PIN <input id="parent-pin-input" type="password" inputmode="numeric" autocomplete="off"
+        pattern="[0-9]{6,12}" minlength="6" maxlength="12" required></label>
+      <label id="parent-pin-confirm-label">Confirm PIN <input id="parent-pin-confirm" type="password"
+        inputmode="numeric" autocomplete="off" maxlength="12"></label>
+      <p id="parent-pin-feedback" role="status"></p>
+      <button type="button" id="parent-pin-cancel">Cancel</button>
+      <button class="primary">Continue</button>
+    </form>
+  </dialog>
 </body>
 </html>
