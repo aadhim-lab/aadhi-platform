@@ -83,12 +83,16 @@ public class BrowserActivity extends Activity {
         setupPin.setVisibility(pinRecord() == null ? android.view.View.VISIBLE : android.view.View.GONE);
         setupPin.setOnClickListener(view -> promptPin(true, () -> setupPin.setVisibility(android.view.View.GONE)));
         mode.setOnClickListener(view -> {
-            if (childMode && pinRecord() != null) {
-                promptPin(false, () -> switchMode(mode));
+            if (childMode) {
+                if (pinRecord() == null) {
+                    status.setText("Set a parent PIN before switching to Adult Mode.");
+                } else {
+                    promptPin(false, () -> switchMode(mode));
+                }
                 return;
             }
             new AlertDialog.Builder(this)
-                .setTitle(childMode ? "Switch to Adult Mode?" : "Switch to Child Mode?")
+                .setTitle("Switch to Child Mode?")
                 .setMessage("Switching modes closes all tabs.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Switch", (dialog, choice) -> switchMode(mode)).show();

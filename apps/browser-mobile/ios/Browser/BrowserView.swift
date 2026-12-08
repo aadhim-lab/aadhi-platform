@@ -260,8 +260,13 @@ struct BrowserView: View {
             .background(Color(red: 0.07, green: 0.09, blue: 0.23))
             HStack {
                 Button(childMode ? "Child Mode" : "Adult Mode") {
-                    if childMode && hasPin { openPin(setup: false) }
-                    else { confirmMode = true }
+                    if !childMode {
+                        confirmMode = true
+                    } else if hasPin {
+                        openPin(setup: false)
+                    } else {
+                        tabs[selected].status = "Set a parent PIN before switching to Adult Mode."
+                    }
                 }
                 if !hasPin { Button("Set parent PIN") { openPin(setup: true) } }
             }
@@ -270,7 +275,7 @@ struct BrowserView: View {
             .background(Color(red: 0.07, green: 0.09, blue: 0.23))
             BrowserTabView(browser: tabs[selected]).id(ObjectIdentifier(tabs[selected]))
         }
-        .confirmationDialog(childMode ? "Switch to Adult Mode?" : "Switch to Child Mode?",
+        .confirmationDialog("Switch to Child Mode?",
                             isPresented: $confirmMode, titleVisibility: .visible) {
             Button("Switch") { switchMode() }
             Button("Cancel", role: .cancel) {}
