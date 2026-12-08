@@ -48,14 +48,26 @@ async function verifyArchive() {
 
     const targets = 'http://' + new URL(debuggingURL).host + '/json/list';
     const toolbar = await waitFor(async () => {
-      const response = await fetch(targets, {signal: AbortSignal.timeout(2000)});
-      return (await response.json()).find(target => target.url.startsWith('file:'));
+      try {
+        const response = await fetch(targets, {signal: AbortSignal.timeout(2000)});
+        if (!response.ok) return undefined;
+        return (await response.json()).find(target => target.url.startsWith('file:'));
+      } catch (error) {
+        if (error.name === 'TimeoutError' || error instanceof TypeError) return undefined;
+        throw error;
+      }
     });
     const resources = path.resolve(path.dirname(executable),
       process.platform === 'darwin' ? '../Resources' : 'resources');
     assert.equal(path.normalize(fileURLToPath(toolbar.url)), path.join(resources, 'app', 'index.html'));
-    socket = new WebSocket(toolbar.webSocketDebuggerUrl);
-    await once(socket, 'open', {signal: AbortSignal.timeout(10000)});
+    const toolbarDebugger = new URL(toolbar.webSocketDebuggerUrl);
+    toolbarDebugger.host = new URL(debuggingURL).host;
+    socket = new WebSocket(toolbarDebugger);
+    try {
+      await once(socket, 'open', {signal: AbortSignal.timeout(20000)});
+    } catch (error) {
+      throw new Error('Could not attach to the packaged toolbar: ' + output, {cause: error});
+    }
     let sequence = 0;
     function command(method, params = {}) {
       const id = ++sequence;
