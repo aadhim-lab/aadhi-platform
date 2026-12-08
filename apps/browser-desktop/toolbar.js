@@ -68,7 +68,8 @@ function render(state) {
   parentPinSet = state.parentPinSet;
   pinSettings.hidden = !state.childMode || parentPinSet;
   document.body.classList.toggle('assistant-open', state.assistantOpen);
-  for (const toggle of document.querySelectorAll('[data-command="toggle-assistant"]')) {
+  document.querySelector('#assistant-panel').hidden = !state.assistantOpen;
+  for (const toggle of document.querySelectorAll('[data-command="toggle-assistant"][aria-pressed]')) {
     toggle.setAttribute('aria-pressed', String(state.assistantOpen));
   }
   mode.textContent = state.childMode ? 'Child Mode' : 'Adult Mode';

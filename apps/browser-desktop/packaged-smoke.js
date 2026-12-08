@@ -97,8 +97,10 @@ async function verifyArchive() {
     await writeFile(process.env.AADHI_BROWSER_SCREENSHOT, Buffer.from(screenshot.data, 'base64'));
     await evaluate("document.querySelector('#start-assistant').click()");
     await waitFor(() => evaluate("document.querySelector('#assistant-toggle').getAttribute('aria-pressed') === 'true'"));
-    await evaluate("document.querySelector('#assistant-toggle').click()");
-    await waitFor(() => evaluate("document.querySelector('#assistant-toggle').getAttribute('aria-pressed') === 'false'"));
+    assert.equal(await evaluate("document.querySelector('#assistant-panel').hidden"), false);
+    await evaluate("document.querySelector('#assistant-close').click()");
+    await waitFor(() => evaluate("document.querySelector('#assistant-panel').hidden"));
+    assert.equal(await evaluate("document.querySelector('#assistant-toggle').getAttribute('aria-pressed')"), 'false');
     const beforeShortcut = await evaluate("window.browser.command('state').then(state => state.tabs.length)");
     await evaluate("document.querySelector('[data-command=workspace-agents]').click()");
     await waitFor(() => evaluate("window.browser.command('state').then(state => state.tabs.length)")

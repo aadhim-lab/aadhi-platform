@@ -168,6 +168,23 @@ body.assistant-open .start-actions { grid-template-columns: repeat(3, minmax(0, 
 @media (max-width: 720px) { .brand img { display: none; } }
 
 body.assistant-open main { right: min(420px, 48vw); }
+#assistant-panel {
+  position: absolute;
+  inset: var(--header-height) 0 0 auto;
+  width: min(420px, 48vw);
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+}
+.assistant-heading {
+  height: 50px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.assistant-heading img { width: 54px; height: 26px; object-fit: contain; }
+.assistant-heading h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; }
 #assistant-toggle[aria-pressed="true"] { background: var(--active); border-color: var(--focus); }
 
 #parent-pin-dialog {

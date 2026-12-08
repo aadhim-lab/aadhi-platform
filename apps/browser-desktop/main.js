@@ -5,6 +5,7 @@ const {randomBytes, scryptSync, timingSafeEqual} = require('node:crypto');
 
 const workspace = 'https://aadhi.online/';
 const headerHeight = 133;
+const assistantHeaderHeight = 50;
 const preferences = {sandbox: true, contextIsolation: true, nodeIntegration: false};
 
 function website(value) {
@@ -126,7 +127,12 @@ app.whenReady().then(() => {
     const sideWidth = assistantView ? Math.min(420, Math.floor(width * 0.48)) : 0;
     const bodyHeight = Math.max(0, height - headerHeight);
     view?.setBounds({x: 0, y: headerHeight, width: width - sideWidth, height: bodyHeight});
-    assistantView?.setBounds({x: width - sideWidth, y: headerHeight, width: sideWidth, height: bodyHeight});
+    assistantView?.setBounds({
+      x: width - sideWidth + 1,
+      y: headerHeight + assistantHeaderHeight,
+      width: sideWidth - 1,
+      height: Math.max(0, bodyHeight - assistantHeaderHeight),
+    });
     assistantView?.setVisible(!pinDialogOpen);
     view?.setVisible(!pinDialogOpen && !downloadsOpen && Boolean(website(view.webContents.getURL())));
   }
