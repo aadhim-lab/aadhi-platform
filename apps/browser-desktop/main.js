@@ -33,6 +33,7 @@ app.whenReady().then(() => {
   let parentPin;
   let pinUnavailable = false;
   let retryAfter = 0;
+  let pinDialogOpen = false;
   try {
     const saved = JSON.parse(fs.readFileSync(pinPath, 'utf8'));
     if (!/^[0-9a-f]{32}$/.test(saved.salt) || !/^[0-9a-f]{64}$/.test(saved.hash))
@@ -126,7 +127,8 @@ app.whenReady().then(() => {
     const bodyHeight = Math.max(0, height - headerHeight);
     view?.setBounds({x: 0, y: headerHeight, width: width - sideWidth, height: bodyHeight});
     assistantView?.setBounds({x: width - sideWidth, y: headerHeight, width: sideWidth, height: bodyHeight});
-    view?.setVisible(!downloadsOpen && Boolean(website(view.webContents.getURL())));
+    assistantView?.setVisible(!pinDialogOpen);
+    view?.setVisible(!pinDialogOpen && !downloadsOpen && Boolean(website(view.webContents.getURL())));
   }
 
   function state() {
@@ -254,6 +256,10 @@ app.whenReady().then(() => {
       case 'toggle-assistant':
         toggleAssistant();
         publish();
+        break;
+      case 'parent-pin-dialog':
+        pinDialogOpen = input === true;
+        layout();
         break;
       case 'set-parent-pin': {
         if (!childMode || parentPin || pinUnavailable) throw new Error('Parent PIN is already configured or unavailable.');

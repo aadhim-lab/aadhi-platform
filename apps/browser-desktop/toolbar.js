@@ -117,7 +117,9 @@ async function command(name, input) {
       : 'Browser action failed. Check the address or try again.';
   }
 }
-function openPinDialog(setup) {
+async function openPinDialog(setup) {
+  if (pinDialog.open) return;
+  await window.browser.command('parent-pin-dialog', true);
   settingPin = setup;
   pinForm.reset();
   pinFeedback.textContent = '';
@@ -128,7 +130,10 @@ function openPinDialog(setup) {
 }
 pinSettings.onclick = () => openPinDialog(true);
 document.querySelector('#parent-pin-cancel').onclick = () => pinDialog.close();
-pinDialog.addEventListener('close', () => pinForm.reset());
+pinDialog.addEventListener('close', () => {
+  pinForm.reset();
+  void command('parent-pin-dialog', false);
+});
 pinForm.onsubmit = async event => {
   event.preventDefault();
   if (settingPin && pinInput.value !== pinConfirm.value) {
