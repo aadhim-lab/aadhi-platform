@@ -16,16 +16,17 @@ final class BrowserUITests: XCTestCase {
 
     func testParentPINProtectsAdultMode() {
         let app = XCUIApplication()
+        app.launchArguments = ["--smoke-parent-pin"]
         app.launch()
         let setup = app.buttons["Set parent PIN"]
-        if setup.exists {
-            setup.tap()
-            let field = app.secureTextFields["Parent PIN"]
-            XCTAssertTrue(field.waitForExistence(timeout: 5))
-            field.tap()
-            field.typeText("602193")
-            app.buttons["Save PIN"].tap()
-        }
+        XCTAssertTrue(setup.waitForExistence(timeout: 10))
+        setup.tap()
+        let setupField = app.secureTextFields["Parent PIN"]
+        XCTAssertTrue(setupField.waitForExistence(timeout: 10))
+        setupField.tap()
+        setupField.typeText("602193")
+        app.buttons["Save PIN"].tap()
+        XCTAssertTrue(NSPredicate(format: "exists == false").evaluate(with: setupField), app.debugDescription)
         let child = app.buttons["Child Mode"]
         XCTAssertTrue(child.waitForExistence(timeout: 5))
         child.tap()
@@ -35,9 +36,16 @@ final class BrowserUITests: XCTestCase {
         XCTAssertTrue(child.exists)
         child.tap()
         field.tap()
+        field.typeText("000000")
+        app.buttons["Unlock"].tap()
+        XCTAssertTrue(app.staticTexts["Incorrect parent PIN."].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["Cancel"].tap()
+        child.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
         field.typeText("602193")
         app.buttons["Unlock"].tap()
-        XCTAssertTrue(app.buttons["Adult Mode"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Adult Mode"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
     func testBrowserRendersHTML() {

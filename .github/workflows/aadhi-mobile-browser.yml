@@ -51,7 +51,7 @@ jobs:
             adb shell am instrument -w io.aadhi.browser.test/io.aadhi.browser.BrowserSmokeTest | tee android-smoke.txt
             grep -F 'AADHI Android smoke passed' android-smoke.txt
   ios:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     defaults:
       run:

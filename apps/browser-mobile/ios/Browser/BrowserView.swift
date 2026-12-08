@@ -120,6 +120,14 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
 }
 
 private enum BrowserParentPIN {
+    #if DEBUG && targetEnvironment(simulator)
+    // UI automation runs an unsigned simulator app with a disposable PIN store.
+    private static var fixturePIN: Data?
+    private static var usesFixture: Bool {
+        ProcessInfo.processInfo.arguments.contains("--smoke-parent-pin")
+    }
+    #endif
+
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "io.aadhi.browser.parent-controls",
@@ -127,6 +135,11 @@ private enum BrowserParentPIN {
     }
 
     static func read() -> (OSStatus, Data?) {
+        #if DEBUG && targetEnvironment(simulator)
+        if usesFixture {
+            return (fixturePIN == nil ? errSecItemNotFound : errSecSuccess, fixturePIN)
+        }
+        #endif
         var request = query
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -136,6 +149,13 @@ private enum BrowserParentPIN {
     }
 
     static func save(_ pin: String) -> OSStatus {
+        #if DEBUG && targetEnvironment(simulator)
+        if usesFixture {
+            guard fixturePIN == nil else { return errSecDuplicateItem }
+            fixturePIN = Data(pin.utf8)
+            return errSecSuccess
+        }
+        #endif
         var request = query
         request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         request[kSecValueData as String] = Data(pin.utf8)
