@@ -63,6 +63,10 @@ final class BrowserUITests: XCTestCase {
         let fixture = app.webViews.staticTexts["Native browser fixture"].firstMatch
         XCTAssertTrue(fixture.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(app.buttons["AI workspace"].exists)
+        app.buttons["AI Assistant"].tap()
+        XCTAssertFalse(fixture.exists)
+        app.buttons["Close tab"].tap()
+        XCTAssertTrue(fixture.waitForExistence(timeout: 10))
         app.buttons["Bookmarks"].tap()
         app.buttons["Bookmark current page"].tap()
         XCTAssertTrue(app.buttons["https://aadhi.online/"].exists)
