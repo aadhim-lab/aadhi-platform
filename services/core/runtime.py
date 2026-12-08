@@ -8,7 +8,7 @@ from .storage import connection
 from .identity import require_membership
 from .agent_factory import AgentFactory, Capability
 from .ai_gateway import generate
-from .business_preview import crm_preview, erp_preview, inventory_reconciliation
+from .business_preview import crm_preview, erp_preview, inventory_reconciliation, purchase_order_receipts
 
 def analyze(task):
     return {"analysis":generate([{"role":"system","content":"Analyze requirements. Return scope, constraints, acceptance criteria and open questions. Do not execute actions."},{"role":"user","content":task}])}
@@ -60,7 +60,7 @@ def forecast(task):
     return {"scope":"linear_trend_baseline","history_count":len(values),"forecast":[intercept+slope*i for i in range(len(values),len(values)+periods)],"slope":slope}
 
 def factory():
-    return AgentFactory([Capability("26",crm_preview), Capability("27",erp_preview), Capability("30",inventory_reconciliation), Capability("57",forecast), Capability("55",transform_records), Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
+    return AgentFactory([Capability("26",crm_preview), Capability("27",erp_preview), Capability("30",inventory_reconciliation), Capability("31",purchase_order_receipts), Capability("57",forecast), Capability("55",transform_records), Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
 
 def initialize():
     with connection() as db:

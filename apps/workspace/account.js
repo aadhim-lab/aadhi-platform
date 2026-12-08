@@ -1397,6 +1397,7 @@ factoryPage.addEventListener('click',event=>{
 });
 
 const workflowTemplates={
+ receipts:{id:'31',name:'Procurement Management Agent',sample:'[{"order":"PO-100","line":"10","ordered":12,"received":9},{"order":"PO-100","line":"20","ordered":4,"received":5}]',example:'Enter purchase-order lines with order, line, ordered and cumulative received quantities in the same unit.'},
  inventory:{id:'30',name:'Inventory Management Agent',sample:'[{"sku":"SKU-001","expected":12,"counted":9},{"sku":"SKU-002","expected":4,"counted":4}]',example:'Enter records with sku, expected and counted quantities.'},
  statistics:{id:'56',name:'Data Analytics Agent',sample:'[1,2,3]',example:'Enter an array of numbers.'},
  forecast:{id:'57',name:"Predictive Analytics Agent",sample:'{"history":[4,6,8],"periods":2}',example:'Enter numeric history and a forecast horizon.'},
