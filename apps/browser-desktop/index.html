@@ -43,6 +43,7 @@
   </header>
   <main>
     <section id="start" aria-labelledby="start-title">
+      <div class="start-landscape" aria-hidden="true"></div>
       <div class="start-card">
         <img src="aadhi-wordmark.png" alt="AADHI">
         <h1 id="start-title">AI Browser</h1>
@@ -50,10 +51,13 @@
           <input id="start-query" type="text" aria-label="Search or enter an address" placeholder="Search or enter an address" required>
           <button class="primary">Go</button>
         </form>
-        <div class="start-actions">
-          <button data-command="workspace">Open AI Workspace</button>
-          <button id="start-assistant" data-command="toggle-assistant" aria-pressed="false">AI Assistant</button>
-          <button data-command="toggle-downloads">View downloads</button>
+        <div class="start-actions" aria-label="Browser shortcuts">
+          <button id="start-assistant" data-command="toggle-assistant" aria-pressed="false"><span aria-hidden="true">✦</span> AI Assistant</button>
+          <button data-command="workspace"><span aria-hidden="true">⌂</span> Workspace</button>
+          <button data-command="workspace-agents"><span aria-hidden="true">◇</span> AI Agents</button>
+          <button data-command="workspace-factory"><span aria-hidden="true">▣</span> Applications</button>
+          <button data-command="workspace-automation"><span aria-hidden="true">▷</span> Automation</button>
+          <button data-command="toggle-downloads"><span aria-hidden="true">↓</span> Downloads</button>
         </div>
       </div>
     </section>

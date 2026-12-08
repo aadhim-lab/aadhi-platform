@@ -20,7 +20,7 @@ const start = document.querySelector('#start');
 const startQuery = document.querySelector('#start-query');
 const theme = document.querySelector('#theme');
 
-theme.value = localStorage.getItem('theme') || 'system';
+theme.value = localStorage.getItem('theme') || 'dark';
 document.documentElement.dataset.theme = theme.value;
 theme.onchange = () => {
   localStorage.setItem('theme', theme.value);

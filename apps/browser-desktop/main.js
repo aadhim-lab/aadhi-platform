@@ -295,6 +295,9 @@ app.whenReady().then(() => {
         break;
       case 'new': add(); break;
       case 'workspace': add(workspace); break;
+      case 'workspace-agents': add(new URL('/agents', workspace).href); break;
+      case 'workspace-factory': add(new URL('/factory', workspace).href); break;
+      case 'workspace-automation': add(new URL('/automation', workspace).href); break;
       case 'select': select(input); break;
       case 'close': closeTab(); break;
       case 'back': if (history?.canGoBack()) history.goBack(); break;
