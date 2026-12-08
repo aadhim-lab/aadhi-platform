@@ -78,22 +78,25 @@ public class BrowserActivity extends Activity {
         root.addView(tabTools);
         Button mode = new Button(this);
         mode.setText("Child Mode");
-        mode.setOnClickListener(view -> new AlertDialog.Builder(this)
-            .setTitle(childMode ? "Switch to Adult Mode?" : "Switch to Child Mode?")
-            .setMessage("Switching modes closes all tabs.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Switch", (dialog, choice) -> {
-                pages.removeAllViews();
-                for (WebView tab : tabs) tab.destroy();
-                tabs.clear();
-                childMode = !childMode;
-                mode.setText(childMode ? "Child Mode" : "Adult Mode");
-                newTab();
-            }).show());
-        root.addView(mode);
-        status = new TextView(this);
-        status.setText("Search or enter an HTTPS address");
-        root.addView(status);
+        Button setupPin = new Button(this);
+        setupPin.setText("Set parent PIN");
+        setupPin.setVisibility(pinRecord() == null ? android.view.View.VISIBLE : android.view.View.GONE);
+        setupPin.setOnClickListener(view -> promptPin(true, () -> setupPin.setVisibility(android.view.View.GONE)));
+        mode.setOnClickListener(view -> {
+            if (childMode && pinRecord() != null) {
+                promptPin(false, () -> switchMode(mode));
+                return;
+            }
+            new AlertDialog.Builder(this)
+                .setTitle(childMode ? "Switch to Adult Mode?" : "Switch to Child Mode?")
+                .setMessage("Switching modes closes all tabs.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Switch", (dialog, choice) -> switchMode(mode)).show();
+        });
+        LinearLayout modeTools = new LinearLayout(this);
+        modeTools.addView(mode);
+        modeTools.addView(setupPin);
+        root.addView(modeTools);
 
         pages = new LinearLayout(this);
         root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -109,6 +112,76 @@ public class BrowserActivity extends Activity {
         }
         if (tabs.isEmpty()) newTab();
         else selectTab(tabs.get(Math.max(0, Math.min(state.getInt("selectedTab"), tabs.size() - 1))));
+    }
+
+    private long pinRetryAfter;
+
+    private String pinRecord() {
+        return getSharedPreferences("parent-controls", MODE_PRIVATE).getString("pin", null);
+    }
+
+    private byte[] derivePin(String pin, byte[] salt) throws java.security.GeneralSecurityException {
+        javax.crypto.spec.PBEKeySpec spec = new javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt, 120_000, 256);
+        try {
+            return javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+        } finally {
+            spec.clearPassword();
+        }
+    }
+
+    private void promptPin(boolean setup, Runnable success) {
+        EditText pin = new EditText(this);
+        pin.setHint("6 to 12 digits");
+        pin.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        pin.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle(setup ? "Set parent PIN" : "Unlock Adult Mode")
+            .setView(pin).setNegativeButton("Cancel", null)
+            .setPositiveButton(setup ? "Save PIN" : "Unlock", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String value = pin.getText().toString();
+            if (!value.matches("[0-9]{6,12}")) { pin.setError("Use 6 to 12 digits."); return; }
+            if (android.os.SystemClock.elapsedRealtime() < pinRetryAfter) {
+                pin.setError("Wait briefly before trying again.");
+                return;
+            }
+            try {
+                String record = pinRecord();
+                if (setup) {
+                    if (record != null) { pin.setError("A PIN is already set."); return; }
+                    byte[] salt = new byte[16];
+                    new java.security.SecureRandom().nextBytes(salt);
+                    String saved = android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP) + ":" +
+                        android.util.Base64.encodeToString(derivePin(value, salt), android.util.Base64.NO_WRAP);
+                    if (!getSharedPreferences("parent-controls", MODE_PRIVATE).edit().putString("pin", saved).commit())
+                        throw new IllegalStateException("PIN could not be saved");
+                } else {
+                    String[] parts = record.split(":", -1);
+                    if (parts.length != 2) throw new IllegalStateException("Invalid PIN record");
+                    byte[] salt = android.util.Base64.decode(parts[0], android.util.Base64.NO_WRAP);
+                    byte[] expected = android.util.Base64.decode(parts[1], android.util.Base64.NO_WRAP);
+                    if (!java.security.MessageDigest.isEqual(derivePin(value, salt), expected)) {
+                        pinRetryAfter = android.os.SystemClock.elapsedRealtime() + 2000;
+                        pin.setError("Incorrect parent PIN.");
+                        return;
+                    }
+                }
+                dialog.dismiss();
+                success.run();
+            } catch (java.security.GeneralSecurityException | RuntimeException error) {
+                pin.setError("Parent PIN is unavailable.");
+            }
+        });
+    }
+
+    private void switchMode(Button mode) {
+        pages.removeAllViews();
+        for (WebView tab : tabs) tab.destroy();
+        tabs.clear();
+        childMode = !childMode;
+        mode.setText(childMode ? "Child Mode" : "Adult Mode");
+        newTab();
     }
 
     void newTab() {

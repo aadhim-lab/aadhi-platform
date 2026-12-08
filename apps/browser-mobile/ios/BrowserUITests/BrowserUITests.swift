@@ -14,6 +14,32 @@ final class BrowserUITests: XCTestCase {
         XCTAssertEqual(status.label, "Child Mode allows aadhi.online only.")
     }
 
+    func testParentPINProtectsAdultMode() {
+        let app = XCUIApplication()
+        app.launch()
+        let setup = app.buttons["Set parent PIN"]
+        if setup.exists {
+            setup.tap()
+            let field = app.secureTextFields["Parent PIN"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
+            field.typeText("602193")
+            app.buttons["Save PIN"].tap()
+        }
+        let child = app.buttons["Child Mode"]
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        child.tap()
+        let field = app.secureTextFields["Parent PIN"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(child.exists)
+        child.tap()
+        field.tap()
+        field.typeText("602193")
+        app.buttons["Unlock"].tap()
+        XCTAssertTrue(app.buttons["Adult Mode"].waitForExistence(timeout: 5))
+    }
+
     func testBrowserRendersHTML() {
         let app = XCUIApplication()
         app.launchArguments = ["--smoke-fixture"]
