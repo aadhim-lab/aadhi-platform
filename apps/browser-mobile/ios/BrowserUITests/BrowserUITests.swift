@@ -25,8 +25,9 @@ final class BrowserUITests: XCTestCase {
         XCTAssertTrue(setupField.waitForExistence(timeout: 10))
         setupField.tap()
         setupField.typeText("602193")
-        app.buttons["Save PIN"].tap()
-        XCTAssertTrue(NSPredicate(format: "exists == false").evaluate(with: setupField), app.debugDescription)
+        app.buttons["submit-parent-pin"].tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: setupField)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed, app.debugDescription)
         let child = app.buttons["Child Mode"]
         XCTAssertTrue(child.waitForExistence(timeout: 5))
         child.tap()
@@ -37,14 +38,14 @@ final class BrowserUITests: XCTestCase {
         child.tap()
         field.tap()
         field.typeText("000000")
-        app.buttons["Unlock"].tap()
+        app.buttons["submit-parent-pin"].tap()
         XCTAssertTrue(app.staticTexts["Incorrect parent PIN."].waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["Cancel"].tap()
         child.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("602193")
-        app.buttons["Unlock"].tap()
+        app.buttons["submit-parent-pin"].tap()
         XCTAssertTrue(app.buttons["Adult Mode"].waitForExistence(timeout: 10), app.debugDescription)
     }
 

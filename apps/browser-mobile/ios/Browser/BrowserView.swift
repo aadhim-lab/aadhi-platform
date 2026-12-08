@@ -282,12 +282,15 @@ struct BrowserView: View {
                 Form {
                     SecureField("Parent PIN", text: $pin).keyboardType(.numberPad)
                     if !pinError.isEmpty { Text(pinError).foregroundStyle(.red) }
-                    Button(setupPin ? "Save PIN" : "Unlock", action: submitPin)
                 }
                 .navigationTitle(setupPin ? "Set parent PIN" : "Unlock Adult Mode")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { showPin = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(setupPin ? "Save PIN" : "Unlock", action: submitPin)
+                            .accessibilityIdentifier("submit-parent-pin")
                     }
                 }
             }
