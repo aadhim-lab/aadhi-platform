@@ -68,8 +68,13 @@ function render(state) {
   parentPinSet = state.parentPinSet;
   pinSettings.hidden = !state.childMode || parentPinSet;
   document.body.classList.toggle('assistant-open', state.assistantOpen);
-  document.querySelector('#assistant-toggle').setAttribute('aria-pressed', String(state.assistantOpen));
+  for (const toggle of document.querySelectorAll('[data-command="toggle-assistant"]')) {
+    toggle.setAttribute('aria-pressed', String(state.assistantOpen));
+  }
   mode.textContent = state.childMode ? 'Child Mode' : 'Adult Mode';
+  document.querySelector('#mode-description').textContent = state.childMode
+    ? 'Only aadhi.online is allowed'
+    : 'General browsing is enabled';
   mode.setAttribute('aria-pressed', String(state.childMode));
   renderDownloads(state);
   const current = state.tabs.find(tab => tab.id === state.selected);

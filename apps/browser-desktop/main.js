@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const {randomBytes, scryptSync, timingSafeEqual} = require('node:crypto');
 
 const workspace = 'https://aadhi.online/';
-const headerHeight = 112;
+const headerHeight = 133;
 const preferences = {sandbox: true, contextIsolation: true, nodeIntegration: false};
 
 function website(value) {

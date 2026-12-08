@@ -17,7 +17,7 @@
   --focus: #4038b7;
   --active: #e4e8ff;
   --danger: #a62e23;
-  --header-height: 112px;
+  --header-height: 133px;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -60,7 +60,26 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .primary, .primary:hover:enabled { background: var(--accent); color: white; border-color: var(--accent); font-weight: 650; }
 input { min-width: 0; flex: 1; background: var(--canvas); }
 #history, #bookmarks { max-width: 100px; }
-#status { margin: 0 14px; font-size: 12px; color: var(--danger); }
+.mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  margin: 0 12px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--strip);
+}
+.mode-bar button { height: 27px; }
+#browser-mode[aria-pressed="true"] {
+  color: light-dark(#065940, #91f5cc);
+  background: light-dark(#dff9ed, #133f3c);
+  border-color: light-dark(#6eab98, #47897d);
+}
+#mode-description { color: var(--muted); white-space: nowrap; }
+#status { margin: 0; min-width: 0; font-size: 12px; color: var(--danger); }
+@media (max-width: 780px) { #mode-description { display: none; } }
 main { position: absolute; inset: var(--header-height) 0 0; overflow: auto; }
 #start { min-height: 100%; display: grid; place-items: center; padding: 24px; }
 .start-card, .download-card {
@@ -96,15 +115,14 @@ h1 { margin: 0; font-size: clamp(20px, 2.2vw, 28px); }
     linear-gradient(165deg, #101846, #171341 58%, #090f2e);
 }
 #start .start-card {
-  width: min(100%, 760px);
-  padding: clamp(24px, 5vw, 54px);
-  background: linear-gradient(150deg, #222354d9, #111739e8);
-  border-color: #7778b387;
-  box-shadow: 0 24px 80px #070b28a8;
+  width: min(100%, 880px);
+  padding: clamp(24px, 5vw, 54px) 0;
+  background: transparent;
+  border: 0;
 }
 #start .start-card img { width: min(100%, 220px); height: 70px; background: transparent; }
 #start h1 { font-size: clamp(26px, 4vw, 42px); letter-spacing: -.035em; }
-.start-description { color: #cfcbeb; margin: 10px 0 22px; font-size: 15px; }
+#start h1 { margin-bottom: 22px; }
 #start-search { padding: 5px; border-radius: 24px; background: #f4f2ff; gap: 4px; }
 #start-search input { border-color: transparent; background: transparent; color: #1b1b46; border-radius: 22px; padding-inline: 12px; }
 #start-search input::placeholder { color: #514c72; }

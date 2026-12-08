@@ -82,7 +82,7 @@ async function verifyArchive() {
       return reply.result.value;
     }
     await waitFor(() => evaluate("Boolean(window.browser && document.querySelector('#address'))"));
-    assert.equal(await evaluate("document.body.textContent.includes('Search or browse')"), true);
+    assert.equal(await evaluate("document.querySelector('#start-title').textContent === 'AI Browser'"), true);
     assert.equal(await evaluate("document.fonts.load('500 14px Inter').then(faces => faces.some(face => face.family === 'Inter' && face.status === 'loaded'))"), true);
     if (process.platform === 'win32') {
       // Match the reference's content area when the CI desktop is smaller.
@@ -95,7 +95,7 @@ async function verifyArchive() {
     }
     const screenshot = await command('Page.captureScreenshot', {format: 'png'});
     await writeFile(process.env.AADHI_BROWSER_SCREENSHOT, Buffer.from(screenshot.data, 'base64'));
-    await evaluate("document.querySelector('#assistant-toggle').click()");
+    await evaluate("document.querySelector('#start-assistant').click()");
     await waitFor(() => evaluate("document.querySelector('#assistant-toggle').getAttribute('aria-pressed') === 'true'"));
     await evaluate("document.querySelector('#assistant-toggle').click()");
     await waitFor(() => evaluate("document.querySelector('#assistant-toggle').getAttribute('aria-pressed') === 'false'"));
