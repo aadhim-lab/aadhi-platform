@@ -5,6 +5,11 @@ import android.app.Instrumentation;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import java.util.ArrayList;
 
 public class BrowserSmokeTest extends Instrumentation {
     @Override public void onCreate(Bundle arguments) {
@@ -19,6 +24,18 @@ public class BrowserSmokeTest extends Instrumentation {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             BrowserActivity browser = (BrowserActivity) startActivitySync(intent);
             runOnMainSync(() -> {
+                LinearLayout root = (LinearLayout) ((ViewGroup) browser.findViewById(
+                    android.R.id.content)).getChildAt(0);
+                ArrayList<View> controls = new ArrayList<>();
+                root.findViewsWithText(controls, "Child Mode", View.FIND_VIEWS_WITH_TEXT);
+                Button mode = (Button) controls.stream().filter(view -> view instanceof Button)
+                    .findFirst().orElseThrow(() -> new AssertionError("Child Mode control is missing"));
+                mode.performClick();
+                controls.clear();
+                root.findViewsWithText(controls, "Set a parent PIN before switching to Adult Mode.",
+                    View.FIND_VIEWS_WITH_TEXT);
+                if (controls.isEmpty() || !"Child Mode".contentEquals(mode.getText()))
+                    throw new AssertionError("Child Mode did not require a parent PIN");
                 browser.navigate("https://example.com/");
                 if (browser.page.getUrl() != null) throw new AssertionError("Child Mode allowed an external address");
             });

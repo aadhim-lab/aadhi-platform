@@ -20,6 +20,11 @@ final class BrowserUITests: XCTestCase {
         app.launch()
         let setup = app.buttons["Set parent PIN"]
         XCTAssertTrue(setup.waitForExistence(timeout: 10))
+        app.buttons["Child Mode"].tap()
+        XCTAssertEqual(app.staticTexts["browser-status"].label,
+                       "Set a parent PIN before switching to Adult Mode.")
+        XCTAssertFalse(app.buttons["Adult Mode"].exists)
+        XCTAssertFalse(app.buttons["Switch"].exists)
         setup.tap()
         let setupField = app.secureTextFields["Parent PIN"]
         XCTAssertTrue(setupField.waitForExistence(timeout: 10))
