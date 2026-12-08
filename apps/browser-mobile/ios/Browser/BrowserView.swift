@@ -1,4 +1,5 @@
 import CoreText
+import Security
 import SwiftUI
 import UIKit
 import WebKit
@@ -118,6 +119,50 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
     }
 }
 
+private enum BrowserParentPIN {
+    #if DEBUG && targetEnvironment(simulator)
+    // UI automation runs an unsigned simulator app with a disposable PIN store.
+    private static var fixturePIN: Data?
+    private static var usesFixture: Bool {
+        ProcessInfo.processInfo.arguments.contains("--smoke-parent-pin")
+    }
+    #endif
+
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "io.aadhi.browser.parent-controls",
+         kSecAttrAccount as String: "local-parent-pin"]
+    }
+
+    static func read() -> (OSStatus, Data?) {
+        #if DEBUG && targetEnvironment(simulator)
+        if usesFixture {
+            return (fixturePIN == nil ? errSecItemNotFound : errSecSuccess, fixturePIN)
+        }
+        #endif
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        return (status, result as? Data)
+    }
+
+    static func save(_ pin: String) -> OSStatus {
+        #if DEBUG && targetEnvironment(simulator)
+        if usesFixture {
+            guard fixturePIN == nil else { return errSecDuplicateItem }
+            fixturePIN = Data(pin.utf8)
+            return errSecSuccess
+        }
+        #endif
+        var request = query
+        request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        request[kSecValueData as String] = Data(pin.utf8)
+        return SecItemAdd(request as CFDictionary, nil)
+    }
+}
+
 struct BrowserView: View {
     @State private var tabs = [BrowserModel()]
     @State private var selected = 0
@@ -125,6 +170,51 @@ struct BrowserView: View {
     @State private var showBookmarks = false
     @State private var childMode = true
     @State private var confirmMode = false
+    @State private var showPin = false
+    @State private var setupPin = false
+    @State private var pin = ""
+    @State private var pinError = ""
+    @State private var retryAfter = Date.distantPast
+    @State private var hasPin = BrowserParentPIN.read().0 != errSecItemNotFound
+
+    private func switchMode() {
+        childMode.toggle()
+        selected = 0
+        tabs = [BrowserModel(childMode: childMode)]
+    }
+
+    private func openPin(setup: Bool) {
+        setupPin = setup
+        pin = ""
+        pinError = ""
+        showPin = true
+    }
+
+    private func submitPin() {
+        guard pin.range(of: #"^[0-9]{6,12}$"#, options: .regularExpression) != nil else {
+            pinError = "Use 6 to 12 digits."
+            return
+        }
+        guard Date() >= retryAfter else { pinError = "Wait briefly before trying again."; return }
+        if setupPin {
+            guard BrowserParentPIN.save(pin) == errSecSuccess else {
+                pinError = "Parent PIN could not be saved."
+                return
+            }
+            hasPin = true
+        } else {
+            let (result, saved) = BrowserParentPIN.read()
+            guard result == errSecSuccess else { pinError = "Parent PIN is unavailable."; return }
+            guard saved == Data(pin.utf8) else {
+                retryAfter = Date().addingTimeInterval(2)
+                pinError = "Incorrect parent PIN."
+                return
+            }
+            switchMode()
+        }
+        pin = ""
+        showPin = false
+    }
     @AppStorage("browserBookmarks") private var bookmarkData = Data()
 
     private var bookmarks: [URL] {
@@ -168,22 +258,42 @@ struct BrowserView: View {
             .padding(12)
             .tint(Color(red: 0.67, green: 0.59, blue: 1.0))
             .background(Color(red: 0.07, green: 0.09, blue: 0.23))
-            Button(childMode ? "Child Mode" : "Adult Mode") { confirmMode = true }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .background(Color(red: 0.07, green: 0.09, blue: 0.23))
+            HStack {
+                Button(childMode ? "Child Mode" : "Adult Mode") {
+                    if childMode && hasPin { openPin(setup: false) }
+                    else { confirmMode = true }
+                }
+                if !hasPin { Button("Set parent PIN") { openPin(setup: true) } }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(Color(red: 0.07, green: 0.09, blue: 0.23))
             BrowserTabView(browser: tabs[selected]).id(ObjectIdentifier(tabs[selected]))
         }
         .confirmationDialog(childMode ? "Switch to Adult Mode?" : "Switch to Child Mode?",
                             isPresented: $confirmMode, titleVisibility: .visible) {
-            Button("Switch") {
-                childMode.toggle()
-                selected = 0
-                tabs = [BrowserModel(childMode: childMode)]
-            }
+            Button("Switch") { switchMode() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Switching modes closes all tabs.")
+        }
+        .sheet(isPresented: $showPin, onDismiss: { pin = "" }) {
+            NavigationStack {
+                Form {
+                    SecureField("Parent PIN", text: $pin).keyboardType(.numberPad)
+                    if !pinError.isEmpty { Text(pinError).foregroundStyle(.red) }
+                }
+                .navigationTitle(setupPin ? "Set parent PIN" : "Unlock Adult Mode")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { showPin = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(setupPin ? "Save PIN" : "Unlock", action: submitPin)
+                            .accessibilityIdentifier("submit-parent-pin")
+                    }
+                }
+            }
         }
         .sheet(isPresented: $showBookmarks) {
             NavigationStack {
