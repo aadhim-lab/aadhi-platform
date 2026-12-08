@@ -97,6 +97,9 @@ public class BrowserActivity extends Activity {
         modeTools.addView(mode);
         modeTools.addView(setupPin);
         root.addView(modeTools);
+        status = new TextView(this);
+        status.setText("Search or enter an HTTPS address");
+        root.addView(status);
 
         pages = new LinearLayout(this);
         root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
