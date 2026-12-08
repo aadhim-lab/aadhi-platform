@@ -56,6 +56,17 @@ public class BrowserSmokeTest extends Instrumentation {
                 browser.closeTab();
                 if (browser.page != first || !"AADHI fixture".equals(first.getTitle()))
                     throw new AssertionError("Closing second tab did not restore first page");
+
+                View root = browser.findViewById(android.R.id.content);
+                ArrayList<View> assistantControls = new ArrayList<>();
+                root.findViewsWithText(assistantControls, "Assistant", View.FIND_VIEWS_WITH_TEXT);
+                Button assistant = (Button) assistantControls.stream().filter(view -> view instanceof Button)
+                    .findFirst().orElseThrow(() -> new AssertionError("AI Assistant control is missing"));
+                assistant.performClick();
+                if (browser.page == first) throw new AssertionError("Assistant reused the active page");
+                browser.closeTab();
+                if (browser.page != first || !"AADHI fixture".equals(first.getTitle()))
+                    throw new AssertionError("Closing Assistant did not restore the original page");
             });
             result.putString("stream", "\nAADHI Android smoke passed\n");
             finish(Activity.RESULT_OK, result);

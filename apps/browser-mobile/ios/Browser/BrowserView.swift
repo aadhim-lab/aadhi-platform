@@ -29,10 +29,14 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
     let web: WKWebView
     private let childMode: Bool
 
-    init(childMode: Bool = true) {
+    init(childMode: Bool = true, websiteDataStore: WKWebsiteDataStore? = nil) {
         self.childMode = childMode
         let configuration = WKWebViewConfiguration()
-        if childMode { configuration.websiteDataStore = .nonPersistent() }
+        if let websiteDataStore {
+            configuration.websiteDataStore = websiteDataStore
+        } else if childMode {
+            configuration.websiteDataStore = .nonPersistent()
+        }
         web = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         web.navigationDelegate = self
@@ -183,6 +187,16 @@ struct BrowserView: View {
         tabs = [BrowserModel(childMode: childMode)]
     }
 
+    private func openAssistant() {
+        guard tabs.count < 12 else { return }
+        let store = tabs[selected].web.configuration.websiteDataStore
+        let assistant = BrowserModel(childMode: childMode, websiteDataStore: store)
+        assistant.address = "https://aadhi.online/app?open-assistant=1"
+        tabs.append(assistant)
+        selected = tabs.count - 1
+        assistant.navigate(assistant.address)
+    }
+
     private func openPin(setup: Bool) {
         setupPin = setup
         pin = ""
@@ -244,6 +258,11 @@ struct BrowserView: View {
                     Image(systemName: "bookmark")
                 }
                 .accessibilityLabel("Bookmarks")
+                Button(action: openAssistant) {
+                    Image(systemName: "sparkles")
+                }
+                .accessibilityLabel("AI Assistant")
+                .disabled(tabs.count >= 12)
                 Spacer()
                 Button("New tab") {
                     tabs.append(BrowserModel(childMode: childMode))

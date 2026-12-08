@@ -24,6 +24,7 @@ import android.widget.TextView;
 
 public class BrowserActivity extends Activity {
     private static final String WORKSPACE = "https://aadhi.online/";
+    private static final String ASSISTANT = WORKSPACE + "app?open-assistant=1";
     WebView page;
     private EditText address;
     private boolean childMode = true;
@@ -100,6 +101,12 @@ public class BrowserActivity extends Activity {
         LinearLayout modeTools = new LinearLayout(this);
         modeTools.addView(mode);
         modeTools.addView(setupPin);
+        Button assistant = new Button(this);
+        assistant.setText("Assistant");
+        assistant.setContentDescription("AI Assistant");
+        assistant.setOnClickListener(view -> openAssistant());
+        modeTools.addView(assistant,
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         root.addView(modeTools);
         status = new TextView(this);
         status.setText("Search or enter an HTTPS address");
@@ -189,6 +196,14 @@ public class BrowserActivity extends Activity {
         childMode = !childMode;
         mode.setText(childMode ? "Child Mode" : "Adult Mode");
         newTab();
+    }
+
+    private void openAssistant() {
+        WebView previous = page;
+        newTab();
+        if (page == previous) return;
+        address.setText(ASSISTANT);
+        navigate(ASSISTANT);
     }
 
     void newTab() {
