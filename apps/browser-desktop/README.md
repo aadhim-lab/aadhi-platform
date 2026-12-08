@@ -50,3 +50,8 @@ content supplied by the allowed workspace still requires its own controls.
 An explicit mode change closes open tabs and switches the website session.
 Adult Mode allows general browsing. This is a local browsing preference and
 can be changed by anyone with access to the browser.
+
+In desktop Child Mode, choose **Set parent PIN** to require a PIN before
+switching to Adult Mode. Set it before sharing a browser profile. The PIN is
+local to the OS user profile, and a user with access to its files can reset the
+profile. It does not sync to other devices.

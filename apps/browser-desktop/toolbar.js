@@ -1,4 +1,12 @@
 const mode = document.querySelector('#browser-mode');
+const pinSettings = document.querySelector('#parent-pin-settings');
+const pinDialog = document.querySelector('#parent-pin-dialog');
+const pinForm = document.querySelector('#parent-pin-form');
+const pinInput = document.querySelector('#parent-pin-input');
+const pinConfirm = document.querySelector('#parent-pin-confirm');
+const pinFeedback = document.querySelector('#parent-pin-feedback');
+let parentPinSet = false;
+let settingPin = false;
 const address = document.querySelector('#address');
 const status = document.querySelector('#status');
 const tabs = document.querySelector('#tabs');
@@ -57,6 +65,8 @@ function renderDownloads(state) {
 }
 
 function render(state) {
+  parentPinSet = state.parentPinSet;
+  pinSettings.hidden = !state.childMode || parentPinSet;
   document.body.classList.toggle('assistant-open', state.assistantOpen);
   document.querySelector('#assistant-toggle').setAttribute('aria-pressed', String(state.assistantOpen));
   mode.textContent = state.childMode ? 'Child Mode' : 'Adult Mode';
@@ -107,6 +117,36 @@ async function command(name, input) {
       : 'Browser action failed. Check the address or try again.';
   }
 }
+function openPinDialog(setup) {
+  settingPin = setup;
+  pinForm.reset();
+  pinFeedback.textContent = '';
+  document.querySelector('#parent-pin-title').textContent = setup ? 'Set parent PIN' : 'Unlock Adult Mode';
+  document.querySelector('#parent-pin-confirm-label').hidden = !setup;
+  pinConfirm.required = setup;
+  pinDialog.showModal();
+}
+pinSettings.onclick = () => openPinDialog(true);
+document.querySelector('#parent-pin-cancel').onclick = () => pinDialog.close();
+pinDialog.addEventListener('close', () => pinForm.reset());
+pinForm.onsubmit = async event => {
+  event.preventDefault();
+  if (settingPin && pinInput.value !== pinConfirm.value) {
+    pinFeedback.textContent = 'PINs do not match.';
+    return;
+  }
+  const button = pinForm.querySelector('.primary');
+  button.disabled = true;
+  try {
+    render(await window.browser.command(settingPin ? 'set-parent-pin' : 'toggle-child-mode', pinInput.value));
+    pinDialog.close();
+  } catch (error) {
+    pinFeedback.textContent = error.message.replace(/^.*Error: /, '');
+    pinInput.select();
+  } finally {
+    button.disabled = false;
+  }
+};
 document.querySelector('#address-bar').onsubmit = event => {
   event.preventDefault();
   void command('navigate', address.value);
@@ -118,6 +158,10 @@ document.querySelector('#start-search').onsubmit = event => {
 for (const button of document.querySelectorAll('[data-command]')) {
   button.onclick = () => {
     if (button.dataset.command === 'clear-history' && !window.confirm('Clear saved browsing history?')) return;
+    if (button === mode && mode.getAttribute('aria-pressed') === 'true' && parentPinSet) {
+      openPinDialog(false);
+      return;
+    }
     if (button === mode && !window.confirm(
       mode.getAttribute('aria-pressed') === 'true'
         ? 'Switch to Adult Mode and close all tabs? General web browsing will be enabled.'

@@ -1,6 +1,7 @@
 const {app, BrowserWindow, WebContentsView, ipcMain, session, shell} = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const {randomBytes, scryptSync, timingSafeEqual} = require('node:crypto');
 
 const workspace = 'https://aadhi.online/';
 const headerHeight = 112;
@@ -27,6 +28,19 @@ app.whenReady().then(() => {
     return Boolean(url && new URL(url).origin === childOrigin);
   };
   let childMode = true;
+  const pinPath = path.join(app.getPath('userData'), 'parent-pin.json');
+  const validPin = pin => typeof pin === 'string' && /^[0-9]{6,12}$/.test(pin);
+  let parentPin;
+  let pinUnavailable = false;
+  let retryAfter = 0;
+  try {
+    const saved = JSON.parse(fs.readFileSync(pinPath, 'utf8'));
+    if (!/^[0-9a-f]{32}$/.test(saved.salt) || !/^[0-9a-f]{64}$/.test(saved.hash))
+      throw new Error('Invalid parent PIN configuration');
+    parentPin = saved;
+  } catch (error) {
+    pinUnavailable = error.code !== 'ENOENT';
+  }
   for (const profile of [browsing, childBrowsing]) {
     profile.setPermissionCheckHandler(() => false);
     profile.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
@@ -116,7 +130,7 @@ app.whenReady().then(() => {
   }
 
   function state() {
-    return {selected, childMode, assistantOpen: Boolean(assistantView), downloadsOpen, downloadCount: childMode ? 0 : downloads.size,
+    return {selected, childMode, parentPinSet: Boolean(parentPin) || pinUnavailable, assistantOpen: Boolean(assistantView), downloadsOpen, downloadCount: childMode ? 0 : downloads.size,
       downloads: !childMode && downloadsOpen ? [...downloads.values()].reverse().map(entry => ({
         id: entry.id, name: entry.name, status: entry.status, percent: entry.percent,
         canCancel: Boolean(entry.item), canReveal: Boolean(entry.savePath),
@@ -241,7 +255,27 @@ app.whenReady().then(() => {
         toggleAssistant();
         publish();
         break;
+      case 'set-parent-pin': {
+        if (!childMode || parentPin || pinUnavailable) throw new Error('Parent PIN is already configured or unavailable.');
+        if (!validPin(input)) throw new Error('Parent PIN must have 6 to 12 digits.');
+        const salt = randomBytes(16).toString('hex');
+        const saved = {salt, hash: scryptSync(input, Buffer.from(salt, 'hex'), 32).toString('hex')};
+        fs.writeFileSync(pinPath + '.tmp', JSON.stringify(saved), {mode: 0o600});
+        fs.renameSync(pinPath + '.tmp', pinPath);
+        parentPin = saved;
+        break;
+      }
       case 'toggle-child-mode':
+        if (childMode && pinUnavailable) throw new Error('Parent PIN configuration is unavailable.');
+        if (childMode && parentPin) {
+          if (Date.now() < retryAfter) throw new Error('Wait briefly before retrying the parent PIN.');
+          if (!validPin(input)) throw new Error('Enter the parent PIN to switch modes.');
+          const candidate = scryptSync(input, Buffer.from(parentPin.salt, 'hex'), 32);
+          if (!timingSafeEqual(candidate, Buffer.from(parentPin.hash, 'hex'))) {
+            retryAfter = Date.now() + 2000;
+            throw new Error('Parent PIN is incorrect.');
+          }
+        }
         closeAssistant();
         childMode = !childMode;
         if (childMode) for (const download of downloads.values()) download.item?.cancel();

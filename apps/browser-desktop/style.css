@@ -116,3 +116,14 @@ h1 { margin: 0; font-size: clamp(20px, 2.2vw, 28px); }
 
 body.assistant-open main { right: min(420px, 48vw); }
 #assistant-toggle[aria-pressed="true"] { background: var(--active); border-color: var(--focus); }
+
+#parent-pin-dialog {
+  width: min(360px, calc(100% - 24px));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+}
+#parent-pin-form, #parent-pin-form label { display: grid; gap: 8px; }
+#parent-pin-form h2, #parent-pin-feedback { margin: 0; }
+#parent-pin-feedback:empty { display: none; }
