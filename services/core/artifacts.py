@@ -5,7 +5,7 @@ import uuid
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 from .storage import connection
-from .static_validation import check_documents
+from .static_validation import check_documents, document_issues
 from .identity import require_membership
 from .application_factory import blueprint, source, validate_files, revise_source
 
@@ -28,6 +28,9 @@ def initialize():
         tenant_id TEXT NOT NULL REFERENCES tenants(id), digest TEXT NOT NULL,
         status TEXT NOT NULL, exit_code INTEGER NOT NULL,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS artifact_validation_details (
+            validation_id TEXT PRIMARY KEY REFERENCES artifact_validations(id),
+            issues TEXT NOT NULL)""")
         db.execute("""CREATE INDEX IF NOT EXISTS artifact_validations_latest
             ON artifact_validations (tenant_id, artifact_id, created_at DESC, id)""")
 
@@ -171,15 +174,17 @@ def run_static_validation(uid, tenant, artifact_id):
         if require_membership(db, uid, tenant) not in ("owner", "admin"):
             raise PermissionError("Administrator required")
     artifact = get(uid, tenant, artifact_id)
-    code = _static_validation_code(json.loads(artifact["files"]))
+    issues = document_issues(json.loads(artifact["files"]))
+    code = int(bool(issues))
     report = {
         "digest": artifact["digest"], "scope": "static_structure_only",
         "status": "validation_failed" if code else "static_passed", "exit_code": code,
     }
-    return {"id": record_validation(uid, tenant, artifact_id, report), **report}
+    validation_id = record_validation(uid, tenant, artifact_id, report, issues=issues)
+    return {"id": validation_id, **report, "issues": issues}
 
 
-def record_validation(uid,tenant,aid,report):
+def record_validation(uid,tenant,aid,report,*,issues=None):
     # Trusted operator only; never expose this writer as a customer endpoint.
     code=report["exit_code"]
     if type(code) is not int or not -255<=code<=255:
@@ -196,11 +201,26 @@ def record_validation(uid,tenant,aid,report):
             raise LookupError("Artifact not found")
         if row["digest"]!=report["digest"] or hashlib.sha256(row["files"].encode()).hexdigest()!=row["digest"]:
             raise ValueError("Artifact integrity check failed")
-        return _write_validation(db,tenant,aid,row["digest"],code)
+        validation_id = _write_validation(db,tenant,aid,row["digest"],code)
+        if issues:
+            db.execute("INSERT INTO artifact_validation_details VALUES (?,?)",
+                       (validation_id, json.dumps(issues)))
+        return validation_id
 
 def list_validations(uid,tenant,aid):
     with connection() as db:
         require_membership(db,uid,tenant)
         if not db.execute("SELECT 1 FROM artifacts WHERE id=? AND tenant_id=?",(aid,tenant)).fetchone():
             raise LookupError("Artifact not found")
-        return [dict(row) for row in db.execute("SELECT id,digest,status,exit_code,created_at FROM artifact_validations WHERE tenant_id=? AND artifact_id=? ORDER BY created_at DESC,id LIMIT 100",(tenant,aid))]
+        rows = db.execute(
+            """SELECT v.id,v.digest,v.status,v.exit_code,v.created_at,d.issues
+            FROM artifact_validations v LEFT JOIN artifact_validation_details d ON d.validation_id=v.id
+            WHERE v.tenant_id=? AND v.artifact_id=? ORDER BY v.created_at DESC,v.id LIMIT 100""", (tenant,aid))
+        result = []
+        for row in rows:
+            report = dict(row)
+            issues = report.pop("issues")
+            if issues is not None:
+                report["issues"] = json.loads(issues)
+            result.append(report)
+        return result

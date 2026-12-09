@@ -734,6 +734,16 @@ function applicationPanel(tenant,g,updateOverview,canManage){
      const line=document.createElement('p');
      line.textContent=(report.status==='static_passed'?'Static structure passed':'Static validation failed')+' · '+report.created_at;
      output.append(line);
+     if(report.issues?.length){
+      const issues=document.createElement('ul');issues.setAttribute('aria-label','Static check findings');
+      for(const issue of report.issues){
+       const entry=document.createElement('li');
+       const location=issue.line?' (line '+issue.line+', column '+issue.column+')':'';
+       entry.textContent=issue.file+location+' · '+issue.message;
+       issues.append(entry);
+      }
+      output.append(issues);
+     }
     }
     if(typeof files['index.html']==='string'){
      const preview=document.createElement('details');preview.className='bundle-preview';
