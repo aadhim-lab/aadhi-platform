@@ -524,6 +524,11 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(page.locator("#description")).to_have_value(re.compile(r"^Plan a CRM application"))
 
     def verify_source_restore(self, page, panel, activity, user, tenant, plan_id, bundle, revision):
+        active_url = f"{BASE}/api/tenants/{tenant}/plans/{plan_id}/artifacts/{revision['id']}/active-preview"
+        self.assertEqual(page.request.put(active_url).status, 401)
+        current = panel.locator(f'[data-artifact-id="{revision["id"]}"]')
+        current.get_by_role("button", name="Set as active static preview").click()
+        expect(current.get_by_text("Active static preview", exact=True)).to_be_visible()
         original = artifacts.get(user, tenant, bundle["id"])
         revised = artifacts.get(user, tenant, revision["id"])
         url = f"{BASE}/api/tenants/{tenant}/plans/{plan_id}/artifacts/{bundle['id']}/restore"
@@ -544,6 +549,13 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         card = panel.locator(f'[data-artifact-id="{result["id"]}"]')
         expect(card).to_contain_text("Restored this source bundle as a new version")
         expect(card).to_contain_text("Static structure passed")
+        card.get_by_role("button", name="Set as active static preview").click()
+        expect(card.get_by_text("Active static preview", exact=True)).to_be_visible()
+        expect(current.get_by_text("Active static preview", exact=True)).to_have_count(0)
+        panel.get_by_role("button", name="Refresh applications").click()
+        expect(card.get_by_text("Active static preview", exact=True)).to_be_visible()
+        active = [row["id"] for row in artifacts.list_artifacts(user, tenant) if row["active_preview"]]
+        self.assertEqual(active, [result["id"]])
         card.screenshot(path="test-reports/application-source-restore-1440.png")
 
     def verify_member_permissions(self, page, account, email, password):

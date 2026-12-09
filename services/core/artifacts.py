@@ -31,6 +31,40 @@ def initialize():
         db.execute("""CREATE INDEX IF NOT EXISTS artifact_validations_latest
             ON artifact_validations (tenant_id, artifact_id, created_at DESC, id)""")
 
+    with connection() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS artifact_previews (
+        tenant_id TEXT NOT NULL REFERENCES tenants(id),
+        plan_id TEXT NOT NULL REFERENCES plans(id),
+        artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+        PRIMARY KEY (tenant_id, plan_id))""")
+
+def activate_preview(uid, tenant, plan_id, artifact_id):
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if require_membership(db, uid, tenant) not in ("owner", "admin"):
+            raise PermissionError("Administrator required")
+        if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?", (tenant,)).fetchone():
+            raise PermissionError("Tenant stopped")
+        row = db.execute(
+            """SELECT a.files, a.digest, (
+                SELECT v.status FROM artifact_validations v
+                WHERE v.tenant_id=a.tenant_id AND v.artifact_id=a.id AND v.digest=a.digest
+                ORDER BY v.created_at DESC, v.id DESC LIMIT 1
+            ) AS validation_status FROM artifacts a JOIN plans p ON p.id=a.plan_id AND p.tenant_id=a.tenant_id
+            WHERE a.id=? AND a.tenant_id=? AND a.plan_id=? AND p.status='approved'""",
+            (artifact_id, tenant, plan_id),
+        ).fetchone()
+        if not row:
+            raise LookupError("Approved plan or source bundle not found")
+        if row["validation_status"] != "static_passed" or hashlib.sha256(row["files"].encode()).hexdigest() != row["digest"]:
+            raise ValueError("A verified source bundle with passing static checks is required")
+        db.execute(
+            """INSERT INTO artifact_previews (tenant_id, plan_id, artifact_id) VALUES (?, ?, ?)
+            ON CONFLICT (tenant_id, plan_id) DO UPDATE SET artifact_id=excluded.artifact_id""",
+            (tenant, plan_id, artifact_id),
+        )
+    return {"plan_id": plan_id, "artifact_id": artifact_id}
+
 def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
     if restore and (base_id is None or change_request is not None):
         raise ValueError("Select one source bundle to restore")
@@ -108,8 +142,10 @@ def list_artifacts(uid,tenant):
         require_membership(db,uid,tenant)
         return [dict(row) for row in db.execute(
             """SELECT a.id, a.plan_id, a.digest, a.status,
-                      v.status AS validation_status, v.created_at AS validated_at
+                      v.status AS validation_status, v.created_at AS validated_at,
+                      CASE WHEN preview.artifact_id = a.id THEN 1 ELSE 0 END AS active_preview
                  FROM artifacts a
+                 LEFT JOIN artifact_previews preview ON preview.tenant_id = a.tenant_id AND preview.plan_id = a.plan_id
                  LEFT JOIN artifact_validations v ON v.id = (
                     SELECT history.id FROM artifact_validations history
                     WHERE history.tenant_id = a.tenant_id AND history.artifact_id = a.id
@@ -117,7 +153,7 @@ def list_artifacts(uid,tenant):
                     ORDER BY history.created_at DESC, history.id LIMIT 1
                  )
                  WHERE a.tenant_id = ?
-                 ORDER BY CASE WHEN v.created_at IS NULL THEN 1 ELSE 0 END,
+                 ORDER BY active_preview DESC, CASE WHEN v.created_at IS NULL THEN 1 ELSE 0 END,
                           v.created_at DESC, a.id
                  LIMIT 100""", (tenant,))]
 

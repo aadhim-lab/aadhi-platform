@@ -365,6 +365,18 @@ def restore_artifact(tenant_id: str, plan_id: str, artifact_id: str, uid=Depends
         raise HTTPException(409, "Source bundle could not be restored")
 
 
+@app.put("/api/tenants/{tenant_id}/plans/{plan_id}/artifacts/{artifact_id}/active-preview")
+def activate_artifact_preview(tenant_id: str, plan_id: str, artifact_id: str, uid=Depends(current_user)):
+    try:
+        return artifacts.activate_preview(uid, tenant_id, plan_id, artifact_id)
+    except PermissionError:
+        raise HTTPException(403, "Preview activation denied")
+    except LookupError:
+        raise HTTPException(404, "Approved plan or source bundle not found")
+    except ValueError as error:
+        raise HTTPException(409, str(error))
+
+
 @app.get("/api/tenants/{tenant_id}/artifacts/{artifact_id}")
 def get_artifact(tenant_id:str,artifact_id:str,uid=Depends(current_user)):
     try:
