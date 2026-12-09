@@ -563,6 +563,29 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(card.locator("iframe")).to_have_attribute("sandbox", "")
         expect(card.locator("iframe").content_frame.get_by_role("heading", name="Generated preview")).to_be_visible()
         card.screenshot(path="test-reports/application-source-restore-1440.png")
+        previous = artifacts.list_validations(user, tenant, result["id"])
+        url = f"{BASE}/api/tenants/{tenant}/artifacts/{result['id']}/validations"
+        self.assertEqual(page.request.post(url).status, 401)
+        with page.expect_response(lambda response: response.url == url and response.request.method == "POST") as checked:
+            card.get_by_role("button", name="Run static checks").click()
+        self.assertEqual(checked.value.status, 201)
+        report = checked.value.json()
+        self.assertEqual(report["status"], "static_passed")
+        self.assertEqual(report["digest"], saved["digest"])
+        self.assertEqual(report["scope"], "static_structure_only")
+        reports = artifacts.list_validations(user, tenant, result["id"])
+        self.assertEqual(len(reports), len(previous) + 1)
+        self.assertIn(report["id"], [row["id"] for row in reports])
+        expect(card.get_by_text("Static structure passed", exact=False)).to_have_count(len(reports))
+        card.screenshot(path="test-reports/application-static-retest-1440.png")
+        with patch.object(artifacts, "blueprint", return_value={"title": "Invalid fixture"}), patch.object(
+            artifacts, "source", return_value={"files": {"index.html": "<h1>Fixture</h1>", "data.json": "{"}}
+        ):
+            invalid = artifacts.create(user, tenant, plan_id)
+        failed = artifacts.run_static_validation(user, tenant, invalid["id"])
+        self.assertEqual(failed["status"], "validation_failed")
+        self.assertEqual(failed["exit_code"], 1)
+        self.assertEqual(artifacts.list_validations(user, tenant, invalid["id"])[0]["id"], failed["id"])
 
     def verify_member_permissions(self, page, account, email, password):
         tenant, user = account["tenant_id"], account["user_id"]

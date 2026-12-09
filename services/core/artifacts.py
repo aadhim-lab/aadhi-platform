@@ -92,14 +92,7 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
                 raise ValueError("Source bundle exceeds the revision context limit")
             files=revise_source(files,change_request)
     payload=base["files"] if restore else json.dumps(validate_files(files),sort_keys=True)
-    validation_code=None
-    if base_id is not None:
-        try:
-            check_documents(files)
-        except (ValueError, AssertionError, RecursionError):
-            validation_code=1
-        else:
-            validation_code=0
+    validation_code=_static_validation_code(files) if base_id is not None else None
     digest=hashlib.sha256(payload.encode()).hexdigest()
     aid=str(uuid.uuid4())
     with connection() as db:
@@ -163,6 +156,27 @@ def _write_validation(db, tenant, artifact_id, digest, code):
     db.execute("INSERT INTO artifact_validations(id,artifact_id,tenant_id,digest,status,exit_code) VALUES (?,?,?,?,?,?)",
                (validation_id,artifact_id,tenant,digest,status,code))
     return validation_id
+
+
+def _static_validation_code(files):
+    try:
+        check_documents(files)
+    except (ValueError, AssertionError, RecursionError):
+        return 1
+    return 0
+
+
+def run_static_validation(uid, tenant, artifact_id):
+    with connection() as db:
+        if require_membership(db, uid, tenant) not in ("owner", "admin"):
+            raise PermissionError("Administrator required")
+    artifact = get(uid, tenant, artifact_id)
+    code = _static_validation_code(json.loads(artifact["files"]))
+    report = {
+        "digest": artifact["digest"], "scope": "static_structure_only",
+        "status": "validation_failed" if code else "static_passed", "exit_code": code,
+    }
+    return {"id": record_validation(uid, tenant, artifact_id, report), **report}
 
 
 def record_validation(uid,tenant,aid,report):
