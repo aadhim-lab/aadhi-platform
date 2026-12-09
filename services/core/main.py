@@ -408,6 +408,18 @@ def list_artifacts(tenant_id:str,uid=Depends(current_user)):
     except PermissionError:
         raise HTTPException(403,"Artifact access denied")
 
+@app.post("/api/tenants/{tenant_id}/artifacts/{artifact_id}/validations", status_code=201)
+def run_artifact_validation(tenant_id: str, artifact_id: str, uid=Depends(current_user)):
+    try:
+        return artifacts.run_static_validation(uid, tenant_id, artifact_id)
+    except PermissionError:
+        raise HTTPException(403, "Artifact validation denied")
+    except LookupError:
+        raise HTTPException(404, "Artifact not found")
+    except ValueError:
+        raise HTTPException(409, "Artifact integrity check failed")
+
+
 @app.get("/api/tenants/{tenant_id}/artifacts/{artifact_id}/validations")
 def validation_history(tenant_id:str,artifact_id:str,uid=Depends(current_user)):
     try:

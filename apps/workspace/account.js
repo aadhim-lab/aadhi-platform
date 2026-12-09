@@ -570,6 +570,25 @@ function applicationPanel(tenant,g,updateOverview,canManage){
   }}
   finally{if(latest())refresh.disabled=false;}
  }
+ function staticValidationButton(row){
+  const button=document.createElement('button');
+  button.type='button';button.textContent='Run static checks';
+  button.onclick=async()=>{
+   if(!active()||button.disabled)return;
+   button.disabled=true;
+   try{
+    const result=await api(path+'/'+encodeURIComponent(row.id)+'/validations','POST');
+    if(!active())return;
+    selectedBundle=row.id;
+    await load();
+    if(!active())return;
+    inspectBundle(row.id);
+    message.textContent=result.status==='static_passed'?'Static checks passed.':'Static checks found invalid source structure.';
+   }catch(e){if(active())message.textContent='Static checks unavailable: '+e.message;}
+   finally{button.disabled=false;}
+  };
+  return button;
+ }
  function activatePreviewButton(row){
   const button=document.createElement('button');
   button.type='button';button.textContent='Set as active static preview';
@@ -800,7 +819,7 @@ function applicationPanel(tenant,g,updateOverview,canManage){
     output.append(sourceFiles);
     if(canManage){
      if(row.validation_status==='static_passed'&&!row.active_preview)output.append(activatePreviewButton(row));
-     output.append(restoreButton(row),revisionForm(row));
+     output.append(staticValidationButton(row),restoreButton(row),revisionForm(row));
     }
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
    finally{review.disabled=false;openPreview.disabled=false;}
