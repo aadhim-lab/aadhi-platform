@@ -1397,6 +1397,7 @@ factoryPage.addEventListener('click',event=>{
 });
 
 const workflowTemplates={
+ invoices:{id:'29',name:'Finance & Accounting Agent',sample:'[{"order":"FIN-100","line":"10","ordered":12,"received":9,"invoiced":9,"po_unit_minor":250,"invoice_unit_minor":250,"po_currency":"EUR","invoice_currency":"EUR"},{"order":"FIN-100","line":"20","ordered":12,"received":9,"invoiced":10,"po_unit_minor":250,"invoice_unit_minor":275,"po_currency":"EUR","invoice_currency":"EUR"}]',example:'Supply cumulative invoice, receipt and purchase-order quantities in the same unit. Enter unit prices in minor currency units.'},
  receipts:{id:'31',name:'Procurement Management Agent',sample:'[{"order":"PO-100","line":"10","ordered":12,"received":9},{"order":"PO-100","line":"20","ordered":4,"received":5}]',example:'Enter purchase-order lines with order, line, ordered and cumulative received quantities in the same unit.'},
  inventory:{id:'30',name:'Inventory Management Agent',sample:'[{"sku":"SKU-001","expected":12,"counted":9},{"sku":"SKU-002","expected":4,"counted":4}]',example:'Enter records with sku, expected and counted quantities.'},
  statistics:{id:'56',name:'Data Analytics Agent',sample:'[1,2,3]',example:'Enter an array of numbers.'},

@@ -99,6 +99,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             self.verify_recurring_schedule(page, tower, account)
                             if width == 1440:
                                 self.verify_procurement_receipts(page)
+                                self.verify_invoice_match(page)
                             page.get_by_role("link", name="AI Browser", exact=True).click()
                             expect(tower).to_be_hidden()
                             panel=page.locator(".browser-panel")
@@ -131,18 +132,36 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                 browser.close()
 
     def verify_procurement_receipts(self, page):
+        run, result = self.run_business_sample(
+            page, "Use purchase-order receipts sample", "Procurement Management Agent", "31", "PO-100",
+        )
+        self.assertEqual(result["counts"], {"open": 1, "over_received": 1})
+        self.assertEqual([(line["outstanding"], line["excess"]) for line in result["records"]], [(3, 0), (0, 1)])
+        run.screenshot(path="test-reports/procurement-receipts-1440.png")
+
+    def verify_invoice_match(self, page):
+        run, result = self.run_business_sample(
+            page, "Use invoice three-way match sample", "Finance & Accounting Agent", "29", "FIN-100",
+        )
+        self.assertEqual(result["counts"], {"matched": 1, "exception": 1})
+        self.assertEqual(result["records"][1]["issues"], ["invoice_exceeds_receipts", "unit_price_mismatch"])
+        self.assertEqual(result["records"][1]["price_variance_minor"], 250)
+        run.screenshot(path="test-reports/finance-invoice-match-1440.png")
+
+    def run_business_sample(self, page, sample, agent, agent_id, order):
         page.get_by_role("link", name="Tasks & schedules", exact=True).click()
         drafts = page.locator("#draft")
-        page.once("dialog", lambda dialog: dialog.accept())
-        page.get_by_role("button", name="Use purchase-order receipts sample").click()
-        expect(drafts.locator("#draft-agent")).to_have_text("Selected agent: Procurement Management Agent")
-        expect(drafts.locator("textarea")).to_have_value(re.compile(r"PO-100"))
+        if drafts.locator("textarea").input_value().strip():
+            page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name=sample, exact=True).click()
+        expect(drafts.locator("#draft-agent")).to_have_text(f"Selected agent: {agent}")
+        expect(drafts.locator("textarea")).to_have_value(re.compile(re.escape(order)))
         drafts.get_by_role("button", name="Save task draft").click()
-        task = page.locator(".task-card").filter(has_text="PO-100")
-        expect(task.get_by_label("Planning mode")).to_have_value("31")
+        task = page.locator(".task-card").filter(has_text=order)
+        expect(task.get_by_label("Planning mode")).to_have_value(agent_id)
         task.get_by_role("button", name="Generate plan").click()
         plan = task.locator(".plan-detail")
-        expect(plan.locator(".plan-flow strong")).to_have_text("Procurement Management Agent")
+        expect(plan.locator(".plan-flow strong")).to_have_text(agent)
         plan.get_by_role("button", name="Approve", exact=True).click()
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/execute")) as queued:
             plan.get_by_role("button", name="Queue execution").click()
@@ -155,10 +174,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         run = monitor.locator(".run-card").filter(has=page.get_by_role("heading", name=run_id, exact=True))
         expect(run.locator(".run-state")).to_have_text("succeeded")
         run.get_by_text("View step results", exact=True).click()
-        result = json.loads(run.locator("pre").inner_text())
-        self.assertEqual(result["counts"], {"open": 1, "over_received": 1})
-        self.assertEqual([(line["outstanding"], line["excess"]) for line in result["records"]], [(3, 0), (0, 1)])
-        run.screenshot(path="test-reports/procurement-receipts-1440.png")
+        return run, json.loads(run.locator("pre").inner_text())
 
     def verify_recurring_schedule(self, page, tower, account):
         page.get_by_role("link", name="Tasks & schedules", exact=True).click()
