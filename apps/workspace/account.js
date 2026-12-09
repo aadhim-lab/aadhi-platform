@@ -690,9 +690,11 @@ function applicationPanel(tenant,g,updateOverview,canManage){
   const plan=document.createElement('p');plan.className='bundle-plan';plan.textContent='Plan '+row.plan_id;
   const review=document.createElement('button');review.type='button';review.textContent='Inspect bundle';
   const output=document.createElement('div');output.setAttribute('aria-live','polite');
-  review.onclick=async()=>{
-   if(!active())return;
-   review.disabled=true;output.textContent='Loading source and checks…';
+  const openPreview=document.createElement('button');
+  openPreview.type='button';openPreview.textContent='Open active preview';
+  async function inspect(startPreview=false){
+   if(!active()||review.disabled)return;
+   review.disabled=true;openPreview.disabled=true;output.textContent='Loading source and checks…';
    const artifact=path+'/'+encodeURIComponent(row.id);
    try{
     const [bundle,reports]=await Promise.all([api(artifact),api(artifact+'/validations')]);
@@ -742,6 +744,13 @@ function applicationPanel(tenant,g,updateOverview,canManage){
       }else frame.remove();
      });
      output.append(preview);
+     if(startPreview){
+      preview.open=true;
+      heading.focus();
+     }
+    }else if(startPreview){
+     const unavailable=document.createElement('p');unavailable.textContent='This source bundle has no HTML preview.';
+     output.append(unavailable);
     }
     const sourceFiles=document.createElement('section');sourceFiles.className='bundle-files';
    const sourceTitle=document.createElement('h5');sourceTitle.textContent='Source files';
@@ -794,14 +803,22 @@ function applicationPanel(tenant,g,updateOverview,canManage){
      output.append(restoreButton(row),revisionForm(row));
     }
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
-   finally{review.disabled=false;}
+   finally{review.disabled=false;openPreview.disabled=false;}
+  }
+  review.onclick=()=>inspect();
+  openPreview.onclick=()=>{
+   selectedBundle=row.id;
+   showSpotlight();
+   void inspect(true);
   };
   item.append(name,plan);
   if(row.active_preview){
    const activeLabel=document.createElement('p');activeLabel.textContent='Active static preview';
    item.append(activeLabel);
   }
-  item.append(review,output);
+  item.append(review);
+  if(row.active_preview&&row.validation_status==='static_passed')item.append(openPreview);
+  item.append(output);
   return item;
  }
  function generateButton(planId){

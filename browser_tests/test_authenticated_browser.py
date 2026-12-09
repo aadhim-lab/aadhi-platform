@@ -529,6 +529,8 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         current = panel.locator(f'[data-artifact-id="{revision["id"]}"]')
         current.get_by_role("button", name="Set as active static preview").click()
         expect(current.get_by_text("Active static preview", exact=True)).to_be_visible()
+        current.get_by_role("button", name="Open active preview").click()
+        expect(current.locator("iframe").content_frame.get_by_role("heading", name="Revised preview")).to_be_visible()
         original = artifacts.get(user, tenant, bundle["id"])
         revised = artifacts.get(user, tenant, revision["id"])
         url = f"{BASE}/api/tenants/{tenant}/plans/{plan_id}/artifacts/{bundle['id']}/restore"
@@ -556,6 +558,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(card.get_by_text("Active static preview", exact=True)).to_be_visible()
         active = [row["id"] for row in artifacts.list_artifacts(user, tenant) if row["active_preview"]]
         self.assertEqual(active, [result["id"]])
+        expect(current.get_by_role("button", name="Open active preview")).to_have_count(0)
+        card.get_by_role("button", name="Open active preview").click()
+        expect(card.locator("iframe")).to_have_attribute("sandbox", "")
+        expect(card.locator("iframe").content_frame.get_by_role("heading", name="Generated preview")).to_be_visible()
         card.screenshot(path="test-reports/application-source-restore-1440.png")
 
     def verify_member_permissions(self, page, account, email, password):
