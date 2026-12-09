@@ -97,6 +97,8 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             expect(page.get_by_role("dialog")).to_be_visible()
                             page.get_by_role("button", name="Close assistant").click()
                             self.verify_recurring_schedule(page, tower, account)
+                            if width == 1440:
+                                self.verify_procurement_receipts(page)
                             page.get_by_role("link", name="AI Browser", exact=True).click()
                             expect(tower).to_be_hidden()
                             panel=page.locator(".browser-panel")
@@ -127,6 +129,36 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                             context.close()
             finally:
                 browser.close()
+
+    def verify_procurement_receipts(self, page):
+        page.get_by_role("link", name="Tasks & schedules", exact=True).click()
+        drafts = page.locator("#draft")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name="Use purchase-order receipts sample").click()
+        expect(drafts.locator("#draft-agent")).to_have_text("Selected agent: Procurement Management Agent")
+        expect(drafts.locator("textarea")).to_have_value(re.compile(r"PO-100"))
+        drafts.get_by_role("button", name="Save task draft").click()
+        task = page.locator(".task-card").filter(has_text="PO-100")
+        expect(task.get_by_label("Planning mode")).to_have_value("31")
+        task.get_by_role("button", name="Generate plan").click()
+        plan = task.locator(".plan-detail")
+        expect(plan.locator(".plan-flow strong")).to_have_text("Procurement Management Agent")
+        plan.get_by_role("button", name="Approve", exact=True).click()
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/execute")) as queued:
+            plan.get_by_role("button", name="Queue execution").click()
+        run_id = queued.value.json()["id"]
+        self.assertTrue(runtime.run_once())
+        page.get_by_role("link", name="Execution Monitoring", exact=True).click()
+        monitor = page.locator(".run-panel")
+        monitor.get_by_label("Run status").select_option("")
+        monitor.get_by_label("Find a run").fill(run_id)
+        run = monitor.locator(".run-card").filter(has=page.get_by_role("heading", name=run_id, exact=True))
+        expect(run.locator(".run-state")).to_have_text("succeeded")
+        run.get_by_text("View step results", exact=True).click()
+        result = json.loads(run.locator("pre").inner_text())
+        self.assertEqual(result["counts"], {"open": 1, "over_received": 1})
+        self.assertEqual([(line["outstanding"], line["excess"]) for line in result["records"]], [(3, 0), (0, 1)])
+        run.screenshot(path="test-reports/procurement-receipts-1440.png")
 
     def verify_recurring_schedule(self, page, tower, account):
         page.get_by_role("link", name="Tasks & schedules", exact=True).click()
