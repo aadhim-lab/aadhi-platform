@@ -100,13 +100,33 @@ function render(state) {
   history.replaceChildren(new Option('History', ''), ...state.visited.map(entry =>
     new Option(entry.title.slice(0, 45), entry.url)));
   document.querySelector('[data-command="clear-history"]').disabled = !state.visited.length;
+  const focusedTab = tabs.contains(document.activeElement) ? document.activeElement : null;
+  const focusedId = focusedTab?.closest('.browser-tab')?.dataset.tabId;
+  const focusedAction = focusedTab?.className;
   tabs.replaceChildren(...state.tabs.map(tab => {
+    const item = document.createElement('div');
+    item.className = 'browser-tab';
+    item.dataset.tabId = tab.id;
+    item.classList.toggle('active', tab.id === state.selected);
     const button = document.createElement('button');
-    button.textContent = tab.title.slice(0, 28);
+    button.className = 'browser-tab-title';
+    button.textContent = tab.title;
+    button.title = tab.title;
     button.setAttribute('aria-current', String(tab.id === state.selected));
     button.onclick = () => command('select', tab.id);
-    return button;
+    const close = document.createElement('button');
+    close.className = 'browser-tab-close';
+    close.textContent = '×';
+    close.setAttribute('aria-label', 'Close tab: ' + tab.title);
+    close.onclick = () => command('close', tab.id);
+    item.append(button, close);
+    return item;
   }));
+  if (focusedId) {
+    const item = [...tabs.children].find(tab => tab.dataset.tabId === focusedId);
+    const target = item?.querySelector('.' + focusedAction) ?? tabs.querySelector('[aria-current="true"]');
+    target?.focus({preventScroll: true});
+  }
 }
 
 async function command(name, input) {
