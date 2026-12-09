@@ -582,10 +582,23 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             artifacts, "source", return_value={"files": {"index.html": "<h1>Fixture</h1>", "data.json": "{"}}
         ):
             invalid = artifacts.create(user, tenant, plan_id)
-        failed = artifacts.run_static_validation(user, tenant, invalid["id"])
+        panel.get_by_role("button", name="Refresh applications").click()
+        invalid_card = panel.locator(f'[data-artifact-id="{invalid["id"]}"]')
+        invalid_card.get_by_role("button", name="Inspect bundle").click()
+        invalid_url = f"{BASE}/api/tenants/{tenant}/artifacts/{invalid['id']}/validations"
+        with page.expect_response(lambda response: response.url == invalid_url and response.request.method == "POST") as checked:
+            invalid_card.get_by_role("button", name="Run static checks").click()
+        self.assertEqual(checked.value.status, 201)
+        failed = checked.value.json()
         self.assertEqual(failed["status"], "validation_failed")
         self.assertEqual(failed["exit_code"], 1)
-        self.assertEqual(artifacts.list_validations(user, tenant, invalid["id"])[0]["id"], failed["id"])
+        issues = [{"file": "data.json", "message": "Invalid JSON", "line": 1, "column": 2}]
+        self.assertEqual(failed["issues"], issues)
+        self.assertEqual(artifacts.list_validations(user, tenant, invalid["id"])[0]["issues"], issues)
+        expect(invalid_card.get_by_role("list", name="Static check findings")).to_have_text(
+            "data.json (line 1, column 2) · Invalid JSON"
+        )
+        invalid_card.screenshot(path="test-reports/application-static-findings-1440.png")
 
     def verify_member_permissions(self, page, account, email, password):
         tenant, user = account["tenant_id"], account["user_id"]
