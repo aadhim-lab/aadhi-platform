@@ -48,14 +48,26 @@ async function verifyArchive() {
 
     const targets = 'http://' + new URL(debuggingURL).host + '/json/list';
     const toolbar = await waitFor(async () => {
-      const response = await fetch(targets, {signal: AbortSignal.timeout(2000)});
-      return (await response.json()).find(target => target.url.startsWith('file:'));
+      try {
+        const response = await fetch(targets, {signal: AbortSignal.timeout(2000)});
+        if (!response.ok) return undefined;
+        return (await response.json()).find(target => target.url.startsWith('file:'));
+      } catch (error) {
+        if (error.name === 'TimeoutError' || error instanceof TypeError) return undefined;
+        throw error;
+      }
     });
     const resources = path.resolve(path.dirname(executable),
       process.platform === 'darwin' ? '../Resources' : 'resources');
     assert.equal(path.normalize(fileURLToPath(toolbar.url)), path.join(resources, 'app', 'index.html'));
-    socket = new WebSocket(toolbar.webSocketDebuggerUrl);
-    await once(socket, 'open', {signal: AbortSignal.timeout(10000)});
+    const toolbarDebugger = new URL(toolbar.webSocketDebuggerUrl);
+    toolbarDebugger.host = new URL(debuggingURL).host;
+    socket = new WebSocket(toolbarDebugger);
+    try {
+      await once(socket, 'open', {signal: AbortSignal.timeout(20000)});
+    } catch (error) {
+      throw new Error('Could not attach to the packaged toolbar: ' + output, {cause: error});
+    }
     let sequence = 0;
     function command(method, params = {}) {
       const id = ++sequence;
@@ -82,7 +94,7 @@ async function verifyArchive() {
       return reply.result.value;
     }
     await waitFor(() => evaluate("Boolean(window.browser && document.querySelector('#address'))"));
-    assert.equal(await evaluate("document.body.textContent.includes('Search or browse')"), true);
+    assert.equal(await evaluate("document.querySelector('#start-title').textContent === 'AI Browser'"), true);
     assert.equal(await evaluate("document.fonts.load('500 14px Inter').then(faces => faces.some(face => face.family === 'Inter' && face.status === 'loaded'))"), true);
     if (process.platform === 'win32') {
       // Match the reference's content area when the CI desktop is smaller.
@@ -95,10 +107,17 @@ async function verifyArchive() {
     }
     const screenshot = await command('Page.captureScreenshot', {format: 'png'});
     await writeFile(process.env.AADHI_BROWSER_SCREENSHOT, Buffer.from(screenshot.data, 'base64'));
-    await evaluate("document.querySelector('#assistant-toggle').click()");
+    await evaluate("document.querySelector('#start-assistant').click()");
     await waitFor(() => evaluate("document.querySelector('#assistant-toggle').getAttribute('aria-pressed') === 'true'"));
-    await evaluate("document.querySelector('#assistant-toggle').click()");
-    await waitFor(() => evaluate("document.querySelector('#assistant-toggle').getAttribute('aria-pressed') === 'false'"));
+    assert.equal(await evaluate("document.querySelector('#assistant-panel').hidden"), false);
+    await evaluate("document.querySelector('#assistant-close').click()");
+    await waitFor(() => evaluate("document.querySelector('#assistant-panel').hidden"));
+    assert.equal(await evaluate("document.querySelector('#assistant-toggle').getAttribute('aria-pressed')"), 'false');
+    const beforeShortcut = await evaluate("window.browser.command('state').then(state => state.tabs.length)");
+    await evaluate("document.querySelector('[data-command=workspace-agents]').click()");
+    await waitFor(() => evaluate("window.browser.command('state').then(state => state.tabs.length)")
+      .then(tabCount => tabCount === beforeShortcut + 1));
+    await evaluate("window.browser.command('close')");
     const address = JSON.stringify('http://127.0.0.1:' + fixture.address().port);
     assert.equal(await evaluate("window.browser.command('state').then(state => state.childMode)"), true);
     assert.equal(await evaluate("window.browser.command('navigate', " + address +

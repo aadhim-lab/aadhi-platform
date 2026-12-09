@@ -14,10 +14,7 @@
       <div id="tabs"></div>
       <button data-command="new" class="icon" aria-label="New tab" title="New tab">+</button>
       <button data-command="close" class="icon" aria-label="Close tab" title="Close tab">×</button>
-      <button type="button" id="browser-mode" data-command="toggle-child-mode"
-        aria-pressed="true" title="Child Mode allows only aadhi.online. Switching mode closes all tabs.">Child Mode</button>
       <button type="button" id="assistant-toggle" data-command="toggle-assistant" aria-pressed="false">AI Assistant</button>
-      <button id="parent-pin-settings" type="button" hidden>Set parent PIN</button>
       <select id="theme" aria-label="Appearance">
         <option value="system">System theme</option>
         <option value="light">Light</option>
@@ -36,21 +33,31 @@
       <button type="button" data-command="clear-history" title="Clear saved browsing history">Clear history</button>
       <button type="button" data-command="toggle-downloads" aria-expanded="false" aria-controls="downloads">Downloads</button>
     </form>
-    <p id="status" role="status"></p>
+    <div class="mode-bar" aria-label="Browsing controls">
+      <button type="button" id="browser-mode" data-command="toggle-child-mode"
+        aria-pressed="true" title="Child Mode allows only aadhi.online. Switching mode closes all tabs.">Child Mode</button>
+      <span id="mode-description">Only aadhi.online is allowed</span>
+      <button id="parent-pin-settings" type="button" hidden>Set parent PIN</button>
+      <p id="status" role="status"></p>
+    </div>
   </header>
   <main>
     <section id="start" aria-labelledby="start-title">
+      <div class="start-landscape" aria-hidden="true"></div>
       <div class="start-card">
         <img src="aadhi-wordmark.png" alt="AADHI">
-        <h1 id="start-title">Search or browse</h1>
-        <p class="start-description">Browse the web or open your AADHI workspace.</p>
+        <h1 id="start-title">AI Browser</h1>
         <form id="start-search">
           <input id="start-query" type="text" aria-label="Search or enter an address" placeholder="Search or enter an address" required>
           <button class="primary">Go</button>
         </form>
-        <div class="start-actions">
-          <button data-command="workspace">Open AI Workspace</button>
-          <button data-command="toggle-downloads">View downloads</button>
+        <div class="start-actions" aria-label="Browser shortcuts">
+          <button id="start-assistant" data-command="toggle-assistant" aria-pressed="false"><span aria-hidden="true">✦</span> AI Assistant</button>
+          <button data-command="workspace"><span aria-hidden="true">⌂</span> Workspace</button>
+          <button data-command="workspace-agents"><span aria-hidden="true">◇</span> AI Agents</button>
+          <button data-command="workspace-factory"><span aria-hidden="true">▣</span> Applications</button>
+          <button data-command="workspace-automation"><span aria-hidden="true">▷</span> Automation</button>
+          <button data-command="toggle-downloads"><span aria-hidden="true">↓</span> Downloads</button>
         </div>
       </div>
     </section>
@@ -62,6 +69,14 @@
       </div>
     </section>
   </main>
+  <aside id="assistant-panel" aria-labelledby="assistant-panel-title" hidden>
+    <div class="assistant-heading">
+      <img src="aadhi-wordmark.png" alt="">
+      <h2 id="assistant-panel-title">AADHI Assistant</h2>
+      <button type="button" id="assistant-close" class="icon" data-command="toggle-assistant"
+        aria-label="Close AADHI Assistant" title="Close AADHI Assistant">×</button>
+    </div>
+  </aside>
   <dialog id="parent-pin-dialog" aria-labelledby="parent-pin-title">
     <form id="parent-pin-form">
       <h2 id="parent-pin-title">Parent PIN</h2>
