@@ -117,7 +117,13 @@ async function verifyArchive() {
     await evaluate("document.querySelector('[data-command=workspace-agents]').click()");
     await waitFor(() => evaluate("window.browser.command('state').then(state => state.tabs.length)")
       .then(tabCount => tabCount === beforeShortcut + 1));
-    await evaluate("window.browser.command('close')");
+    const activeShortcut = await evaluate("window.browser.command('state').then(state => state.selected)");
+    await evaluate("document.querySelector('.browser-tab:not(.active) .browser-tab-close').click()");
+    await waitFor(() => evaluate("window.browser.command('state').then(state => state.tabs.length)")
+      .then(tabCount => tabCount === beforeShortcut));
+    assert.equal(await evaluate("window.browser.command('state').then(state => state.selected)"), activeShortcut);
+    await evaluate("document.querySelector('.browser-tab.active .browser-tab-close').click()");
+    await waitFor(() => evaluate("window.browser.command('state').then(state => state.selected !== " + activeShortcut + ")"));
     const address = JSON.stringify('http://127.0.0.1:' + fixture.address().port);
     assert.equal(await evaluate("window.browser.command('state').then(state => state.childMode)"), true);
     assert.equal(await evaluate("window.browser.command('navigate', " + address +

@@ -227,13 +227,16 @@ app.whenReady().then(() => {
     if (target) void contents.loadURL(target).catch(() => publish());
   }
 
-  function closeTab() {
-    const view = tabs.get(selected);
+  function closeTab(id = selected) {
+    const view = tabs.get(id);
     if (!view) return;
-    window.contentView.removeChildView(view);
-    tabs.delete(selected);
+    const order = [...tabs.keys()];
+    const index = order.indexOf(id);
+    if (id === selected) window.contentView.removeChildView(view);
+    tabs.delete(id);
     view.webContents.close();
-    if (tabs.size) select([...tabs.keys()].at(-1));
+    if (id !== selected) return;
+    if (tabs.size) select(order[index + 1] ?? order[index - 1]);
     else add();
   }
 
@@ -305,7 +308,7 @@ app.whenReady().then(() => {
       case 'workspace-factory': add(new URL('/factory', workspace).href); break;
       case 'workspace-automation': add(new URL('/automation', workspace).href); break;
       case 'select': select(input); break;
-      case 'close': closeTab(); break;
+      case 'close': closeTab(input); break;
       case 'back': if (history?.canGoBack()) history.goBack(); break;
       case 'forward': if (history?.canGoForward()) history.goForward(); break;
       case 'reload': if (current && website(current.getURL())) current.reload(); break;

@@ -40,8 +40,23 @@ body { margin: 0; color: var(--text); background: var(--canvas); font: 13px Inte
 .tab-strip { height: 43px; padding: 0 12px; background: var(--strip); }
 .brand { font-weight: 800; letter-spacing: .1em; margin-right: 8px; color: var(--focus); }
 #tabs { flex: 1; min-width: 0; overflow: auto; }
-#tabs button { min-width: 84px; max-width: 184px; text-overflow: ellipsis; overflow: hidden; text-align: left; }
-#tabs button[aria-current="true"] { background: var(--active); border-color: var(--focus); }
+.browser-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 200px;
+  min-width: 90px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 11px 11px 4px 4px;
+  background: var(--surface);
+}
+.browser-tab.active {
+  border-color: var(--focus);
+  background: light-dark(#e4e8ff, #3e2c83);
+}
+.browser-tab button { border: 0; background: transparent; height: 30px; }
+.browser-tab-title { flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden; text-align: left; }
+.browser-tab-close { flex: none; width: 27px; padding: 0; font-size: 16px; }
 #address-bar { height: 46px; padding: 0 12px; }
 button, input, select {
   height: 32px;
