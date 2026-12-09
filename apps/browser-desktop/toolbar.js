@@ -77,6 +77,9 @@ function render(state) {
     ? 'Only aadhi.online is allowed'
     : 'General browsing is enabled';
   mode.setAttribute('aria-pressed', String(state.childMode));
+  document.querySelector('#mode-switch').textContent = state.childMode
+    ? 'Switch to Adult Mode'
+    : 'Switch to Child Mode';
   renderDownloads(state);
   const current = state.tabs.find(tab => tab.id === state.selected);
   start.hidden = Boolean(current?.url) || state.downloadsOpen;
@@ -189,11 +192,12 @@ document.querySelector('#start-search').onsubmit = event => {
 for (const button of document.querySelectorAll('[data-command]')) {
   button.onclick = () => {
     if (button.dataset.command === 'clear-history' && !window.confirm('Clear saved browsing history?')) return;
-    if (button === mode && mode.getAttribute('aria-pressed') === 'true' && parentPinSet) {
+    const switchingMode = button.dataset.command === 'toggle-child-mode';
+    if (switchingMode && mode.getAttribute('aria-pressed') === 'true' && parentPinSet) {
       openPinDialog(false);
       return;
     }
-    if (button === mode && !window.confirm(
+    if (switchingMode && !window.confirm(
       mode.getAttribute('aria-pressed') === 'true'
         ? 'Switch to Adult Mode and close all tabs? General web browsing will be enabled.'
         : 'Switch to Child Mode and close all tabs? Only aadhi.online will be available.')) return;

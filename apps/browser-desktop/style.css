@@ -87,6 +87,12 @@ input { min-width: 0; flex: 1; background: var(--canvas); }
   background: var(--strip);
 }
 .mode-bar button { height: 27px; }
+#mode-switch {
+  margin-inline-start: auto;
+  background: light-dark(#ece8ff, #28205a);
+  border-color: var(--focus);
+}
+#mode-switch:hover { background: var(--active); }
 #browser-mode[aria-pressed="true"] {
   color: light-dark(#065940, #91f5cc);
   background: light-dark(#dff9ed, #133f3c);
@@ -160,12 +166,28 @@ h1 { margin: 0; font-size: clamp(20px, 2.2vw, 28px); }
 #start-search { padding: 5px; border-radius: 24px; background: #f4f2ff; gap: 4px; }
 #start-search input { border-color: transparent; background: transparent; color: #1b1b46; border-radius: 22px; padding-inline: 12px; }
 #start-search input::placeholder { color: #514c72; }
-#start-search .primary { border-radius: 20px; min-width: 52px; background: #6339de; border-color: #6339de; }
+#start-search .primary {
+  border-radius: 24px;
+  min-width: 58px;
+  font-size: 23px;
+  background: linear-gradient(145deg, #9351ff, #4f22d7);
+  border-color: #6339de;
+}
 .start-actions {
   display: grid;
   grid-template-columns: repeat(6, minmax(84px, 1fr));
   gap: 10px;
-  margin-top: 22px;
+  margin-top: 26px;
+  padding: 12px;
+  border: 1px solid #666db2;
+  border-radius: 16px;
+  background: #151c53d9;
+}
+.start-actions h2 {
+  grid-column: 1 / -1;
+  margin: 0 0 1px 4px;
+  text-align: left;
+  font-size: 16px;
 }
 .start-actions button {
   height: 72px;
