@@ -517,9 +517,34 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         revision_card.get_by_text("Open static application preview", exact=True).click()
         expect(revision_card.locator("iframe").content_frame.get_by_role("heading", name="Revised preview")).to_be_visible()
         revision_card.screenshot(path=f"test-reports/application-source-revision-{page.viewport_size['width']}.png")
+        if page.viewport_size["width"] == 1440:
+            self.verify_source_restore(page, panel, activity, user, tenant, plan_id, bundle, revision)
         page.get_by_role("button", name="CRM Application", exact=False).click()
         expect(page).to_have_url(re.compile(r"/tasks$"))
         expect(page.locator("#description")).to_have_value(re.compile(r"^Plan a CRM application"))
+
+    def verify_source_restore(self, page, panel, activity, user, tenant, plan_id, bundle, revision):
+        original = artifacts.get(user, tenant, bundle["id"])
+        revised = artifacts.get(user, tenant, revision["id"])
+        url = f"{BASE}/api/tenants/{tenant}/plans/{plan_id}/artifacts/{bundle['id']}/restore"
+        self.assertEqual(page.request.post(url).status, 401)
+        activity.get_by_role("button", name=f'Inspect source bundle {bundle["id"]}').click()
+        source = panel.locator(f'[data-artifact-id="{bundle["id"]}"]')
+        page.once("dialog", lambda dialog: dialog.accept())
+        with page.expect_response(lambda response: response.url == url and response.request.method == "POST") as restored:
+            source.get_by_role("button", name="Restore as new version").click()
+        self.assertEqual(restored.value.status, 201)
+        result = restored.value.json()
+        self.assertNotIn(result["id"], (bundle["id"], revision["id"]))
+        self.assertEqual(result["digest"], original["digest"])
+        saved = artifacts.get(user, tenant, result["id"])
+        self.assertEqual(saved["files"], original["files"])
+        self.assertEqual(saved["base_id"], bundle["id"])
+        self.assertEqual(artifacts.get(user, tenant, revision["id"]), revised)
+        card = panel.locator(f'[data-artifact-id="{result["id"]}"]')
+        expect(card).to_contain_text("Restored this source bundle as a new version")
+        expect(card).to_contain_text("Static structure passed")
+        card.screenshot(path="test-reports/application-source-restore-1440.png")
 
     def verify_member_permissions(self, page, account, email, password):
         tenant, user = account["tenant_id"], account["user_id"]

@@ -31,7 +31,9 @@ def initialize():
         db.execute("""CREATE INDEX IF NOT EXISTS artifact_validations_latest
             ON artifact_validations (tenant_id, artifact_id, created_at DESC, id)""")
 
-def create(uid,tenant,pid,*,base_id=None,change_request=None):
+def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
+    if restore and (base_id is None or change_request is not None):
+        raise ValueError("Select one source bundle to restore")
     with connection() as db:
         if require_membership(db,uid,tenant) not in ("owner","admin"):
             raise PermissionError("Administrator required")
@@ -47,11 +49,15 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None):
         base=get(uid,tenant,base_id)
         if base["plan_id"]!=pid:
             raise LookupError("Source bundle not found for this plan")
-        if len(base["files"].encode("utf-8"))>24000:
-            raise ValueError("Source bundle exceeds the revision context limit")
         design=json.loads(base["blueprint"])
-        files=revise_source(json.loads(base["files"]),change_request)
-    payload=json.dumps(validate_files(files),sort_keys=True)
+        files=json.loads(base["files"])
+        if restore:
+            change_request="Restored this source bundle as a new version"
+        else:
+            if len(base["files"].encode("utf-8"))>24000:
+                raise ValueError("Source bundle exceeds the revision context limit")
+            files=revise_source(files,change_request)
+    payload=base["files"] if restore else json.dumps(validate_files(files),sort_keys=True)
     validation_code=None
     if base_id is not None:
         try:
@@ -66,6 +72,10 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None):
         db.execute("BEGIN IMMEDIATE")
         if require_membership(db,uid,tenant) not in ("owner","admin") or db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
             raise PermissionError("Generation stopped")
+        if restore and not db.execute(
+            "SELECT 1 FROM plans WHERE id=? AND tenant_id=? AND status='approved'", (pid,tenant)
+        ).fetchone():
+            raise LookupError("Approved plan required")
         db.execute("INSERT INTO artifacts VALUES (?,?,?,?,?,?,?)",(aid,tenant,pid,json.dumps(design),payload,digest,"untrusted_source"))
         if base_id is not None:
             db.execute("INSERT INTO artifact_revisions VALUES (?,?,?)",(aid,base_id,change_request))
