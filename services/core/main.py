@@ -353,6 +353,18 @@ def revise_artifact(tenant_id: str, plan_id: str, artifact_id: str, body: Source
         raise HTTPException(502, "Source revision failed")
 
 
+@app.post("/api/tenants/{tenant_id}/plans/{plan_id}/artifacts/{artifact_id}/restore", status_code=201)
+def restore_artifact(tenant_id: str, plan_id: str, artifact_id: str, uid=Depends(current_user)):
+    try:
+        return artifacts.create(uid, tenant_id, plan_id, base_id=artifact_id, restore=True)
+    except PermissionError:
+        raise HTTPException(403, "Source restore denied")
+    except LookupError:
+        raise HTTPException(404, "Approved plan or source bundle not found")
+    except ValueError:
+        raise HTTPException(409, "Source bundle could not be restored")
+
+
 @app.get("/api/tenants/{tenant_id}/artifacts/{artifact_id}")
 def get_artifact(tenant_id:str,artifact_id:str,uid=Depends(current_user)):
     try:

@@ -570,6 +570,26 @@ function applicationPanel(tenant,g,updateOverview,canManage){
   }}
   finally{if(latest())refresh.disabled=false;}
  }
+ function restoreButton(row){
+  const button=document.createElement('button');
+  button.type='button';button.textContent='Restore as new version';
+  button.onclick=async()=>{
+   if(!active()||button.disabled||!confirm('Restore these source files as a new version?'))return;
+   button.disabled=true;pendingGenerations++;showSpotlight();
+   message.textContent='Restoring source version…';
+   try{
+    const target=base+'/plans/'+encodeURIComponent(row.plan_id)+'/artifacts/'+encodeURIComponent(row.id)+'/restore';
+    const result=await api(target,'POST');
+    if(!active())return;
+    selectedBundle=result.id;
+    void updateOverview();
+    await load();
+    if(active()&&!inspectBundle(result.id))message.textContent='Version restored. Refresh applications to find '+result.id+'.';
+   }catch(e){if(active())message.textContent='Source restore unavailable: '+e.message;}
+   finally{pendingGenerations--;if(active())showSpotlight();button.disabled=false;}
+  };
+  return button;
+ }
  function revisionForm(row){
   const form=document.createElement('form');form.className='bundle-revision';
   const label=document.createElement('label');label.textContent='Describe a source change';
@@ -751,7 +771,7 @@ function applicationPanel(tenant,g,updateOverview,canManage){
     const comparison=compareSource(row,files);
     if(comparison)output.append(comparison);
     output.append(sourceFiles);
-    if(canManage)output.append(revisionForm(row));
+    if(canManage)output.append(restoreButton(row),revisionForm(row));
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
    finally{review.disabled=false;}
   };
