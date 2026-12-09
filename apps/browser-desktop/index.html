@@ -36,6 +36,7 @@
       <button type="button" id="browser-mode" data-command="toggle-child-mode"
         aria-pressed="true" title="Child Mode allows only aadhi.online. Switching mode closes all tabs.">Child Mode</button>
       <span id="mode-description">Only aadhi.online is allowed</span>
+      <button type="button" id="mode-switch" data-command="toggle-child-mode">Switch to Adult Mode</button>
       <button id="parent-pin-settings" type="button" hidden>Set parent PIN</button>
       <p id="status" role="status"></p>
     </div>
@@ -48,16 +49,17 @@
         <h1 id="start-title">AI Browser</h1>
         <form id="start-search">
           <input id="start-query" type="text" aria-label="Search or enter an address" placeholder="Search or enter an address" required>
-          <button class="primary">Go</button>
+          <button class="primary" aria-label="Go" title="Go"><span aria-hidden="true">✦</span></button>
         </form>
-        <div class="start-actions" aria-label="Browser shortcuts">
+        <nav class="start-actions" aria-label="Quick access">
+          <h2>Quick Access</h2>
           <button id="start-assistant" data-command="toggle-assistant" aria-pressed="false"><span aria-hidden="true">✦</span> AI Assistant</button>
           <button data-command="workspace"><span aria-hidden="true">⌂</span> Workspace</button>
           <button data-command="workspace-agents"><span aria-hidden="true">◇</span> AI Agents</button>
           <button data-command="workspace-factory"><span aria-hidden="true">▣</span> Applications</button>
           <button data-command="workspace-automation"><span aria-hidden="true">▷</span> Automation</button>
           <button data-command="toggle-downloads"><span aria-hidden="true">↓</span> Downloads</button>
-        </div>
+        </nav>
       </div>
     </section>
     <section id="downloads" aria-labelledby="downloads-title" hidden>

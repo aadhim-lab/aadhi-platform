@@ -99,12 +99,14 @@ async function verifyArchive() {
     if (process.platform === 'win32') {
       // Match the reference's content area when the CI desktop is smaller.
       await command('Emulation.setDeviceMetricsOverride', {
-        width: 1180, height: 780, deviceScaleFactor: 1, mobile: false,
+        width: 1672, height: 941, deviceScaleFactor: 1, mobile: false,
       });
       await command('Emulation.setEmulatedMedia', {
         features: [{name: 'prefers-color-scheme', value: 'light'}],
       });
     }
+    assert.equal(await evaluate("document.querySelector('#mode-switch').textContent"), 'Switch to Adult Mode');
+    assert.equal(await evaluate("document.querySelector('nav[aria-label=\"Quick access\"] h2').textContent"), 'Quick Access');
     const screenshot = await command('Page.captureScreenshot', {format: 'png'});
     await writeFile(process.env.AADHI_BROWSER_SCREENSHOT, Buffer.from(screenshot.data, 'base64'));
     await evaluate("document.querySelector('#start-assistant').click()");
