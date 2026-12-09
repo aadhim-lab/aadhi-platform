@@ -81,3 +81,37 @@ class RuntimeTests(unittest.TestCase):
             result = json.loads(run["results"])[0]
             self.assertEqual(result["counts"], {"matched": 1, "overage": 1, "shortage": 1})
             self.assertEqual([row["difference"] for row in result["records"]], [-3, 0, 2])
+
+
+    def test_procurement_receipts_record_approved_line_results(self):
+        records = [
+            {"order": "PO-100", "line": "10", "ordered": 12, "received": 9},
+            {"order": "PO-100", "line": "20", "ordered": 4, "received": 5},
+            {"order": "PO-200", "line": "10", "ordered": 3, "received": 3},
+        ]
+        with self.assertRaises(ValueError):
+            plans.manual_step("31", json.dumps([records[0], records[0]]))
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "AADHI_DB_PATH": directory + "/db", "AADHI_DATABASE_URL": "",
+        }):
+            storage.initialize()
+            plans.initialize()
+            runtime.initialize()
+            account = identity.register("procurement@example.test", "long-password-a", "Procurement")
+            uid, tenant = account["user_id"], account["tenant_id"]
+            draft = jobs.create_draft(uid, tenant, "Reconcile purchase-order receipts")
+            step = plans.manual_step("31", json.dumps(records))
+            with storage.connection() as db:
+                db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
+                           ("receipts", draft, tenant, json.dumps([step]), "requires_review"))
+            with self.assertRaises(PermissionError):
+                runtime.enqueue(uid, tenant, "receipts")
+            plans.review(uid, tenant, "receipts", "approved")
+            runtime.enqueue(uid, tenant, "receipts")
+            self.assertTrue(runtime.run_once())
+            run = runtime.list_runs(uid, tenant)[0]
+            self.assertEqual(run["status"], "succeeded")
+            result = json.loads(run["results"])[0]
+            self.assertEqual(result["counts"], {"open": 1, "over_received": 1, "complete": 1})
+            self.assertEqual([(row["outstanding"], row["excess"]) for row in result["records"]],
+                             [(3, 0), (0, 1), (0, 0)])

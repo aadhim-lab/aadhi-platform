@@ -69,3 +69,43 @@ def inventory_reconciliation(task):
         "counts": dict(sorted(Counter(row["status"] for row in results).items())),
         "records": results,
     }
+
+
+def purchase_order_receipts(task):
+    """Compare cumulative received and ordered quantities on distinct PO lines."""
+    if not isinstance(task, str) or len(task) > 10000:
+        raise ValueError("Invalid purchase-order input")
+    lines = json.loads(task)
+    if not isinstance(lines, list) or not 1 <= len(lines) <= 100:
+        raise ValueError("Supply 1 to 100 purchase-order lines")
+    seen = set()
+    results = []
+    for record in lines:
+        if not isinstance(record, dict) or set(record) != {"order", "line", "ordered", "received"}:
+            raise ValueError("Each record needs order, line, ordered and received")
+        order, line = record["order"], record["line"]
+        if any(not isinstance(value, str) or not 1 <= len(value.strip()) <= 100 for value in (order, line)):
+            raise ValueError("Order and line require non-empty identifiers")
+        key = (order.strip(), line.strip())
+        if key in seen:
+            raise ValueError("Purchase-order lines must be unique")
+        seen.add(key)
+        ordered, received = record["ordered"], record["received"]
+        if type(ordered) is not int or not 1 <= ordered <= 1_000_000_000:
+            raise ValueError("Ordered quantity must be a positive whole number up to 1000000000")
+        if type(received) is not int or not 0 <= received <= 1_000_000_000:
+            raise ValueError("Received quantity must be a whole number from 0 to 1000000000")
+        status = "over_received" if received > ordered else "complete" if received == ordered else "open"
+        results.append({
+            "order": key[0], "line": key[1], "ordered": ordered, "received": received,
+            "outstanding": max(0, ordered - received),
+            "excess": max(0, received - ordered),
+            "status": status,
+        })
+    return {
+        "scope": "purchase_order_receipts",
+        "source": "supplied_records",
+        "record_count": len(results),
+        "counts": dict(sorted(Counter(row["status"] for row in results).items())),
+        "records": results,
+    }
