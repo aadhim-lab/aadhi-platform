@@ -570,6 +570,24 @@ function applicationPanel(tenant,g,updateOverview,canManage){
   }}
   finally{if(latest())refresh.disabled=false;}
  }
+ function activatePreviewButton(row){
+  const button=document.createElement('button');
+  button.type='button';button.textContent='Set as active static preview';
+  button.onclick=async()=>{
+   if(!active()||button.disabled)return;
+   button.disabled=true;
+   try{
+    const target=base+'/plans/'+encodeURIComponent(row.plan_id)+'/artifacts/'+encodeURIComponent(row.id)+'/active-preview';
+    await api(target,'PUT');
+    if(!active())return;
+    selectedBundle=row.id;
+    await load();
+    if(active())inspectBundle(row.id);
+   }catch(e){if(active())message.textContent='Preview selection unavailable: '+e.message;}
+   finally{button.disabled=false;}
+  };
+  return button;
+ }
  function restoreButton(row){
   const button=document.createElement('button');
   button.type='button';button.textContent='Restore as new version';
@@ -771,11 +789,19 @@ function applicationPanel(tenant,g,updateOverview,canManage){
     const comparison=compareSource(row,files);
     if(comparison)output.append(comparison);
     output.append(sourceFiles);
-    if(canManage)output.append(restoreButton(row),revisionForm(row));
+    if(canManage){
+     if(row.validation_status==='static_passed'&&!row.active_preview)output.append(activatePreviewButton(row));
+     output.append(restoreButton(row),revisionForm(row));
+    }
    }catch(e){if(active())output.textContent='Bundle unavailable: '+e.message;}
    finally{review.disabled=false;}
   };
-  item.append(name,plan,review,output);
+  item.append(name,plan);
+  if(row.active_preview){
+   const activeLabel=document.createElement('p');activeLabel.textContent='Active static preview';
+   item.append(activeLabel);
+  }
+  item.append(review,output);
   return item;
  }
  function generateButton(planId){
