@@ -518,17 +518,17 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(revision_card.locator("iframe").content_frame.get_by_role("heading", name="Revised preview")).to_be_visible()
         revision_card.screenshot(path=f"test-reports/application-source-revision-{page.viewport_size['width']}.png")
         if page.viewport_size["width"] == 1440:
-            self.verify_source_restore(page, panel, user, tenant, plan_id, bundle, revision)
+            self.verify_source_restore(page, panel, activity, user, tenant, plan_id, bundle, revision)
         page.get_by_role("button", name="CRM Application", exact=False).click()
         expect(page).to_have_url(re.compile(r"/tasks$"))
         expect(page.locator("#description")).to_have_value(re.compile(r"^Plan a CRM application"))
 
-    def verify_source_restore(self, page, panel, user, tenant, plan_id, bundle, revision):
+    def verify_source_restore(self, page, panel, activity, user, tenant, plan_id, bundle, revision):
         original = artifacts.get(user, tenant, bundle["id"])
         revised = artifacts.get(user, tenant, revision["id"])
         url = f"{BASE}/api/tenants/{tenant}/plans/{plan_id}/artifacts/{bundle['id']}/restore"
         self.assertEqual(page.request.post(url).status, 401)
-        panel.get_by_role("button", name=f'Inspect source bundle {bundle["id"]}').click()
+        activity.get_by_role("button", name=f'Inspect source bundle {bundle["id"]}').click()
         source = panel.locator(f'[data-artifact-id="{bundle["id"]}"]')
         page.once("dialog", lambda dialog: dialog.accept())
         with page.expect_response(lambda response: response.url == url and response.request.method == "POST") as restored:
