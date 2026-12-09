@@ -109,3 +109,58 @@ def purchase_order_receipts(task):
         "counts": dict(sorted(Counter(row["status"] for row in results).items())),
         "records": results,
     }
+
+
+def invoice_three_way_match(task):
+    """Compare supplied AP invoice lines with their purchase orders and receipts."""
+    if not isinstance(task, str) or len(task) > 10000:
+        raise ValueError("Invalid invoice input")
+    lines = json.loads(task)
+    if not isinstance(lines, list) or not 1 <= len(lines) <= 100:
+        raise ValueError("Supply 1 to 100 invoice lines")
+    quantities = ("ordered", "received", "invoiced")
+    prices = ("po_unit_minor", "invoice_unit_minor")
+    currencies = ("po_currency", "invoice_currency")
+    identifiers = ("order", "line")
+    fields = {*identifiers, *quantities, *prices, *currencies}
+    seen = set()
+    results = []
+    for row in lines:
+        if not isinstance(row, dict) or set(row) != fields:
+            raise ValueError("Each line needs order, line, quantities, unit prices and currencies")
+        if any(not isinstance(row[key], str) or not 1 <= len(row[key].strip()) <= 100
+               for key in identifiers):
+            raise ValueError("Order and line require non-empty identifiers")
+        key = tuple(row[name].strip() for name in identifiers)
+        if key in seen:
+            raise ValueError("Supply one cumulative invoice record per purchase-order line")
+        seen.add(key)
+        if any(type(row[name]) is not int or not 0 <= row[name] <= 1_000_000_000
+               for name in (*quantities, *prices)) or not row["ordered"] or not row["invoiced"]:
+            raise ValueError("Use nonnegative whole numbers with positive ordered and invoiced quantities")
+        if any(not isinstance(row[name], str) or len(row[name]) != 3 or
+               not row[name].isascii() or not row[name].isalpha() or not row[name].isupper()
+               for name in currencies):
+            raise ValueError("Use three-letter uppercase currency codes")
+        issues = []
+        if row["invoiced"] > row["ordered"]:
+            issues.append("invoice_exceeds_order")
+        if row["invoiced"] > row["received"]:
+            issues.append("invoice_exceeds_receipts")
+        variance = None
+        if row["po_currency"] != row["invoice_currency"]:
+            issues.append("currency_mismatch")
+        else:
+            variance = (row["invoice_unit_minor"] - row["po_unit_minor"]) * row["invoiced"]
+            if variance:
+                issues.append("unit_price_mismatch")
+        results.append({
+            **row, "order": key[0], "line": key[1], "price_variance_minor": variance,
+            "issues": issues, "status": "exception" if issues else "matched",
+        })
+    return {
+        "scope": "invoice_three_way_match", "source": "supplied_records",
+        "record_count": len(results),
+        "counts": dict(sorted(Counter(row["status"] for row in results).items())),
+        "records": results,
+    }
