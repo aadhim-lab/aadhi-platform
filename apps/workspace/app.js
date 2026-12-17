@@ -13,9 +13,9 @@ theme.addEventListener('click',()=>{
  applyTheme(value);
  try{localStorage.setItem(themeKey,value);}catch{}
 });
-const pages={'/':'overview','/app':'workspace-home','/ai-hub':'ai-hub','/workspace':'account','/agents':'catalogue','/browser':'ai-browser','/tasks':'task-page','/runs':'run-page','/applications':'application-page','/team':'team-page','/erp':'erp-page','/builder':'builder-page'};
-const productRoutes={'/control-tower':'/workspace','/automation':'/tasks','/factory':'/applications','/settings':'/team'};
-const privatePages=new Set(['/erp','/builder','/app','/ai-hub','/tasks','/runs','/applications','/team']);
+const pages={'/':'overview','/app':'workspace-home','/ai-hub':'ai-hub','/workspace':'account','/agents':'catalogue','/browser':'ai-browser','/tasks':'task-page','/runs':'run-page','/applications':'application-page','/team':'team-page','/erp':'erp-page','/builder':'builder-page','/integrations':'integrations-page'};
+const productRoutes={'/connectors':'/integrations','/control-tower':'/workspace','/automation':'/tasks','/factory':'/applications','/settings':'/team'};
+const privatePages=new Set(['/erp','/builder','/app','/ai-hub','/tasks','/runs','/applications','/team','/integrations']);
 const legacy={'#overview':'/','#account':'/workspace','#catalogue':'/agents','#ai-browser':'/browser'};
 function showProduct(){
  const requested=legacy[location.hash]||productRoutes[location.pathname]||location.pathname;

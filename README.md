@@ -63,6 +63,7 @@ validation.
 - [Identity and role permissions](docs/identity-foundation.md)
 - [AI Browser implementation and design](docs/ai-browser-architecture.md)
 - [Staging and production gates](docs/deployment.md)
+- [Integrations and MCP](docs/integrations-and-mcp.md)
 - [Requirements and implementation status](docs/requirements-traceability.md)
 - [Release acceptance criteria](docs/release-acceptance.md)
 

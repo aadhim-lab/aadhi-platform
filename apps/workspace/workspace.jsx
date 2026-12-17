@@ -15,7 +15,8 @@ const iconPaths = {
   "runs": "M3 12h4l3-6 4 12 3-6h4",
   "team": "M14 19v-2c0-2-2-3-5-3s-5 1-5 3v2M16 14c2 0 4 1 4 3v2M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM16 5a3 3 0 0 1 0 6",
   "erp": "M4 20V9l8-5 8 5v11M9 20v-6h6v6M4 12h16",
-  "agent": "M6 7h12v12H6zM12 4v3M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"
+  "agent": "M6 7h12v12H6zM12 4v3M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4",
+  "plug": "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"
 };
 
 function Icon({name, className}) {
@@ -37,6 +38,7 @@ const navigationGroups = [
   ['Build', [
     ['/agents', 'Agent Studio', 'agents'], ['/automation', 'Tasks & schedules', 'schedule', '/tasks', true],
     ['/factory', 'Application Factory', 'factory', '/applications', true],
+    ['/integrations', 'Integrations & MCP', 'plug', '/integrations', true],
   ]],
   ['Operate', [
     ['/control-tower', 'Control Tower', 'tower', '/workspace'],
