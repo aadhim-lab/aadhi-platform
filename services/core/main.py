@@ -37,9 +37,11 @@ def _site_host(request):
             return label
     return None
 
-def _site_response(loader):
+def _site_response(loader, shim=True):
     try:
         body, content_type = loader()
+        if shim:
+            body = sites.with_storage_shim(body, content_type)
     except LookupError:
         return Response("Not found", status_code=404, media_type="text/plain")
     return Response(body, media_type=content_type.split(";")[0], headers={"Cache-Control": "no-cache"})
@@ -49,11 +51,11 @@ async def security_headers(request, call_next):
     slug = _site_host(request)
     if slug:
         path = request.url.path.lstrip("/")
-        response = _site_response(lambda: sites.site_file(slug, path))
+        response = _site_response(lambda: sites.site_file(slug, path), shim=False)
     else:
         response = await call_next(request)
     if slug or request.url.path.startswith(("/sites/", "/preview/")):
-        response.headers["Content-Security-Policy"] = sites.SITE_CSP
+        response.headers["Content-Security-Policy"] = sites.own_origin_csp() if slug else sites.SITE_CSP
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"

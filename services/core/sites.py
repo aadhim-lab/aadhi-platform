@@ -28,6 +28,32 @@ SITE_CSP = ("sandbox allow-scripts allow-forms allow-modals allow-popups allow-d
             "frame-ancestors 'self'")
 
 
+# Sandboxed documents without their own origin cannot use Web Storage; give them an in-memory one.
+STORAGE_SHIM = ("<script>(function(){function S(){var d={};return{getItem:function(k){return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},"
+                "setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},"
+                "get length(){return Object.keys(d).length}}}['localStorage','sessionStorage'].forEach(function(n){try{window[n].getItem('x')}catch(e){"
+                "Object.defineProperty(window,n,{value:S(),configurable:true})}})})();</script>")
+
+
+def own_origin_csp():
+    """For sites served on their own subdomain the sandbox may keep that origin (persistent storage)."""
+    return SITE_CSP.replace("sandbox allow-scripts", "sandbox allow-scripts allow-same-origin", 1)
+
+
+def with_storage_shim(body, content_type):
+    if not content_type.startswith("text/html"):
+        return body
+    text = body.decode("utf-8")
+    lowered = text.lower()
+    index = lowered.find("<head>")
+    if index != -1:
+        index += len("<head>")
+    else:
+        index = lowered.find("<html")
+        index = lowered.find(">", index) + 1 if index != -1 else 0
+    return (text[:index] + STORAGE_SHIM + text[index:]).encode("utf-8")
+
+
 def initialize():
     with connection() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS published_sites (

@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ErpAgent} from './erp.jsx';
+import {AppBuilder} from './builder.jsx';
 
 const iconPaths = {
   "home": "M3 10l9-7 9 7M5 9v11h5v-6h4v6h5V9",
@@ -31,6 +32,7 @@ const navigationGroups = [
   ]],
   ['Agents', [
     ['/erp', 'ERP Agent', 'erp', '/erp', true],
+    ['/builder', 'App Builder', 'factory', '/builder', true],
   ]],
   ['Build', [
     ['/agents', 'Agent Studio', 'agents'], ['/automation', 'Tasks & schedules', 'schedule', '/tasks', true],
@@ -249,3 +251,4 @@ function Studio() {
 createRoot(document.getElementById('workspace-sidebar')).render(<Navigation />);
 createRoot(document.getElementById('studio-root')).render(<Studio />);
 createRoot(document.getElementById('erp-root')).render(<ErpAgent />);
+createRoot(document.getElementById('builder-root')).render(<AppBuilder />);
