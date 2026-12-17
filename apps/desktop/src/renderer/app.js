@@ -879,7 +879,7 @@ async function renderServer(body) {
         h('label', {class: 'row small'}, h('label', {class: 'switch'}, h('input', {type: 'checkbox', checked: settings.exposeConnectors, onchange: async e => { await api('mcp:settings', {exposeConnectors: e.target.checked}); await refreshInfo(); }}), h('span')), 'Share connector tools'),
         h('span', {class: 'row small'}, 'Port', port, h('button', {class: 'btn sm', onclick: async () => { await api('mcp:settings', {port: Number(port.value)}); await refreshInfo(); go('connectors', {tab: 'server'}); }}, 'Apply')),
         h('button', {class: 'btn sm', onclick: async () => { if (window.confirm('Rotate the token? Apps using the old token must be updated.')) { await api('mcp:rotate-token'); go('connectors', {tab: 'server'}); } }}, '⟳ Rotate token')),
-      status.clients.length ? h('div', {class: 'small muted', style: {marginTop: '12px'}}, 'Connected apps: ', status.clients.map(c => h('span', {class: 'pill brand', style: {marginRight: '6px'}}, `${c.name} · ${c.calls} calls`))) : null),
+      status.clients.length ? h('div', {class: 'small muted', style: {marginTop: '12px'}}, 'Connected apps: ', status.clients.map(c => h('span', {class: 'pill brand', style: {marginRight: '6px'}}, `${c.name}${c.version ? " " + c.version : ""}`))) : null),
     h('div', {class: 'grid cols-2'},
       block('Claude Desktop', 'One click adds Aadhi to claude_desktop_config.json. Restart Claude Desktop afterwards.', configs.claudeDesktop,
         h('button', {class: 'btn sm primary', onclick: async () => { try { const r = await api('mcp:write-claude-config'); toast('Added to ' + r.file, 'ok'); } catch (e) { fail(e); } }}, 'Add to Claude Desktop')),
