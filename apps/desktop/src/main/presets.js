@@ -3,6 +3,8 @@
 // remote ones connect over Streamable HTTP. "mcp-remote" bridges hosted MCP
 // servers that sign in with OAuth (it opens the browser for consent).
 const PRESETS = [
+  {id: 'aadhi-cloud', name: 'Aadhi Cloud MCP', icon: '☁️', category: 'Aadhi', type: 'http', url: '${WORKSPACE}/mcp', envKeys: ['token'], tokenLabel: 'Aadhi MCP token (aadhi_mcp_…)',
+    description: 'Your hosted Aadhi workspace over MCP: agents, tasks, runs, applications and server-side connectors such as the sample ERP. Create a token in the web workspace.'},
   {id: 'everything', name: 'MCP Test Server', icon: '🧪', category: 'Developer', type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-everything'],
     description: 'Reference server with sample tools, prompts and resources. Use it to verify MCP is working.'},
   {id: 'filesystem', name: 'Filesystem', icon: '📁', category: 'Productivity', type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '${FOLDER}'],

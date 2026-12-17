@@ -52,7 +52,7 @@ class McpHub {
       description: input.description || preset?.description || '',
       command: input.command ?? preset?.command,
       args: input.args ?? preset?.args ?? [],
-      url: input.url ?? preset?.url,
+      url: (input.url ?? preset?.url)?.replace('${WORKSPACE}', String(this.store.get('workspaceUrl') || 'https://aadhi.online').replace(/\/+$/, '')),
       envKeys: input.envKeys ?? preset?.envKeys ?? [],
       headerKey: input.headerKey ?? preset?.headerKey ?? (input.type === 'http' || input.type === 'sse' ? 'Authorization' : undefined),
       enabled: true,
