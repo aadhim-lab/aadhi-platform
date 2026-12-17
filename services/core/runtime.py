@@ -59,8 +59,12 @@ def forecast(task):
     slope,intercept=statistics.linear_regression(range(len(values)),values)
     return {"scope":"linear_trend_baseline","history_count":len(values),"forecast":[intercept+slope*i for i in range(len(values),len(values)+periods)],"slope":slope}
 
+def erp_task(task):
+    from .erp_agent import is_review_task, operations_review
+    return operations_review(task) if is_review_task(task) else erp_preview(task)
+
 def factory():
-    return AgentFactory([Capability("26",crm_preview), Capability("27",erp_preview), Capability("29",invoice_three_way_match), Capability("30",inventory_reconciliation), Capability("31",purchase_order_receipts), Capability("57",forecast), Capability("55",transform_records), Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
+    return AgentFactory([Capability("26",crm_preview), Capability("27",erp_task), Capability("29",invoice_three_way_match), Capability("30",inventory_reconciliation), Capability("31",purchase_order_receipts), Capability("57",forecast), Capability("55",transform_records), Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
 
 def initialize():
     with connection() as db:
@@ -138,7 +142,12 @@ def run_once(registry=None):
     try:
         body=json.loads(row["body"])
         previous=json.loads(row["results"])
-        result=registry.execute_step(resolve_task(body,row["step"],previous),row["step"])
+        from .erp_agent import current_tenant
+        scope=current_tenant.set(row["tenant_id"])
+        try:
+            result=registry.execute_step(resolve_task(body,row["step"],previous),row["step"])
+        finally:
+            current_tenant.reset(scope)
         results=previous+[result]
         encoded=json.dumps(results)
         if len(encoded)>2_000_000:
@@ -180,3 +189,11 @@ def control(uid,tenant,action,rid=None):
         else:
             raise ValueError("Invalid action")
     return {"action":action}
+
+def get_run(uid,tenant,rid):
+    with connection() as db:
+        require_membership(db,uid,tenant)
+        row=db.execute("SELECT id,plan_id,status,step,attempts,error,results FROM execution_queue WHERE tenant_id=? AND id=?",(tenant,rid)).fetchone()
+    if not row:
+        raise LookupError("Run not found")
+    return {**dict(row),"results":json.loads(row["results"])}

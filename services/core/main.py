@@ -8,7 +8,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -20,6 +20,7 @@ async def lifespan(app):
     scheduling.initialize()
     artifacts.initialize()
     browser_sessions.initialize()
+    erp_agent.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -469,6 +470,52 @@ def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user))
 def customer_control_summary(tenant_id:str,uid=Depends(current_user)):
     return automation_call(control_tower.summary,uid,tenant_id)
 
+class ErpDataset(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    data: dict
+
+class ErpRequisitions(BaseModel):
+    skus: list[str] = Field(min_length=1, max_length=100)
+
+def erp_call(fn,*args):
+    try:
+        return fn(*args)
+    except PermissionError:
+        raise HTTPException(403,"ERP access denied")
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+
+@app.get("/api/tenants/{tenant_id}/erp/datasets")
+def erp_datasets(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(erp_agent.list_datasets,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/erp/datasets",status_code=201)
+def erp_import(tenant_id:str,body:ErpDataset,uid=Depends(current_user)):
+    return erp_call(erp_agent.save_dataset,uid,tenant_id,body.name,body.data,"import")
+
+@app.post("/api/tenants/{tenant_id}/erp/datasets/sample",status_code=201)
+def erp_sample_dataset(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(erp_agent.save_dataset,uid,tenant_id,"Sample company: Shakti Precision Components",erp_sample.sample_dataset(),"sample")
+
+@app.get("/api/tenants/{tenant_id}/erp/datasets/{dataset_id}")
+def erp_dataset(tenant_id:str,dataset_id:str,uid=Depends(current_user)):
+    return erp_call(erp_agent.get_dataset,uid,tenant_id,dataset_id)
+
+@app.get("/api/tenants/{tenant_id}/erp/requisitions")
+def erp_requisitions(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(erp_agent.list_requisitions,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/erp/runs/{run_id}/requisitions",status_code=201)
+def erp_approve_requisitions(tenant_id:str,run_id:str,body:ErpRequisitions,uid=Depends(current_user)):
+    return erp_call(erp_agent.approve_requisitions,uid,tenant_id,run_id,body.skus)
+
+@app.get("/api/tenants/{tenant_id}/runs/{run_id}")
+def get_run(tenant_id:str,run_id:str,uid=Depends(current_user)):
+    return erp_call(runtime.get_run,uid,tenant_id,run_id)
+
+@app.get("/erp",include_in_schema=False)
 @app.get("/ai-hub",include_in_schema=False)
 @app.get("/app",include_in_schema=False)
 @app.get("/control-tower",include_in_schema=False)
