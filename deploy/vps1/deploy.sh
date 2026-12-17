@@ -30,8 +30,9 @@ echo "deploying $COMMIT"
 
 echo "== Environment"
 if ! sudo test -f /etc/aadhi/platform.env; then
-  sudo install -d -m 750 /etc/aadhi
-  sudo install -m 600 deploy/vps1/platform.env.example /etc/aadhi/platform.env
+  # Group docker can read it so docker compose (run by a docker-group user) can load it; nobody else can.
+  sudo install -d -m 750 -o root -g docker /etc/aadhi
+  sudo install -m 640 -o root -g docker deploy/vps1/platform.env.example /etc/aadhi/platform.env
   echo "created /etc/aadhi/platform.env from the example"
 fi
 

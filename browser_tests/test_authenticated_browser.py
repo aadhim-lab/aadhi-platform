@@ -20,6 +20,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
                 for width in (360,768,1024,1440):
                     with self.subTest(width=width):
                         context=browser.new_context(viewport={"width":width,"height":900})
+                        context.add_init_script("try{if(!localStorage.getItem('aadhi-workspace-theme'))localStorage.setItem('aadhi-workspace-theme','light')}catch(e){}")  # tests start from a saved light preference; dark is the default for new visitors
                         try:
                             page=context.new_page()
                             errors=[]
