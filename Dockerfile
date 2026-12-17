@@ -2,7 +2,7 @@ FROM node:22-bookworm-slim AS workspace-build
 WORKDIR /workspace
 COPY apps/workspace/package.json apps/workspace/package-lock.json ./
 RUN npm ci
-COPY apps/workspace/workspace.jsx ./
+COPY apps/workspace/*.jsx ./
 RUN npm run build
 
 FROM python:3.12-slim

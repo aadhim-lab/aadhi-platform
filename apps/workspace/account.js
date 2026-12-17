@@ -32,9 +32,11 @@ async function api(path,method='GET',body){
  const response=await apiResponse(path,method,body);
  return response.status===204?null:response.json();
 }
+window.aadhiSession={api:(path,method,body)=>api(path,method,body),tenant:()=>$('tenant').value,role:()=>$('tenant').selectedOptions[0]?.dataset.role||'',signedIn:()=>Boolean(token)};
 function reset(){generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
+ document.dispatchEvent(new Event('aadhi-tenant'));
  for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
  if(!tenant)return;
  $('workspace-summary-metrics').replaceChildren();

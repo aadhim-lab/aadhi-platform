@@ -1,6 +1,6 @@
 import time
 import logging
-from . import storage, plans, runtime, scheduling
+from . import storage, plans, runtime, scheduling, erp_agent
 
 def main():
     logging.basicConfig(level=logging.INFO)
@@ -8,6 +8,7 @@ def main():
     plans.initialize()
     runtime.initialize()
     scheduling.initialize()
+    erp_agent.initialize()
     while True:
         try:
             scheduling.tick()
