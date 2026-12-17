@@ -104,8 +104,9 @@ def overview(uid, tenant, catalogue, ready_ids):
             "last_activity": s["last_activity"], "last_task": s["last_task"],
             "last_run_id": s["last_run_id"], "last_error": s["last_error"],
         })
-    order = {"attention": 0, "needs_approval": 1, "active": 2, "ready": 3, "planned": 4}
-    agents.sort(key=lambda a: (order[a["health"]], -(a["last_activity"] or 0), int(a["id"]) if a["id"].isdigit() else 0))
+    agents.extend(_built_agents(uid, tenant))
+    order = {"attention": 0, "needs_approval": 1, "active": 2, "ready": 3, "paused": 4, "planned": 5}
+    agents.sort(key=lambda a: (order[a["health"]], -(a["last_activity"] or 0), int(a["id"]) if a["id"].isdigit() else 10**6))
     totals = {"agents": len(agents), "executable": sum(a["executable"] for a in agents),
               "awaiting_approval": sum(a["awaiting_approval"] for a in agents),
               "running": sum(a["runs"]["running"] + a["runs"]["queued"] for a in agents),
@@ -113,3 +114,26 @@ def overview(uid, tenant, catalogue, ready_ids):
               "succeeded": sum(a["runs"]["succeeded"] for a in agents),
               "catalogue": len(catalogue)}
     return {"totals": totals, "agents": agents}
+
+
+def _built_agents(uid, tenant):
+    """Agents the organization built in Agent Builder, in the same row shape."""
+    from . import agent_builder
+    try:
+        built = agent_builder.tower(uid, tenant)["agents"]
+    except Exception:
+        return []
+    rows = []
+    for a in built:
+        health = ("needs_approval" if a["pending_approvals"] else
+                  "paused" if a["status"] == "paused" else "ready")
+        rows.append({
+            "id": "built:" + a["id"], "name": a["name"], "category": "Built agent · " + a["template"].replace("_", " "),
+            "executable": a["status"] == "active", "health": health, "built": True,
+            "package": {"id": "agent-builder", "name": a.get("schedule_label") or "Agent Builder", "route": "/agent-builder", "installed": True},
+            "plans": a["runs"], "awaiting_approval": a["pending_approvals"], "rejected": 0,
+            "runs": {"queued": 0, "running": 0, "succeeded": a["runs"] - a["pending_approvals"], "failed": 0, "cancelled": 0},
+            "success_rate": None, "last_activity": a["last_run_at"], "last_task": f"{a['actions']} actions approved",
+            "last_run_id": None, "last_error": None,
+        })
+    return rows

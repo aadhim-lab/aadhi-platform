@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from typing import Any
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,6 +27,7 @@ async def lifespan(app):
     marketplace.initialize()
     connectors.initialize()
     mcp_server.initialize()
+    agent_builder.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -819,10 +820,83 @@ async def mcp_endpoint(request: Request):
 def mcp_stream_not_supported():
     return Response(status_code=405,headers={"Allow":"POST"})
 
+# ---------------------------------------------------------------- Agent Builder
+
+class AgentDesign(BaseModel):
+    purpose: str = Field(min_length=10, max_length=2000)
+
+class AgentCreate(BaseModel):
+    purpose: str = Field(min_length=10, max_length=2000)
+    name: str | None = Field(default=None, max_length=80)
+    schedule: dict[str,Any] | None = None
+    settings: dict[str,Any] | None = None
+
+class AgentUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    status: Literal["active","paused"] | None = None
+    schedule: dict[str,Any] | None = None
+    settings: dict[str,Any] | None = None
+
+class AgentDecision(BaseModel):
+    approve: list[str] = Field(default_factory=list, max_length=200)
+    override: list[str] = Field(default_factory=list, max_length=200)
+    reject: bool = False
+
+@app.get("/api/agent-builder/examples")
+def agent_builder_examples():
+    return agent_builder.EXAMPLES
+
+@app.post("/api/agent-builder/design")
+def agent_builder_design(body:AgentDesign,uid=Depends(current_user)):
+    return connector_call(agent_builder.design,body.purpose)
+
+@app.get("/api/tenants/{tenant_id}/custom-agents")
+def custom_agents(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(agent_builder.list_agents,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/custom-agents",status_code=201)
+def create_custom_agent(tenant_id:str,body:AgentCreate,uid=Depends(current_user)):
+    fields=body.model_dump(exclude_unset=True)
+    return connector_call(agent_builder.create,uid,tenant_id,fields.pop("purpose"),**fields)
+
+@app.get("/api/tenants/{tenant_id}/custom-agents/tower")
+def custom_agent_tower(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(agent_builder.tower,uid,tenant_id)
+
+@app.get("/api/tenants/{tenant_id}/custom-agents/runs")
+def custom_agent_runs(tenant_id:str,agent:str|None=None,uid=Depends(current_user)):
+    return connector_call(agent_builder.list_runs,uid,tenant_id,agent)
+
+@app.get("/api/tenants/{tenant_id}/custom-agents/runs/{run_id}")
+def custom_agent_run(tenant_id:str,run_id:str,uid=Depends(current_user)):
+    return connector_call(agent_builder.get_run,uid,tenant_id,run_id)
+
+@app.post("/api/tenants/{tenant_id}/custom-agents/runs/{run_id}/decision")
+def custom_agent_decision(tenant_id:str,run_id:str,body:AgentDecision,uid=Depends(current_user)):
+    return connector_call(agent_builder.decide,uid,tenant_id,run_id,body.approve,body.reject,override_ids=body.override)
+
+@app.get("/api/tenants/{tenant_id}/custom-agents/{agent_id}")
+def custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
+    return connector_call(agent_builder.get_agent,uid,tenant_id,agent_id)
+
+@app.patch("/api/tenants/{tenant_id}/custom-agents/{agent_id}")
+def update_custom_agent(tenant_id:str,agent_id:str,body:AgentUpdate,uid=Depends(current_user)):
+    return connector_call(agent_builder.update,uid,tenant_id,agent_id,body.model_dump(exclude_unset=True))
+
+@app.delete("/api/tenants/{tenant_id}/custom-agents/{agent_id}",status_code=204)
+def retire_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
+    connector_call(agent_builder.retire,uid,tenant_id,agent_id)
+    return Response(status_code=204)
+
+@app.post("/api/tenants/{tenant_id}/custom-agents/{agent_id}/runs",status_code=201)
+def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
+    return connector_call(agent_builder.start_run,uid,tenant_id,agent_id,"manual","workspace")
+
 @app.get("/overview",include_in_schema=False)
 @app.get("/marketplace",include_in_schema=False)
 @app.get("/agent-tower",include_in_schema=False)
 @app.get("/builder",include_in_schema=False)
+@app.get("/agent-builder",include_in_schema=False)
 @app.get("/erp",include_in_schema=False)
 @app.get("/ai-hub",include_in_schema=False)
 @app.get("/app",include_in_schema=False)

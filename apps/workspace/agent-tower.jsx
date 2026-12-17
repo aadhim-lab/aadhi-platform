@@ -6,6 +6,7 @@ const HEALTH = {
   needs_approval: ['Awaiting approval', 'warn'],
   active: ['Running', 'info'],
   ready: ['Ready', 'good'],
+  paused: ['Paused', 'muted'],
   planned: ['Planned', 'muted'],
 };
 const ago = seconds => {
@@ -100,9 +101,9 @@ export function AgentTower() {
               {agents.map(a => {
                 const [label, tone] = HEALTH[a.health];
                 return <tr key={a.id}>
-                  <th scope="row"><strong>{a.name}</strong><small>#{a.id} · {a.category}{a.package ? ' · ' + a.package.name + (a.package.installed ? ' (installed)' : '') : ''}</small></th>
+                  <th scope="row"><strong>{a.name}</strong><small>{a.built ? "" : "#" + a.id + " · "}{a.category}{a.package ? ' · ' + a.package.name + (a.package.installed ? ' (installed)' : '') : ''}</small></th>
                   <td><span className="at-status" data-tone={tone}>{label}</span>{!a.executable && <small>Not executable yet</small>}</td>
-                  <td>{a.awaiting_approval ? <a href="/control-tower" data-page>{a.awaiting_approval} waiting</a> : <span className="erp-muted">None</span>}</td>
+                  <td>{a.awaiting_approval ? <a href={a.built ? '/agent-builder' : '/control-tower'} data-page>{a.awaiting_approval} waiting</a> : <span className="erp-muted">None</span>}</td>
                   <td className="at-runs">
                     <span title="Succeeded">✓ {a.runs.succeeded}</span>
                     <span title="Running or queued">▶ {a.runs.running + a.runs.queued}</span>

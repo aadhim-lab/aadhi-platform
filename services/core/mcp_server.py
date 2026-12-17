@@ -18,7 +18,7 @@ import uuid
 from collections import defaultdict, deque
 from pathlib import Path
 
-from . import artifacts, connectors, control_tower, identity, jobs, plans, runtime, storage
+from . import agent_builder, artifacts, connectors, control_tower, identity, jobs, plans, runtime, storage
 
 SERVER_VERSION = "0.3.0"
 SUPPORTED_PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -186,6 +186,15 @@ TOOLS = [
      "inputSchema": _obj({"description": {"type": "string", "maxLength": 10000},
                           "agent_id": {"type": "string", "pattern": "^[0-9]{1,3}$", "description": "Agent id from search_agents"},
                           "generate_plan": {"type": "boolean", "default": True}}, ["description"])},
+    {"name": "list_custom_agents", "title": "List my Aadhi agents", "write": False,
+     "description": "Agents this organization built in the Aadhi Agent Builder (for example a bill payment agent), with status, schedule and pending approvals.",
+     "inputSchema": _obj()},
+    {"name": "run_custom_agent", "title": "Run one of my Aadhi agents", "write": True,
+     "description": "Start a run of a built agent. The agent reads its sources and prepares proposals (payments, reminders, requisitions). Nothing is executed: an owner or admin approves the items in the Aadhi workspace, and approved actions run in the Aadhi sandbox.",
+     "inputSchema": _obj({"agent_id": {"type": "string", "description": "Agent id from list_custom_agents"}}, ["agent_id"])},
+    {"name": "get_custom_agent_run", "title": "Get an agent run", "write": False,
+     "description": "The proposals, holds and outcomes of a built agent's run.",
+     "inputSchema": _obj({"run_id": {"type": "string"}}, ["run_id"])},
 ]
 
 
@@ -257,6 +266,17 @@ def _call(ctx, name, args):
                 result["plan_error"] = f"The draft was saved but no plan was generated: {reason}."
                 result["next_step"] = "Adjust the description in the AADHI workspace or choose another agent, then generate the plan."
         return result
+    if name == "list_custom_agents":
+        return {"agents": [{k: a[k] for k in ("id", "name", "template", "status", "schedule_label", "runs", "pending_approvals", "last_run_at")}
+                           for a in agent_builder.list_agents(uid, tenant)]}
+    if name == "run_custom_agent":
+        if scope != "write":
+            raise PermissionError("This token is read-only")
+        run = agent_builder.start_run(uid, tenant, args["agent_id"], trigger="mcp", channel="mcp")
+        run["next_step"] = "An owner or admin approves the proposed items in the Aadhi workspace. Approved actions run in the Aadhi sandbox."
+        return run
+    if name == "get_custom_agent_run":
+        return agent_builder.get_run(uid, tenant, args["run_id"])
     raise LookupError(name)
 
 

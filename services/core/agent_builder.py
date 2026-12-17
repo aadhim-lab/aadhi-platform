@@ -1,0 +1,964 @@
+"""Agent Builder: create an agent from a plain-language request, deploy it and govern it.
+
+A customer describes what they need ("pay all our bills before they are due, nothing
+over 2 lakh without me"). The builder turns that into an agent blueprint: the purpose,
+the data sources it reads, the steps it runs, the guardrails and the channels it is
+reachable from (workspace, desktop app, mobile, REST API, MCP clients, schedule).
+
+Safety model:
+- Every run reads and proposes. Nothing with an effect happens until an owner or admin
+  approves the specific items in the workspace. MCP and API callers can start runs and
+  read results but cannot approve them.
+- Approved actions execute in the Aadhi sandbox: payments, reminders, requisitions and
+  cancellations are recorded with a sandbox confirmation. No real money moves and no
+  message leaves the platform.
+- The organization-wide stop in the Control Tower blocks every agent; each agent can
+  also be paused on its own. Every change and decision is written to the agent audit log.
+"""
+import calendar
+import json
+import re
+import time
+import uuid
+from datetime import date, datetime, timedelta, timezone
+
+from .identity import require_membership
+from .storage import connection
+
+MAX_AGENTS = 100
+MAX_PURPOSE = 2000
+MODE = "sandbox"
+IST = timezone(timedelta(hours=5, minutes=30))
+WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def initialize():
+    with connection() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS custom_agents (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            name TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            template TEXT NOT NULL,
+            blueprint TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('active','paused','retired')),
+            version INTEGER NOT NULL DEFAULT 1,
+            next_run_at BIGINT,
+            created_by TEXT NOT NULL REFERENCES users(id),
+            created_at BIGINT NOT NULL,
+            updated_at BIGINT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS custom_agents_tenant ON custom_agents(tenant_id, status);
+        CREATE TABLE IF NOT EXISTS custom_agent_runs (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            agent_id TEXT NOT NULL REFERENCES custom_agents(id),
+            status TEXT NOT NULL,
+            trigger TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            proposals TEXT NOT NULL,
+            started_by TEXT,
+            decided_by TEXT,
+            created_at BIGINT NOT NULL,
+            decided_at BIGINT
+        );
+        CREATE INDEX IF NOT EXISTS custom_agent_runs_agent ON custom_agent_runs(tenant_id, agent_id, created_at);
+        CREATE TABLE IF NOT EXISTS custom_agent_actions (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            agent_id TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            item_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target TEXT NOT NULL,
+            amount DOUBLE PRECISION,
+            currency TEXT,
+            status TEXT NOT NULL,
+            confirmation TEXT NOT NULL,
+            approved_by TEXT NOT NULL,
+            created_at BIGINT NOT NULL,
+            UNIQUE (run_id, item_id)
+        );
+        CREATE TABLE IF NOT EXISTS custom_agent_events (
+            id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            agent_id TEXT,
+            run_id TEXT,
+            actor TEXT,
+            channel TEXT NOT NULL,
+            action TEXT NOT NULL,
+            detail TEXT,
+            created_at BIGINT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS custom_agent_events_tenant ON custom_agent_events(tenant_id, created_at)
+        """)
+
+
+def _now():
+    return int(time.time())
+
+
+def _event(db, tenant, actor, channel, action, *, agent=None, run=None, detail=None):
+    db.execute("""INSERT INTO custom_agent_events(id,tenant_id,agent_id,run_id,actor,channel,action,detail,created_at)
+                  VALUES (?,?,?,?,?,?,?,?,?)""",
+               (str(uuid.uuid4()), tenant, agent, run, actor, channel, action, (detail or "")[:500] or None, _now()))
+
+
+def _admin(db, uid, tenant):
+    if require_membership(db, uid, tenant) not in ("owner", "admin"):
+        raise PermissionError("Only owners and admins can do this")
+
+
+# ---------------------------------------------------------------- templates
+
+TEMPLATES = {
+    "bill_pay": {
+        "name": "Bill Payment Agent",
+        "summary": "Collects every bill that is due across the organization, checks each one, and prepares a payment batch for approval.",
+        "keywords": {"bill": 3, "bills": 3, "pay": 2, "payment": 1, "payments": 1, "utility": 2, "utilities": 2,
+                     "electricity": 2, "rent": 2, "payable": 2, "payables": 2, "due": 1, "vendor": 1, "invoice": 1, "invoices": 1},
+        "sources": ["Utility billers (power, water, telecom)", "Lease and rent schedule", "Software subscriptions",
+                    "ERP vendor invoices (three-way matched)"],
+        "steps": [
+            ("read", "Collect bills", "Gather every open bill from the connected sources."),
+            ("check", "Validate", "Check for duplicates, amount spikes against the last cycle, payee bank changes and failed invoice matches."),
+            ("plan", "Prioritise", "Order by due date and late-fee exposure, apply your limits and build the payment batch."),
+            ("approve", "Your approval", "You approve the batch, or individual bills, in the workspace."),
+            ("act", "Pay (sandbox)", "Approved bills are paid from the sandbox operating account and a confirmation is recorded."),
+            ("report", "Reconcile", "Receipts and an audit trail are kept for every payment."),
+        ],
+        "action": "Pay", "action_done": "Paid (sandbox)",
+    },
+    "collections": {
+        "name": "Collections Agent",
+        "summary": "Finds overdue customer invoices, drafts the right reminder for each one and queues them for approval.",
+        "keywords": {"collect": 3, "collection": 3, "collections": 3, "overdue": 3, "receivable": 3, "receivables": 3,
+                     "remind": 2, "reminder": 2, "reminders": 2, "dunning": 3, "customer": 1, "customers": 1, "outstanding": 2, "chase": 2},
+        "sources": ["Accounts receivable ledger", "Customer contacts (CRM)"],
+        "steps": [
+            ("read", "Read receivables", "Load open customer invoices and contacts."),
+            ("check", "Age and segment", "Group by days overdue and check for disputes or promised dates."),
+            ("plan", "Draft reminders", "Write a reminder whose tone matches the age of the debt; escalate very old ones to finance."),
+            ("approve", "Your approval", "You approve which reminders go out."),
+            ("act", "Send (sandbox outbox)", "Approved reminders are placed in the sandbox outbox. Nothing is emailed."),
+            ("report", "Track", "Promised dates and replies are tracked for the next run."),
+        ],
+        "action": "Send reminder", "action_done": "Queued in sandbox outbox",
+    },
+    "procurement": {
+        "name": "Reorder Agent",
+        "summary": "Watches stock against reorder points and raises purchase requisitions for approval.",
+        "keywords": {"reorder": 3, "stock": 2, "inventory": 2, "purchase": 2, "requisition": 3, "requisitions": 3,
+                     "procurement": 3, "procure": 3, "replenish": 3, "supplier": 1, "suppliers": 1, "materials": 1},
+        "sources": ["ERP items and stock levels", "Open purchase orders", "Vendor lead times"],
+        "steps": [
+            ("read", "Read stock", "Load stock on hand, incoming orders and reorder points from the ERP."),
+            ("check", "Find shortfalls", "Work out what will run short before new stock can arrive."),
+            ("plan", "Size the orders", "Pick the preferred vendor and quantity for each item."),
+            ("approve", "Your approval", "You approve the requisitions."),
+            ("act", "Raise requisitions (sandbox)", "Approved requisitions are recorded. No purchase order is sent to a vendor."),
+            ("report", "Follow up", "Delivery dates are checked on the next run."),
+        ],
+        "action": "Raise requisition", "action_done": "Requisition raised (sandbox)",
+    },
+    "expense_audit": {
+        "name": "Spend Audit Agent",
+        "summary": "Reviews card spend and software subscriptions for duplicates, unused seats and out-of-policy expenses.",
+        "keywords": {"expense": 3, "expenses": 3, "subscription": 3, "subscriptions": 3, "card": 2, "cards": 2,
+                     "duplicate": 2, "unused": 3, "licence": 2, "license": 2, "licenses": 2, "seats": 2, "policy": 2, "audit": 2, "spend": 2},
+        "sources": ["Corporate card transactions", "Software subscriptions and seat usage", "Expense policy"],
+        "steps": [
+            ("read", "Read spend", "Load card transactions and subscription seat usage."),
+            ("check", "Audit", "Flag duplicate charges, unused seats and expenses over policy."),
+            ("plan", "Propose recoveries", "Propose refunds, seat reductions and cancellations with the saving for each."),
+            ("approve", "Your approval", "You approve which actions to take."),
+            ("act", "Request (sandbox)", "Approved requests are logged with a sandbox reference. No vendor is contacted."),
+            ("report", "Savings", "Savings are tracked month over month."),
+        ],
+        "action": "Request recovery", "action_done": "Requested (sandbox)",
+    },
+    "custom": {
+        "name": "Custom Agent",
+        "summary": "An agent built around your description. It prepares a plan and a draft output for review.",
+        "keywords": {},
+        "sources": ["Connected systems you choose in Integrations"],
+        "steps": [
+            ("read", "Understand", "Read the request and the connected sources."),
+            ("plan", "Draft", "Prepare a recommended plan and output."),
+            ("approve", "Your review", "You review the draft before anything is used."),
+            ("report", "Record", "The draft and your decision are kept in the audit log."),
+        ],
+        "action": "Accept", "action_done": "Accepted",
+    },
+}
+
+BILL_CATEGORIES = {
+    "power": ["electricity", "power", "energy"],
+    "water": ["water"],
+    "telecom": ["internet", "broadband", "phone", "mobile", "telecom", "fibre", "fiber"],
+    "rent": ["rent", "lease", "office space"],
+    "software": ["software", "saas", "subscription", "subscriptions", "cloud"],
+    "vendor": ["vendor", "supplier", "invoice", "invoices", "payable", "payables"],
+}
+CATEGORY_LABELS = {"power": "Electricity", "water": "Water", "telecom": "Telecom", "rent": "Rent",
+                   "software": "Software", "vendor": "Vendor invoices"}
+
+
+def _words(text):
+    return re.findall(r"[a-z]+", text.lower())
+
+
+def classify(text):
+    words = _words(text)
+    scores = {key: sum(t["keywords"].get(w, 0) for w in words) for key, t in TEMPLATES.items() if t["keywords"]}
+    best = max(scores, key=lambda k: scores[k])
+    return best if scores[best] >= 3 else "custom"
+
+
+_MONEY = re.compile(r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|lakh|lakhs|lac|lacs|cr|crore|crores)?\b", re.I)
+_LIMIT_WORDS = ("over", "above", "more than", "exceeding", "beyond", "under", "below", "up to", "upto", "limit", "max", "maximum", "less than", "cap")
+
+
+def _amount(match):
+    value = float(match.group(1).replace(",", ""))
+    unit = (match.group(2) or "").lower()
+    factor = {"k": 1e3, "thousand": 1e3, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5,
+              "cr": 1e7, "crore": 1e7, "crores": 1e7}.get(unit, 1)
+    return value * factor
+
+
+def parse_limit(text):
+    """The per-item amount limit, when the request names one ("nothing over 2 lakh")."""
+    lowered = text.lower()
+    for match in _MONEY.finditer(lowered):
+        raw = match.group(0)
+        before = lowered[max(0, match.start() - 24):match.start()]
+        has_currency = bool(re.search(r"₹|rs|inr", raw)) or match.group(2)
+        if not has_currency or not any(w in before for w in _LIMIT_WORDS):
+            continue
+        value = _amount(match)
+        if 100 <= value <= 1e10:
+            return round(value, 2)
+    return None
+
+
+def parse_window(text):
+    match = re.search(r"(?:within|next|in|before)\s+(\d{1,2})\s+days", text.lower())
+    if match and 1 <= int(match.group(1)) <= 60:
+        return int(match.group(1))
+    if re.search(r"\bthis week\b|\bnext week\b", text.lower()):
+        return 7
+    if re.search(r"\bthis month\b", text.lower()):
+        return 30
+    return None
+
+
+def parse_schedule(text):
+    lowered = text.lower()
+    hour = 9
+    at = re.search(r"\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", lowered)
+    if at:
+        hour = int(at.group(1)) % 12 + (12 if at.group(3) == "pm" else 0)
+    for i, day in enumerate(WEEKDAYS):
+        if re.search(rf"\b(?:every|each|on)\s+{day}s?\b", lowered) or re.search(rf"\b{day}s\b", lowered):
+            return {"kind": "weekly", "weekday": i, "hour": hour}
+    if re.search(r"\b(?:every|each)\s+day\b|\bdaily\b|\bevery morning\b", lowered):
+        return {"kind": "daily", "hour": hour}
+    if re.search(r"\b(?:every|each)\s+week\b|\bweekly\b", lowered):
+        return {"kind": "weekly", "weekday": 0, "hour": hour}
+    monthly = re.search(r"\b(?:on the\s+)?(\d{1,2})(?:st|nd|rd|th)\s+of\s+(?:every|each)\s+month\b", lowered) or \
+        re.search(r"\b(?:every|each)\s+month\s+on\s+the\s+(\d{1,2})(?:st|nd|rd|th)?\b", lowered)
+    if monthly and 1 <= int(monthly.group(1)) <= 28:
+        return {"kind": "monthly", "day": int(monthly.group(1)), "hour": hour}
+    if re.search(r"\b(?:every|each)\s+month\b|\bmonthly\b", lowered):
+        return {"kind": "monthly", "day": 1, "hour": hour}
+    return None
+
+
+def parse_categories(text):
+    lowered = text.lower()
+    if re.search(r"\ball\b|\bevery\b|\bentire\b|\bacross\b|\beverything\b", lowered):
+        return sorted(BILL_CATEGORIES)
+    picked = sorted(k for k, words in BILL_CATEGORIES.items() if any(re.search(rf"\b{w}\b", lowered) for w in words))
+    return picked or sorted(BILL_CATEGORIES)
+
+
+def describe_schedule(schedule):
+    if not schedule:
+        return "On demand"
+    hour = schedule.get("hour", 9)
+    clock = f"{hour % 12 or 12}:00 {'AM' if hour < 12 else 'PM'} IST"
+    if schedule["kind"] == "daily":
+        return f"Every day at {clock}"
+    if schedule["kind"] == "weekly":
+        return f"Every {WEEKDAYS[schedule['weekday']].title()} at {clock}"
+    day = schedule["day"]
+    suffix = "th" if 10 <= day % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+    return f"Monthly on the {day}{suffix} at {clock}"
+
+
+def next_run(schedule, after=None):
+    """Next run time (epoch seconds) for a schedule, evaluated in IST."""
+    if not schedule:
+        return None
+    now = datetime.fromtimestamp(after if after is not None else time.time(), IST)
+    hour = schedule.get("hour", 9)
+    candidate = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if schedule["kind"] == "daily":
+        if candidate <= now:
+            candidate += timedelta(days=1)
+    elif schedule["kind"] == "weekly":
+        candidate += timedelta(days=(schedule["weekday"] - candidate.weekday()) % 7)
+        if candidate <= now:
+            candidate += timedelta(days=7)
+    else:
+        candidate = candidate.replace(day=schedule["day"])
+        if candidate <= now:
+            month = candidate.month % 12 + 1
+            year = candidate.year + (candidate.month == 12)
+            candidate = candidate.replace(year=year, month=month, day=min(schedule["day"], calendar.monthrange(year, month)[1]))
+    return int(candidate.timestamp())
+
+
+def _inr(value):
+    whole = f"{int(round(value)):d}"
+    if len(whole) > 3:
+        head, tail = whole[:-3], whole[-3:]
+        head = re.sub(r"(\d)(?=(\d\d)+$)", r"\1,", head)
+        whole = head + "," + tail
+    return "₹" + whole
+
+
+def design(text):
+    """Turn a plain-language request into an agent blueprint. Deterministic, so it works without a model."""
+    text = (text or "").strip()
+    if not 10 <= len(text) <= MAX_PURPOSE:
+        raise ValueError(f"Describe the agent in 10 to {MAX_PURPOSE} characters")
+    template = classify(text)
+    spec = TEMPLATES[template]
+    limit = parse_limit(text)
+    window = parse_window(text)
+    schedule = parse_schedule(text)
+    guardrails = [
+        "Runs in the Aadhi sandbox: no real money moves and no message leaves the platform.",
+        "Nothing happens until an owner or admin approves the specific items.",
+        "Stops immediately when the organization-wide stop is on in the Control Tower.",
+        "Every run, approval and action is written to the audit log.",
+    ]
+    settings = {}
+    if template == "bill_pay":
+        settings = {"categories": parse_categories(text), "due_within_days": window or 10, "per_item_limit": limit}
+        guardrails.insert(1, "Duplicates, amount spikes over 25%, payee bank-detail changes and unmatched invoices are held, never paid.")
+        if limit:
+            guardrails.insert(2, f"Bills over {_inr(limit)} are held for a separate decision.")
+    elif template == "collections":
+        settings = {"min_days_overdue": window or 1, "escalate_after_days": 60}
+    elif template == "procurement":
+        settings = {"per_item_limit": limit}
+        if limit:
+            guardrails.insert(1, f"Requisitions over {_inr(limit)} are held for a separate decision.")
+    elif template == "expense_audit":
+        settings = {"unused_after_days": window or 45, "per_item_limit": limit}
+    name = spec["name"]
+    if template == "bill_pay" and settings["categories"] != sorted(BILL_CATEGORIES):
+        name = " & ".join(CATEGORY_LABELS[c] for c in settings["categories"][:2]) + " Bill Agent"
+    return {
+        "template": template,
+        "name": name,
+        "purpose": text,
+        "summary": spec["summary"],
+        "sources": spec["sources"],
+        "steps": [{"kind": k, "title": t, "detail": d} for k, t, d in spec["steps"]],
+        "settings": settings,
+        "schedule": schedule,
+        "schedule_label": describe_schedule(schedule),
+        "guardrails": guardrails,
+        "action": spec["action"],
+        "mode": MODE,
+        "preview": template == "custom",
+    }
+
+
+def channels(tenant, agent_id):
+    """Where a deployed agent can be started from."""
+    return [
+        {"channel": "workspace", "label": "Aadhi workspace", "detail": "Run, review and approve from the Agent Builder page.", "path": f"/agent-builder?agent={agent_id}"},
+        {"channel": "desktop", "label": "Aadhi Desktop (Windows, macOS)", "detail": "The same agent, in the desktop app's workspace."},
+        {"channel": "mobile", "label": "Phone and tablet", "detail": "Run and approve from the mobile workspace in any browser."},
+        {"channel": "api", "label": "REST API", "detail": "Start a run from any system with a signed-in session.", "path": f"/api/tenants/{tenant}/custom-agents/{agent_id}/runs"},
+        {"channel": "mcp", "label": "AI assistants over MCP", "detail": "Claude, ChatGPT and other MCP clients call run_custom_agent. Approval still happens in Aadhi.", "path": "/mcp"},
+        {"channel": "schedule", "label": "Schedule", "detail": "Runs on its own schedule and waits for your approval."},
+    ]
+
+
+# ---------------------------------------------------------------- sample sources (sandbox)
+
+def sample_bills(as_of):
+    """Open bills from the sandbox billers. Fictional payees; amounts are stable per day."""
+    d = lambda n: (as_of + timedelta(days=n)).isoformat()
+    return [
+        {"id": "B-PWR-1225", "payee": "Metro Power Distribution", "category": "power", "source": "Utility biller",
+         "reference": "Consumer 04-118-2231 · Dec", "amount": 184_350.0, "previous": 176_900.0, "due_date": d(3), "late_fee": 1_850.0, "payee_verified": True},
+        {"id": "B-PWR-1226", "payee": "Metro Power Distribution", "category": "power", "source": "Utility biller",
+         "reference": "Consumer 04-118-2231 · Dec (resent)", "amount": 184_350.0, "previous": 176_900.0, "due_date": d(3), "late_fee": 0.0, "payee_verified": True,
+         "duplicate_of": "B-PWR-1225"},
+        {"id": "B-WTR-1207", "payee": "City Water Board", "category": "water", "source": "Utility biller",
+         "reference": "Connection W-22871 · Q4", "amount": 22_480.0, "previous": 13_150.0, "due_date": d(6), "late_fee": 250.0, "payee_verified": True},
+        {"id": "B-NET-1219", "payee": "CityNet Fibre", "category": "telecom", "source": "Utility biller",
+         "reference": "Leased line 1 Gbps · Dec", "amount": 41_300.0, "previous": 41_300.0, "due_date": d(2), "late_fee": 500.0, "payee_verified": True},
+        {"id": "B-MOB-1220", "payee": "Skyline Mobile Business", "category": "telecom", "source": "Utility biller",
+         "reference": "42 business lines · Dec", "amount": 18_640.0, "previous": 18_200.0, "due_date": d(8), "late_fee": 0.0, "payee_verified": True},
+        {"id": "B-RNT-0101", "payee": "Greenfield Business Park LLP", "category": "rent", "source": "Lease schedule",
+         "reference": "Unit 4B lease · January", "amount": 325_000.0, "previous": 325_000.0, "due_date": d(5), "late_fee": 9_750.0, "payee_verified": True},
+        {"id": "B-SW-1231", "payee": "Northwind Cloud Suite", "category": "software", "source": "Software subscriptions",
+         "reference": "120 seats · annual renewal", "amount": 214_800.0, "previous": 198_000.0, "due_date": d(9), "late_fee": 0.0, "payee_verified": True},
+        {"id": "B-SW-1232", "payee": "PixelDesk Design Tools", "category": "software", "source": "Software subscriptions",
+         "reference": "Team plan · Dec", "amount": 12_400.0, "previous": 12_400.0, "due_date": d(4), "late_fee": 0.0, "payee_verified": False,
+         "bank_change": "Payee bank account changed 2 days ago"},
+    ]
+
+
+def _erp_bills(as_of):
+    """Vendor invoices from the sample ERP, with their three-way match outcome."""
+    from .erp_agent import analyse, validate_dataset
+    from .erp_sample import sample_dataset
+    data = validate_dataset(sample_dataset(as_of))
+    review = analyse(data)
+    terms = {v["vendor_id"]: v["payment_terms_days"] for v in data["vendors"]}
+    bills = []
+    for n, inv in enumerate(review["invoices"], 1):
+        invoice_date = inv["invoice_date"] if isinstance(inv["invoice_date"], date) else date.fromisoformat(str(inv["invoice_date"]))
+        due = invoice_date + timedelta(days=terms.get(inv["vendor_id"], 30))
+        bills.append({"id": f"B-{inv['invoice_number']}-{n}", "payee": inv["vendor"], "category": "vendor", "source": "ERP vendor invoice",
+                      "reference": f"Invoice {inv['invoice_number']} · {inv['po_number']}", "amount": inv["amount"], "previous": None,
+                      "due_date": due.isoformat(), "late_fee": 0.0, "payee_verified": True,
+                      "match_issues": inv["issues"] if inv["status"] == "exception" else []})
+    return bills
+
+
+def _bill_run(settings, as_of):
+    window = settings.get("due_within_days", 10)
+    limit = settings.get("per_item_limit")
+    categories = set(settings.get("categories") or BILL_CATEGORIES)
+    bills = [b for b in sample_bills(as_of) + _erp_bills(as_of) if b["category"] in categories]
+    items = []
+    for bill in bills:
+        due = date.fromisoformat(bill["due_date"])
+        days = (due - as_of).days
+        if days > window:
+            continue
+        checks, holds = [], []
+        if bill.get("duplicate_of"):
+            holds.append(f"Duplicate of {bill['duplicate_of']}")
+        else:
+            checks.append("No duplicate")
+        if bill.get("previous") and bill["amount"] > bill["previous"] * 1.25:
+            holds.append(f"Amount is {round((bill['amount'] / bill['previous'] - 1) * 100)}% higher than last cycle")
+        elif bill.get("previous"):
+            checks.append("Amount in line with last cycle")
+        if not bill["payee_verified"]:
+            holds.append(bill.get("bank_change") or "Payee not verified")
+        else:
+            checks.append("Payee verified")
+        if bill.get("match_issues"):
+            holds.extend(bill["match_issues"])
+        elif bill["category"] == "vendor":
+            checks.append("Three-way match passed")
+        over_limit = bool(limit and bill["amount"] > limit and not holds)
+        if over_limit:
+            holds.append(f"Over your {_inr(limit)} per-bill limit")
+        overdue = days < 0
+        items.append({
+            "id": bill["id"], "title": bill["payee"], "subtitle": bill["reference"],
+            "category": CATEGORY_LABELS[bill["category"]], "source": bill["source"],
+            "amount": round(bill["amount"], 2), "currency": "INR",
+            "due_date": bill["due_date"], "due_label": ("Overdue by %d days" % -days) if overdue else ("Due today" if days == 0 else f"Due in {days} days"),
+            "late_fee": bill["late_fee"], "recommendation": "hold" if holds else "act",
+            "reasons": holds, "checks": checks, "priority": "high" if days <= 3 else "normal",
+            "overridable": over_limit,
+        })
+    items.sort(key=lambda i: (i["recommendation"] != "act", i["due_date"], -i["amount"]))
+    ready = [i for i in items if i["recommendation"] == "act"]
+    held = [i for i in items if i["recommendation"] == "hold"]
+    total = sum(i["amount"] for i in ready)
+    fees = sum(i["late_fee"] for i in ready if i["priority"] == "high")
+    summary = (f"{len(items)} bills due within {window} days across {len({i['source'] for i in items})} sources. "
+               f"{len(ready)} are ready to pay ({_inr(total)}); {len(held)} are held for a reason."
+               + (f" Paying the urgent ones avoids {_inr(fees)} in late fees." if fees else ""))
+    return summary, items, {"ready_total": total, "held": len(held), "late_fees_avoided": fees}
+
+
+def sample_receivables(as_of):
+    d = lambda n: (as_of - timedelta(days=n)).isoformat()
+    return [
+        ("INV-30411", "Asha Retail Pvt Ltd", "accounts@asharetail.example", 148_200.0, d(12), None),
+        ("INV-30388", "Kaveri Foods", "finance@kaverifoods.example", 86_500.0, d(34), None),
+        ("INV-30352", "Deccan Motors", "ap@deccanmotors.example", 412_000.0, d(71), None),
+        ("INV-30421", "Bluebay Hotels", "payables@bluebay.example", 54_900.0, d(4), None),
+        ("INV-30390", "Lotus Pharma", "ap@lotuspharma.example", 233_750.0, d(27), "Disputed: short shipment on line 3"),
+        ("INV-30437", "Orbit Electronics", "accounts@orbit.example", 61_250.0, d(-6), None),
+    ]
+
+
+def _collections_run(settings, as_of):
+    minimum = settings.get("min_days_overdue", 1)
+    escalate = settings.get("escalate_after_days", 60)
+    items = []
+    for number, customer, contact, amount, due, dispute in sample_receivables(as_of):
+        days = (as_of - date.fromisoformat(due)).days
+        if days < minimum:
+            continue
+        if dispute:
+            tone, rec, reasons = "Hold", "hold", [dispute]
+        elif days > escalate:
+            tone, rec, reasons = "Final notice and escalation to finance", "act", []
+        elif days > 30:
+            tone, rec, reasons = "Firm reminder", "act", []
+        else:
+            tone, rec, reasons = "Friendly reminder", "act", []
+        draft = (f"Dear {customer} team, invoice {number} for {_inr(amount)} was due on {due} and is now {days} days overdue. "
+                 + ("Please arrange payment this week to avoid escalation." if days > 30 else "Could you let us know when we can expect payment?"))
+        items.append({"id": number, "title": customer, "subtitle": f"Invoice {number} · {tone}", "category": "Receivable",
+                      "source": "Accounts receivable", "amount": amount, "currency": "INR", "due_date": due,
+                      "due_label": f"{days} days overdue", "recommendation": rec, "reasons": reasons,
+                      "checks": ["Contact on file"] + (["No dispute"] if not dispute else []), "draft": draft, "to": contact,
+                      "priority": "high" if days > 30 else "normal"})
+    items.sort(key=lambda i: (i["recommendation"] != "act", -i["amount"]))
+    ready = [i for i in items if i["recommendation"] == "act"]
+    total = sum(i["amount"] for i in ready)
+    return (f"{len(items)} overdue invoices worth {_inr(sum(i['amount'] for i in items))}. "
+            f"{len(ready)} reminders are drafted ({_inr(total)}); disputed invoices are held."), items, {"ready_total": total}
+
+
+def _procurement_run(settings, as_of):
+    from .erp_agent import analyse, validate_dataset
+    from .erp_sample import sample_dataset
+    review = analyse(validate_dataset(sample_dataset(as_of)))
+    limit = settings.get("per_item_limit")
+    items = []
+    for r in review["reorders"]:
+        reasons = [f"Over your {_inr(limit)} per-item limit"] if limit and r["estimated_value"] > limit else []
+        over_limit = bool(reasons)
+        if r["vendor"] == "Select vendor":
+            reasons.append("No preferred vendor on file")
+            over_limit = False
+        items.append({"id": r["sku"], "title": r["description"], "subtitle": f"{r['quantity']} {r['unit']} from {r['vendor']}",
+                      "category": "Requisition", "source": "ERP stock", "amount": r["estimated_value"], "currency": "INR",
+                      "due_date": (as_of + timedelta(days=r["needed_by"])).isoformat(), "due_label": f"Lead time {r['needed_by']} days",
+                      "recommendation": "hold" if reasons else "act", "reasons": reasons, "checks": [r["reason"]],
+                      "priority": "high" if r["available"] <= 0 else "normal", "overridable": over_limit})
+    ready = [i for i in items if i["recommendation"] == "act"]
+    total = sum(i["amount"] for i in ready)
+    return (f"{len(items)} items will run short before new stock arrives. "
+            f"{len(ready)} requisitions are ready ({_inr(total)})."), items, {"ready_total": total}
+
+
+def sample_spend(as_of):
+    d = lambda n: (as_of - timedelta(days=n)).isoformat()
+    return [
+        ("SP-1", "Duplicate charge", "Skyroute Travel", "Card ••4421 charged twice for booking SR-88213", 38_600.0, d(3), "refund"),
+        ("SP-2", "Unused seats", "Northwind Cloud Suite", "18 of 120 seats not used for 60+ days", 32_220.0, d(10), "reduce seats"),
+        ("SP-3", "Out of policy", "Harbour View Hotel", "₹14,500 per night against a ₹9,000 policy limit", 16_500.0, d(6), "recover difference"),
+        ("SP-4", "Unused subscription", "FormFlow Pro", "No sign-ins for 97 days", 7_080.0, d(14), "cancel"),
+        ("SP-5", "Possible personal spend", "StreamMax Premium", "Consumer streaming plan on a company card", 1_499.0, d(9), "ask cardholder"),
+    ]
+
+
+def _expense_run(settings, as_of):
+    limit = settings.get("per_item_limit")
+    items = []
+    for sid, kind, vendor, detail, saving, when, action in sample_spend(as_of):
+        reasons = ["Needs the cardholder's explanation first"] if action == "ask cardholder" else []
+        over_limit = bool(limit and saving > limit and not reasons)
+        if over_limit:
+            reasons.append(f"Over your {_inr(limit)} per-item limit")
+        items.append({"id": sid, "title": f"{vendor}: {kind}", "subtitle": detail, "category": kind, "source": "Card and subscriptions",
+                      "amount": saving, "currency": "INR", "due_date": when, "due_label": f"Proposed: {action}",
+                      "recommendation": "hold" if reasons else "act", "reasons": reasons, "checks": [], "priority": "normal",
+                      "overridable": over_limit})
+    ready = [i for i in items if i["recommendation"] == "act"]
+    total = sum(i["amount"] for i in ready)
+    return (f"{len(items)} findings in this month's spend. Acting on {len(ready)} of them saves {_inr(total)}."), items, {"ready_total": total}
+
+
+def _custom_run(blueprint, model_call=None):
+    from .ai_gateway import generate
+    call = model_call or generate
+    try:
+        draft = call([{"role": "system", "content": "You are an Aadhi agent. Produce a short, concrete plan and a draft output for the request. Advisory only: do not claim to have taken any action."},
+                      {"role": "user", "content": blueprint["purpose"]}])
+        source = "model"
+    except Exception:
+        draft = ("A model is not available right now, so this agent prepared a checklist instead:\n"
+                 "1. Confirm which connected systems hold the data.\n2. Agree the output you expect and who approves it.\n"
+                 "3. Connect those systems in Integrations & MCP and run the agent again.")
+        source = "rules"
+    item = {"id": "DRAFT-1", "title": "Draft plan and output", "subtitle": blueprint["purpose"][:140], "category": "Draft",
+            "source": "Aadhi model" if source == "model" else "Aadhi rules", "amount": None, "currency": None, "due_date": None,
+            "due_label": "Ready for review", "recommendation": "act", "reasons": [], "checks": [], "draft": str(draft)[:6000], "priority": "normal"}
+    return "A draft is ready for your review. This agent type is a preview: it drafts and advises, and takes no action.", [item], {}
+
+
+RUNNERS = {"bill_pay": _bill_run, "collections": _collections_run, "procurement": _procurement_run, "expense_audit": _expense_run}
+
+
+def prepare(blueprint, as_of=None, model_call=None):
+    as_of = as_of or datetime.now(IST).date()
+    if blueprint["template"] == "custom":
+        return _custom_run(blueprint, model_call)
+    return RUNNERS[blueprint["template"]](blueprint.get("settings") or {}, as_of)
+
+
+# ---------------------------------------------------------------- persistence
+
+def _agent_view(row, tenant, stats=None):
+    blueprint = json.loads(row["blueprint"])
+    view = {"id": row["id"], "name": row["name"], "purpose": row["purpose"], "template": row["template"],
+            "status": row["status"], "version": row["version"], "blueprint": blueprint,
+            "schedule_label": describe_schedule(blueprint.get("schedule")), "next_run_at": row["next_run_at"],
+            "created_at": row["created_at"], "updated_at": row["updated_at"], "channels": channels(tenant, row["id"])}
+    if stats is not None:
+        view.update(stats)
+    return view
+
+
+def _run_view(row, agent_name=None):
+    proposals = json.loads(row["proposals"])
+    view = {"id": row["id"], "agent_id": row["agent_id"], "status": row["status"], "trigger": row["trigger"],
+            "summary": row["summary"], "items": proposals.get("items", []), "totals": proposals.get("totals", {}),
+            "action": proposals.get("action"), "created_at": row["created_at"], "decided_at": row["decided_at"]}
+    if agent_name:
+        view["agent_name"] = agent_name
+    return view
+
+
+def _load_agent(db, tenant, agent_id):
+    row = db.execute("SELECT * FROM custom_agents WHERE tenant_id=? AND id=?", (tenant, agent_id)).fetchone()
+    if not row or row["status"] == "retired":
+        raise LookupError("Agent not found")
+    return dict(row)
+
+
+def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channel="workspace"):
+    blueprint = design(purpose)
+    if name is not None:
+        name = name.strip()
+        if not 1 <= len(name) <= 80:
+            raise ValueError("Agent name must be 1 to 80 characters")
+        blueprint["name"] = name
+    if schedule is not None:
+        blueprint["schedule"] = _validate_schedule(schedule)
+        blueprint["schedule_label"] = describe_schedule(blueprint["schedule"])
+    if settings:
+        blueprint["settings"] = _merge_settings(blueprint["template"], blueprint["settings"], settings)
+    now = _now()
+    agent_id = str(uuid.uuid4())
+    with connection() as db:
+        _admin(db, uid, tenant)
+        if db.execute("SELECT COUNT(*) AS n FROM custom_agents WHERE tenant_id=? AND status!='retired'", (tenant,)).fetchone()["n"] >= MAX_AGENTS:
+            raise OverflowError("Agent limit reached")
+        db.execute("""INSERT INTO custom_agents(id,tenant_id,name,purpose,template,blueprint,status,version,next_run_at,created_by,created_at,updated_at)
+                      VALUES (?,?,?,?,?,?, 'active',1,?,?,?,?)""",
+                   (agent_id, tenant, blueprint["name"], purpose.strip(), blueprint["template"], json.dumps(blueprint),
+                    next_run(blueprint.get("schedule")), uid, now, now))
+        _event(db, tenant, uid, channel, "agent.deployed", agent=agent_id, detail=f"{blueprint['name']} ({blueprint['template']})")
+        row = db.execute("SELECT * FROM custom_agents WHERE id=?", (agent_id,)).fetchone()
+        return _agent_view(dict(row), tenant)
+
+
+def _validate_schedule(schedule):
+    if schedule in (None, {}):
+        return None
+    if not isinstance(schedule, dict) or schedule.get("kind") not in ("daily", "weekly", "monthly"):
+        raise ValueError("Schedule must be daily, weekly or monthly")
+    hour = schedule.get("hour", 9)
+    if type(hour) is not int or not 0 <= hour <= 23:
+        raise ValueError("Schedule hour must be 0 to 23")
+    clean = {"kind": schedule["kind"], "hour": hour}
+    if schedule["kind"] == "weekly":
+        if type(schedule.get("weekday")) is not int or not 0 <= schedule["weekday"] <= 6:
+            raise ValueError("Weekly schedules need a weekday from 0 (Monday) to 6")
+        clean["weekday"] = schedule["weekday"]
+    if schedule["kind"] == "monthly":
+        if type(schedule.get("day")) is not int or not 1 <= schedule["day"] <= 28:
+            raise ValueError("Monthly schedules need a day from 1 to 28")
+        clean["day"] = schedule["day"]
+    return clean
+
+
+def _merge_settings(template, current, changes):
+    allowed = {"bill_pay": {"categories", "due_within_days", "per_item_limit"},
+               "collections": {"min_days_overdue", "escalate_after_days"},
+               "procurement": {"per_item_limit"}, "expense_audit": {"unused_after_days", "per_item_limit"}}.get(template, set())
+    merged = dict(current)
+    for key, value in (changes or {}).items():
+        if key not in allowed:
+            raise ValueError(f"Unknown setting: {key}")
+        if key == "categories":
+            if not isinstance(value, list) or not value or any(v not in BILL_CATEGORIES for v in value):
+                raise ValueError("Unknown bill category")
+            value = sorted(set(value))
+        elif key == "per_item_limit":
+            if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not 100 <= value <= 1e10):
+                raise ValueError("Per-item limit must be between 100 and 10,000,000,000")
+        elif isinstance(value, bool) or type(value) is not int or not 1 <= value <= 365:
+            raise ValueError(f"{key} must be a whole number of days from 1 to 365")
+        merged[key] = value
+    return merged
+
+
+def update(uid, tenant, agent_id, changes, channel="workspace"):
+    with connection() as db:
+        _admin(db, uid, tenant)
+        agent = _load_agent(db, tenant, agent_id)
+        blueprint = json.loads(agent["blueprint"])
+        status = agent["status"]
+        if "status" in changes and changes["status"] is not None:
+            if changes["status"] not in ("active", "paused"):
+                raise ValueError("Status must be active or paused")
+            status = changes["status"]
+        if changes.get("name") is not None:
+            name = changes["name"].strip()
+            if not 1 <= len(name) <= 80:
+                raise ValueError("Agent name must be 1 to 80 characters")
+            blueprint["name"] = name
+        if "schedule" in changes:
+            blueprint["schedule"] = _validate_schedule(changes["schedule"])
+            blueprint["schedule_label"] = describe_schedule(blueprint["schedule"])
+        if changes.get("settings"):
+            blueprint["settings"] = _merge_settings(blueprint["template"], blueprint.get("settings") or {}, changes["settings"])
+        next_at = next_run(blueprint.get("schedule")) if status == "active" else None
+        db.execute("""UPDATE custom_agents SET name=?,blueprint=?,status=?,version=version+1,next_run_at=?,updated_at=?
+                      WHERE tenant_id=? AND id=?""",
+                   (blueprint["name"], json.dumps(blueprint), status, next_at, _now(), tenant, agent_id))
+        action = "agent.paused" if status == "paused" and agent["status"] != "paused" else \
+            "agent.resumed" if status == "active" and agent["status"] == "paused" else "agent.updated"
+        _event(db, tenant, uid, channel, action, agent=agent_id)
+        return _agent_view(dict(db.execute("SELECT * FROM custom_agents WHERE id=?", (agent_id,)).fetchone()), tenant)
+
+
+def retire(uid, tenant, agent_id, channel="workspace"):
+    with connection() as db:
+        _admin(db, uid, tenant)
+        _load_agent(db, tenant, agent_id)
+        db.execute("UPDATE custom_agents SET status='retired',next_run_at=NULL,updated_at=? WHERE tenant_id=? AND id=?", (_now(), tenant, agent_id))
+        db.execute("UPDATE custom_agent_runs SET status='cancelled',decided_at=? WHERE tenant_id=? AND agent_id=? AND status='awaiting_approval'",
+                   (_now(), tenant, agent_id))
+        _event(db, tenant, uid, channel, "agent.retired", agent=agent_id)
+
+
+def _stats(db, tenant, agent_id):
+    runs = db.execute("SELECT COUNT(*) AS n, MAX(created_at) AS last FROM custom_agent_runs WHERE tenant_id=? AND agent_id=?", (tenant, agent_id)).fetchone()
+    pending = db.execute("SELECT COUNT(*) AS n FROM custom_agent_runs WHERE tenant_id=? AND agent_id=? AND status='awaiting_approval'", (tenant, agent_id)).fetchone()["n"]
+    acted = db.execute("SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS total FROM custom_agent_actions WHERE tenant_id=? AND agent_id=?", (tenant, agent_id)).fetchone()
+    return {"runs": runs["n"], "last_run_at": runs["last"], "pending_approvals": pending, "actions": acted["n"], "actioned_value": float(acted["total"] or 0)}
+
+
+def list_agents(uid, tenant):
+    with connection() as db:
+        require_membership(db, uid, tenant)
+        rows = db.execute("SELECT * FROM custom_agents WHERE tenant_id=? AND status!='retired' ORDER BY created_at DESC", (tenant,)).fetchall()
+        return [_agent_view(dict(r), tenant, _stats(db, tenant, r["id"])) for r in rows]
+
+
+def get_agent(uid, tenant, agent_id):
+    with connection() as db:
+        require_membership(db, uid, tenant)
+        agent = _load_agent(db, tenant, agent_id)
+        return _agent_view(agent, tenant, _stats(db, tenant, agent_id))
+
+
+def _stopped(db, tenant):
+    try:
+        return bool(db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?", (tenant,)).fetchone())
+    except Exception:
+        return False
+
+
+def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_of=None, model_call=None):
+    with connection() as db:
+        if uid is not None:
+            require_membership(db, uid, tenant)
+        agent = _load_agent(db, tenant, agent_id)
+        if _stopped(db, tenant):
+            raise PermissionError("Automation is stopped for this organization in the Control Tower")
+        if agent["status"] != "active":
+            raise PermissionError("This agent is paused")
+        blueprint = json.loads(agent["blueprint"])
+    summary, items, totals = prepare(blueprint, as_of, model_call)
+    status = "awaiting_approval" if any(i["recommendation"] == "act" for i in items) else "no_action"
+    run_id = str(uuid.uuid4())
+    with connection() as db:
+        db.execute("""INSERT INTO custom_agent_runs(id,tenant_id,agent_id,status,trigger,summary,proposals,started_by,created_at)
+                      VALUES (?,?,?,?,?,?,?,?,?)""",
+                   (run_id, tenant, agent_id, status, trigger, summary,
+                    json.dumps({"items": items, "totals": totals, "action": blueprint["action"]}), uid, _now()))
+        _event(db, tenant, uid, channel, "run.started", agent=agent_id, run=run_id, detail=f"{trigger}: {len(items)} items")
+        row = db.execute("SELECT * FROM custom_agent_runs WHERE id=?", (run_id,)).fetchone()
+        return _run_view(dict(row), agent["name"])
+
+
+def list_runs(uid, tenant, agent_id=None, limit=20):
+    with connection() as db:
+        require_membership(db, uid, tenant)
+        sql = """SELECT r.*, a.name AS agent_name FROM custom_agent_runs r JOIN custom_agents a ON a.id=r.agent_id
+                 WHERE r.tenant_id=?"""
+        params = [tenant]
+        if agent_id:
+            sql += " AND r.agent_id=?"
+            params.append(agent_id)
+        sql += " ORDER BY r.created_at DESC, r.id LIMIT ?"
+        params.append(max(1, min(int(limit), 100)))
+        return [_run_view(dict(r), r["agent_name"]) for r in db.execute(sql, params).fetchall()]
+
+
+def get_run(uid, tenant, run_id):
+    with connection() as db:
+        require_membership(db, uid, tenant)
+        row = db.execute("""SELECT r.*, a.name AS agent_name FROM custom_agent_runs r JOIN custom_agents a ON a.id=r.agent_id
+                            WHERE r.tenant_id=? AND r.id=?""", (tenant, run_id)).fetchone()
+        if not row:
+            raise LookupError("Run not found")
+        view = _run_view(dict(row), row["agent_name"])
+        view["actions"] = [dict(a) for a in db.execute(
+            "SELECT item_id,action,target,amount,currency,status,confirmation,created_at FROM custom_agent_actions WHERE tenant_id=? AND run_id=? ORDER BY created_at,item_id",
+            (tenant, run_id))]
+        return view
+
+
+def decide(uid, tenant, run_id, approve_ids, reject=False, channel="workspace", override_ids=()):
+    """Approve the listed items of a run (or reject the whole run). Owners and admins only, in Aadhi.
+
+    Items held only because they exceed the agent's amount limit can be approved when they are
+    also listed in override_ids, as a deliberate separate decision. Other holds cannot be approved.
+    """
+    if channel != "workspace":
+        raise PermissionError("Approvals happen in the Aadhi workspace")
+    override_ids = list(override_ids or [])
+    if not reject and (not isinstance(approve_ids, list) or not approve_ids or len(approve_ids) > 200):
+        raise ValueError("Choose at least one item to approve")
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        _admin(db, uid, tenant)
+        row = db.execute("SELECT * FROM custom_agent_runs WHERE tenant_id=? AND id=?", (tenant, run_id)).fetchone()
+        if not row:
+            raise LookupError("Run not found")
+        if row["status"] != "awaiting_approval":
+            raise OverflowError("This run has already been decided")
+        agent = _load_agent(db, tenant, row["agent_id"])
+        now = _now()
+        if reject:
+            db.execute("UPDATE custom_agent_runs SET status='rejected',decided_by=?,decided_at=? WHERE id=?", (uid, now, run_id))
+            _event(db, tenant, uid, channel, "run.rejected", agent=agent["id"], run=run_id)
+            return get_run_in(db, tenant, run_id, agent["name"])
+        if _stopped(db, tenant):
+            raise PermissionError("Automation is stopped for this organization in the Control Tower")
+        if agent["status"] != "active":
+            raise PermissionError("This agent is paused")
+        proposals = json.loads(row["proposals"])
+        items = {i["id"]: i for i in proposals["items"]}
+        unknown = [i for i in approve_ids if i not in items]
+        if unknown:
+            raise ValueError("Unknown item: " + ", ".join(map(str, unknown[:5])))
+        held = [i for i in approve_ids if items[i]["recommendation"] != "act"
+                and not (items[i].get("overridable") and i in override_ids)]
+        if held:
+            raise ValueError("Held items cannot be approved: " + ", ".join(held[:5]))
+        action = TEMPLATES[agent["template"]]["action_done"]
+        for item_id in dict.fromkeys(approve_ids):
+            item = items[item_id]
+            confirmation = "SBX-" + uuid.uuid4().hex[:10].upper()
+            db.execute("""INSERT INTO custom_agent_actions(id,tenant_id,agent_id,run_id,item_id,action,target,amount,currency,status,confirmation,approved_by,created_at)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       (str(uuid.uuid4()), tenant, agent["id"], run_id, item_id, action, item["title"][:200],
+                        item.get("amount"), item.get("currency"), "completed_in_sandbox", confirmation, uid, now))
+            item["outcome"] = {"status": action, "confirmation": confirmation, "override": item["recommendation"] != "act"}
+        for item in items.values():
+            if item["id"] not in approve_ids:
+                item.setdefault("outcome", {"status": "Not approved" if item["recommendation"] == "act" else "Held"})
+        proposals["items"] = list(items.values())
+        db.execute("UPDATE custom_agent_runs SET status='completed',proposals=?,decided_by=?,decided_at=? WHERE id=?",
+                   (json.dumps(proposals), uid, now, run_id))
+        overridden = [i for i in set(approve_ids) if items[i]["recommendation"] != "act"]
+        _event(db, tenant, uid, channel, "run.approved", agent=agent["id"], run=run_id,
+               detail=f"{len(set(approve_ids))} items" + (f", {len(overridden)} over limit by explicit override" if overridden else ""))
+        return get_run_in(db, tenant, run_id, agent["name"])
+
+
+def get_run_in(db, tenant, run_id, agent_name):
+    row = db.execute("SELECT * FROM custom_agent_runs WHERE tenant_id=? AND id=?", (tenant, run_id)).fetchone()
+    view = _run_view(dict(row), agent_name)
+    view["actions"] = [dict(a) for a in db.execute(
+        "SELECT item_id,action,target,amount,currency,status,confirmation,created_at FROM custom_agent_actions WHERE tenant_id=? AND run_id=? ORDER BY created_at,item_id",
+        (tenant, run_id))]
+    return view
+
+
+def run_due(now=None):
+    """Start scheduled runs that are due. Called from the worker loop. Runs wait for approval."""
+    now = now if now is not None else _now()
+    with connection() as db:
+        due = [dict(r) for r in db.execute(
+            "SELECT id,tenant_id,blueprint FROM custom_agents WHERE status='active' AND next_run_at IS NOT NULL AND next_run_at<=? LIMIT 20", (now,))]
+        for agent in due:
+            schedule = json.loads(agent["blueprint"]).get("schedule")
+            db.execute("UPDATE custom_agents SET next_run_at=? WHERE id=?", (next_run(schedule, now), agent["id"]))
+    started = 0
+    for agent in due:
+        try:
+            start_run(None, agent["tenant_id"], agent["id"], trigger="schedule", channel="schedule")
+            started += 1
+        except (PermissionError, LookupError):
+            continue
+    return started
+
+
+def tower(uid, tenant):
+    """Agent Tower: every built agent with its health, approvals and recent activity."""
+    with connection() as db:
+        require_membership(db, uid, tenant)
+        rows = db.execute("SELECT * FROM custom_agents WHERE tenant_id=? AND status!='retired' ORDER BY created_at DESC", (tenant,)).fetchall()
+        agents = []
+        for r in rows:
+            stats = _stats(db, tenant, r["id"])
+            agents.append({"id": r["id"], "name": r["name"], "template": r["template"], "status": r["status"],
+                           "schedule_label": describe_schedule(json.loads(r["blueprint"]).get("schedule")),
+                           "next_run_at": r["next_run_at"], **stats})
+        events = [dict(e) for e in db.execute(
+            """SELECT e.action,e.channel,e.detail,e.created_at,e.agent_id,e.run_id,a.name AS agent_name
+               FROM custom_agent_events e LEFT JOIN custom_agents a ON a.id=e.agent_id
+               WHERE e.tenant_id=? ORDER BY e.created_at DESC, e.id LIMIT 25""", (tenant,))]
+        return {
+            "mode": MODE, "automation_stopped": _stopped(db, tenant),
+            "totals": {"agents": len(agents), "active": sum(a["status"] == "active" for a in agents),
+                       "paused": sum(a["status"] == "paused" for a in agents),
+                       "pending_approvals": sum(a["pending_approvals"] for a in agents),
+                       "runs": sum(a["runs"] for a in agents), "actions": sum(a["actions"] for a in agents),
+                       "actioned_value": sum(a["actioned_value"] for a in agents)},
+            "agents": agents, "events": events,
+        }
+
+
+def tower_summary(db, tenant):
+    """Compact counts for the Control Tower summary, read inside its transaction."""
+    try:
+        row = db.execute("""SELECT COUNT(*) AS total, SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) AS active,
+                            SUM(CASE WHEN status='paused' THEN 1 ELSE 0 END) AS paused
+                            FROM custom_agents WHERE tenant_id=? AND status!='retired'""", (tenant,)).fetchone()
+        pending = db.execute("SELECT COUNT(*) AS n FROM custom_agent_runs WHERE tenant_id=? AND status='awaiting_approval'", (tenant,)).fetchone()["n"]
+    except Exception:
+        return {"total": 0, "active": 0, "paused": 0, "pending_approvals": 0}
+    return {"total": row["total"] or 0, "active": row["active"] or 0, "paused": row["paused"] or 0, "pending_approvals": pending}
+
+
+EXAMPLES = [
+    {"title": "Pay every bill on time", "template": "bill_pay",
+     "text": "Pay all our bills across the company before they are due: electricity, water, internet, rent, software and vendor invoices. Look 10 days ahead, hold anything over ₹3 lakh for me, and run every morning at 9 am."},
+    {"title": "Chase overdue customers", "template": "collections",
+     "text": "Every Monday, find customer invoices that are overdue, draft a polite reminder for each one, escalate anything over 60 days to finance, and let me approve before anything is sent."},
+    {"title": "Never run out of stock", "template": "procurement",
+     "text": "Watch our raw material stock every day and raise purchase requisitions when items will run short before the supplier can deliver. Hold anything above ₹5 lakh for me."},
+    {"title": "Cut wasted spend", "template": "expense_audit",
+     "text": "Every month on the 1st, audit card expenses and software subscriptions for duplicate charges, unused seats and out-of-policy spend, and propose what to cancel or recover."},
+]

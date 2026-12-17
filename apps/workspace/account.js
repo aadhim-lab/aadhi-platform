@@ -1202,7 +1202,14 @@ function controlPanel(tenant,g){
    const recentList=document.createElement('ul');
    renderRecentRuns(recentList);
    recentPanel.append(recentTitle,recentList);
-   details.append(activity,approvals,recentPanel);output.append(details,execution);
+   const built=data.built_agents||{total:0,active:0,paused:0,pending_approvals:0};
+   const builtPanel=document.createElement('section');builtPanel.className='tower-recent tower-built-agents';
+   const builtTitle=document.createElement('h4');builtTitle.textContent='Built agents';
+   const builtText=document.createElement('p');
+   builtText.textContent=built.total?built.total+' agents ('+built.active+' active, '+built.paused+' paused). '+built.pending_approvals+' runs awaiting approval.':'No agents built yet.';
+   const builtLink=document.createElement('a');builtLink.href='/agent-builder';builtLink.dataset.page='';builtLink.textContent=built.total?'Open the Agent Tower':'Build an agent';
+   builtPanel.append(builtTitle,builtText,builtLink);
+   details.append(activity,approvals,recentPanel,builtPanel);output.append(details,execution);
    const operations=document.createElement('div');operations.className='tower-details tower-operations';
    operations.append(schedulePanel,usagePanel);output.append(operations);
    live.textContent='Last updated '+new Intl.DateTimeFormat(undefined,{timeStyle:'short'}).format(new Date());

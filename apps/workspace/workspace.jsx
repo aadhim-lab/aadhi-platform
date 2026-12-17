@@ -4,6 +4,7 @@ import {ErpAgent} from './erp.jsx';
 import {AppBuilder} from './builder.jsx';
 import {Marketplace} from './marketplace.jsx';
 import {AgentTower} from './agent-tower.jsx';
+import {AgentBuilder} from './agentbuilder.jsx';
 
 const iconPaths = {
   "home": "M3 10l9-7 9 7M5 9v11h5v-6h4v6h5V9",
@@ -37,6 +38,7 @@ const navigationGroups = [
   ['Agents', [
     ['/erp', 'ERP Agent', 'erp', '/erp', true],
     ['/builder', 'App Builder', 'factory', '/builder', true],
+    ['/agent-builder', 'Agent Builder', 'agent', '/agent-builder', true],
     ['/marketplace', 'Marketplace', 'shop', '/marketplace', true],
   ]],
   ['Build', [
@@ -261,3 +263,4 @@ createRoot(document.getElementById('erp-root')).render(<ErpAgent />);
 createRoot(document.getElementById('builder-root')).render(<AppBuilder />);
 createRoot(document.getElementById('marketplace-root')).render(<Marketplace />);
 createRoot(document.getElementById('agent-tower-root')).render(<AgentTower />);
+createRoot(document.getElementById('agent-builder-root')).render(<AgentBuilder />);
