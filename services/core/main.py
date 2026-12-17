@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from typing import Any
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_builder
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -607,6 +607,19 @@ class AccessRequest(BaseModel):
     message: str = Field(default="", max_length=2000)
     website: str = Field(default="", max_length=200)
 
+@app.get("/api/tenants/{tenant_id}/agent-tower")
+def agent_tower_overview(tenant_id:str,uid=Depends(current_user)):
+    data=erp_call(agent_tower.overview,uid,tenant_id,agents(),set(agent_capabilities()["supported"]))
+    built=erp_call(agent_builder.tower_rows,uid,tenant_id)
+    data["agents"]=built+data["agents"]
+    totals=data["totals"]
+    totals["agents"]+=len(built)
+    totals["executable"]+=len(built)
+    totals["awaiting_approval"]+=sum(a["awaiting_approval"] for a in built)
+    totals["succeeded"]+=sum(a["runs"]["succeeded"] for a in built)
+    totals["built"]=len(built)
+    return data
+
 @app.get("/api/marketplace/packages")
 def marketplace_catalogue():
     return marketplace.catalogue()
@@ -890,6 +903,7 @@ def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
 
 @app.get("/overview",include_in_schema=False)
 @app.get("/marketplace",include_in_schema=False)
+@app.get("/agent-tower",include_in_schema=False)
 @app.get("/builder",include_in_schema=False)
 @app.get("/agent-builder",include_in_schema=False)
 @app.get("/erp",include_in_schema=False)

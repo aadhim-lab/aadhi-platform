@@ -962,3 +962,37 @@ EXAMPLES = [
     {"title": "Cut wasted spend", "template": "expense_audit",
      "text": "Every month on the 1st, audit card expenses and software subscriptions for duplicate charges, unused seats and out-of-policy spend, and propose what to cancel or recover."},
 ]
+
+
+TEMPLATE_CATEGORY = {"bill_pay": "Payments", "collections": "Receivables", "procurement": "Procurement",
+                     "expense_audit": "Spend control", "custom": "Custom (preview)"}
+
+
+def tower_rows(uid, tenant):
+    """Built agents as rows for the organization's Agent Tower, next to catalogue agents."""
+    with connection() as db:
+        require_membership(db, uid, tenant)
+        rows = db.execute("SELECT * FROM custom_agents WHERE tenant_id=? AND status!='retired' ORDER BY created_at DESC", (tenant,)).fetchall()
+        result = []
+        for r in rows:
+            counts = {s["status"]: s["n"] for s in db.execute(
+                "SELECT status, COUNT(*) AS n FROM custom_agent_runs WHERE tenant_id=? AND agent_id=? GROUP BY status", (tenant, r["id"]))}
+            last = db.execute("SELECT summary, created_at FROM custom_agent_runs WHERE tenant_id=? AND agent_id=? ORDER BY created_at DESC, id LIMIT 1",
+                              (tenant, r["id"])).fetchone()
+            pending = counts.get("awaiting_approval", 0)
+            decided = counts.get("completed", 0) + counts.get("rejected", 0)
+            health = "paused" if r["status"] == "paused" else "needs_approval" if pending else "ready"
+            route = f"/agent-builder?agent={r['id']}"
+            result.append({
+                "id": "built:" + r["id"], "name": r["name"], "category": TEMPLATE_CATEGORY.get(r["template"], r["template"]),
+                "executable": True, "health": health, "built": True,
+                "package": {"id": "agent-builder", "name": "Agent Builder", "route": route, "installed": True},
+                "approval_route": route,
+                "plans": sum(counts.values()), "awaiting_approval": pending, "rejected": counts.get("rejected", 0),
+                "runs": {"queued": 0, "running": 0, "succeeded": counts.get("completed", 0) + counts.get("no_action", 0),
+                         "failed": 0, "cancelled": counts.get("cancelled", 0)},
+                "success_rate": round(100 * counts.get("completed", 0) / decided) if decided else None,
+                "last_activity": last["created_at"] if last else None, "last_task": last["summary"][:160] if last else None,
+                "last_run_id": None, "last_error": None,
+            })
+        return result

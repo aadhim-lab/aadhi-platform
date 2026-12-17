@@ -35,8 +35,10 @@ can start runs and read results, but cannot approve.
 
 ## Governance (Agent Tower)
 
-- Agent Tower on the Agent Builder page: every built agent, status, schedule, next run,
-  runs awaiting approval, value actioned in the sandbox, pause, resume, retire, audit log.
+- **Agent Tower** (`/agent-tower`): built agents appear next to the catalogue agents, with
+  status (ready, awaiting approval, paused), runs and last activity, linking back to the agent.
+- "Your agents" on the Agent Builder page: schedule, next run, value actioned in the sandbox,
+  pause, resume, retire and the audit log.
 - Control Tower shows a **Built agents** card with the same counts and a link.
 - The Control Tower's organization stop blocks every agent from running or acting.
 - Members can run agents and see results. Only owners and admins deploy, change and approve.
@@ -60,8 +62,8 @@ billers, the lease schedule, software subscriptions and ERP vendor invoices) and
 - bills above ₹3 lakh, marked **Needs your call**. Tick one to approve it deliberately
   over the limit; the audit log records the override.
 
-Approve the batch. Each bill shows **Paid (sandbox)** with an `SBX-` confirmation, and the
-Agent Tower updates.
+Approve the batch. Each bill shows **Paid (sandbox)** with an `SBX-` confirmation. Open the
+Agent Tower to show the new agent listed alongside every other agent.
 
 Then show it is device-independent: from Claude Desktop connected to Aadhi over MCP (with a write-scoped token from Integrations & MCP), ask
 "run my bill payment agent". The run appears in Aadhi awaiting approval.

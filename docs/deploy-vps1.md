@@ -1,0 +1,82 @@
+# Deploying the Aadhi platform on VPS1
+
+VPS1 (`69.62.81.165`, Ubuntu) runs nginx with TLS in front of the platform
+containers. The platform API listens only on `127.0.0.1:18100`.
+
+```
+Internet ── nginx :443 ──┬─ aadhi.online, aadhi.shop, www.aadhi.shop ─► 127.0.0.1:18100 (platform API)
+                         ├─ legacy.aadhi.online ──────────────────────► previous Next.js app :3000 / API :8000
+                         └─ *.aadhi.online (customer sites) ──────────► Traefik :8080
+platform API + worker (docker, host network) ── shared volume aadhi-platform_platform_data (SQLite)
+                                             └─ Ollama on VPS2 via the SSH tunnel 127.0.0.1:11435
+```
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `deploy/vps1/deploy.sh` | Backup, fetch code, build, start, health-check, install nginx includes |
+| `deploy/vps1/docker-compose.yml` | `api` (uvicorn, 2 workers) and `worker`, host networking |
+| `deploy/vps1/platform.env.example` | Template for `/etc/aadhi/platform.env` (root-only, never committed) |
+| `deploy/vps1/nginx-aadhi-platform.conf` | Upstream + websocket map → `/etc/nginx/conf.d/aadhi-platform.conf` |
+| `deploy/vps1/proxy-platform.inc` | Proxy headers and 330 s timeouts → `/etc/nginx/snippets/aadhi-proxy-platform.inc` |
+
+## Deploy or update
+
+```sh
+ssh vps1
+curl -fsSL https://raw.githubusercontent.com/aadhim-lab/aadhi-platform/<branch>/deploy/vps1/deploy.sh -o /tmp/deploy.sh
+bash /tmp/deploy.sh <branch-or-tag>
+```
+
+Each run backs up `/etc/nginx`, the container list and the data volume to
+`/var/backups/aadhi/<timestamp>/`, builds `aadhi-platform:<commit>`, restarts
+the containers and waits for `/api/ready`.
+
+## nginx server blocks (site file `/etc/nginx/sites-enabled/aadhi`)
+
+```nginx
+# aadhi.online (existing TLS block): everything goes to the platform
+location / { include snippets/aadhi-proxy-platform.inc; }
+
+# aadhi.shop
+server {
+    server_name aadhi.shop www.aadhi.shop;
+    location / { include snippets/aadhi-proxy-platform.inc; }
+    # certbot --nginx adds listen 443 ssl + the redirect
+}
+```
+
+Certificates: `sudo certbot --nginx -d aadhi.shop -d www.aadhi.shop --redirect`.
+Renewal runs from certbot's systemd timer.
+
+## Enabling Claude
+
+1. `sudoedit /etc/aadhi/platform.env`
+2. Set `ANTHROPIC_API_KEY=...` and uncomment the three Claude lines
+   (`AADHI_AI_ROUTES`, `AADHI_AI_ALLOWED_MODELS`, `AADHI_FACTORY_MODEL`).
+3. `cd /opt/aadhi-platform && docker compose -f deploy/vps1/docker-compose.yml up -d`
+
+The key is read from the environment only; it is never logged or shown in the UI.
+
+## Operations
+
+```sh
+cd /opt/aadhi-platform
+docker compose -f deploy/vps1/docker-compose.yml ps
+docker compose -f deploy/vps1/docker-compose.yml logs -f --tail 100 api worker
+curl -fsS http://127.0.0.1:18100/api/ready
+```
+
+## Rollback
+
+- **Application:** `docker tag aadhi-platform:<previous-commit> aadhi-platform:current && docker compose -f deploy/vps1/docker-compose.yml up -d`
+- **nginx:** `sudo cp -a /var/backups/aadhi/<stamp>/nginx/. /etc/nginx/ && sudo nginx -t && sudo systemctl reload nginx`
+  restores the previous routing (the old Next.js app and API keep running and are also at `legacy.aadhi.online`).
+- **Data:** stop the containers and restore `platform-data.tgz` into the volume.
+
+## Security notes
+
+- The API binds to loopback only; nginx is the only public entry point (ufw allows 22, 80, 443).
+- Ollama on VPS2 accepts connections only from VPS1 (ufw); VPS1 reaches it through an SSH tunnel.
+- `/etc/aadhi/platform.env` is `root:root 600` and holds all secrets.

@@ -95,7 +95,7 @@ function Tower({tower, canManage, busy, onStatus, onRetire, onOpen}) {
   const tiles = [['Agents', t.agents, `${t.active} active · ${t.paused} paused`, 'info'], ['Awaiting approval', t.pending_approvals, 'Runs waiting for a decision', t.pending_approvals ? 'warn' : 'good'],
     ['Runs', t.runs, 'All triggers', 'info'], ['Actioned (sandbox)', inr(t.actioned_value), `${t.actions} approved actions`, 'good']];
   return <section className="erp-history agb-tower" aria-labelledby="agb-tower-title">
-    <div className="erp-section-head"><h2 id="agb-tower-title">Agent Tower</h2><a data-page href="/control-tower">Organization stop and Control Tower</a></div>
+    <div className="erp-section-head"><h2 id="agb-tower-title">Your agents</h2><span><a data-page href="/agent-tower">Open the full Agent Tower</a> · <a data-page href="/control-tower">Organization stop</a></span></div>
     {tower.automation_stopped && <p role="alert" className="erp-error">Automation is stopped for this organization. No agent can run or act until it is resumed in the Control Tower.</p>}
     <div className="erp-kpis">{tiles.map(([title, value, note, tone]) => <article key={title} data-tone={tone}><p>{title}</p><strong>{value}</strong><small>{note}</small></article>)}</div>
     {tower.agents.length > 0 && <div className="erp-table-scroll"><table className="erp-table">

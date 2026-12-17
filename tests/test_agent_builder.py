@@ -126,6 +126,11 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(tower["totals"]["agents"], 1)
             self.assertEqual(tower["totals"]["actions"], 3)
             self.assertIn("run.approved", [e["action"] for e in tower["events"]])
+            org_tower = client.get(f"/api/tenants/{tenant}/agent-tower", headers=owner).json()
+            built = [a for a in org_tower["agents"] if a.get("built")]
+            self.assertEqual([a["name"] for a in built], ["Acme bills"])
+            self.assertEqual(built[0]["runs"]["succeeded"], 1)
+            self.assertEqual(org_tower["totals"]["built"], 1)
             summary = client.get(f"/api/tenants/{tenant}/control-summary", headers=owner).json()
             self.assertEqual(summary["built_agents"]["total"], 1)
 
