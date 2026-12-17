@@ -1041,3 +1041,4 @@ button:hover:not(:disabled){border-color:var(--gold)}
 .agb-audit li small{grid-column:2/-1;color:var(--muted)}
 .agb-audit time{color:var(--muted)}
 @media (max-width:640px){.agb-audit li{grid-template-columns:1fr}.agb-audit li small{grid-column:auto}}
+.builder-stages li.builder-elapsed{border-style:dashed;font-size:.9rem}

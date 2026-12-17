@@ -43,6 +43,7 @@ export function AppBuilder() {
   const [subdomain, setSubdomain] = useState(null);
   const [busy, setBusy] = useState('');
   const [stage, setStage] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState('');
   const [publishError, setPublishError] = useState('');
   const timer = useRef(0);
@@ -102,6 +103,21 @@ export function AppBuilder() {
     timer.current = setInterval(() => setStage(s => Math.min(s + 1, STAGES.length - 1)), 14000);
   }
 
+  // Builds run in the background on the server; poll until the new version is ready.
+  async function runBuild(body) {
+    setElapsed(0);
+    const started = await session().api(`${base}/plans/${plan.id}/builds`, 'POST', body);
+    const deadline = Date.now() + 50 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const build = await session().api(`${base}/builds/${started.id}`);
+      setElapsed(build.elapsed_seconds || 0);
+      if (build.status === 'succeeded') return {id: build.artifact_id, digest: build.digest};
+      if (build.status !== 'running') throw new Error(build.error || 'the build failed');
+    }
+    throw new Error('the build is taking too long');
+  }
+
   async function approveAndBuild() {
     setBusy('build'); setError('');
     try {
@@ -110,7 +126,7 @@ export function AppBuilder() {
         setPlan(p => ({...p, status: 'approved'}));
       }
       progress();
-      const artifact = await session().api(`${base}/plans/${plan.id}/artifacts`, 'POST');
+      const artifact = await runBuild({});
       const version = {id: artifact.id, digest: artifact.digest, label: 'Version 1', note: 'Initial build'};
       setVersions([version]); setCurrent(version);
       await validate(artifact.id);
@@ -124,7 +140,7 @@ export function AppBuilder() {
     setBusy('refine'); setError('');
     try {
       progress();
-      const artifact = await session().api(`${base}/plans/${plan.id}/artifacts/${current.id}/revisions`, 'POST', {change_request: change.trim()});
+      const artifact = await runBuild({base_id: current.id, change_request: change.trim()});
       const version = {id: artifact.id, digest: artifact.digest, label: 'Version ' + (versions.length + 1), note: change.trim()};
       setVersions(v => [...v, version]); setCurrent(version); setChange('');
       await validate(artifact.id);
@@ -204,6 +220,7 @@ export function AppBuilder() {
         </div> : <p className="erp-muted">An owner or admin needs to approve this build.</p>)}
         {(busy === 'build' || busy === 'refine') && <ol className="builder-stages" aria-live="polite">
           {STAGES.map((s, i) => <li key={s} data-state={i < stage ? 'done' : i === stage ? 'active' : 'waiting'}>{i === stage && <span className="erp-spinner" aria-hidden="true" />}{s}</li>)}
+          {elapsed >= 30 && <li className="builder-elapsed" data-state="note">Working for {Math.floor(elapsed / 60)}m {String(elapsed % 60).padStart(2, '0')}s. Larger apps can take a few minutes; you can leave this page open.</li>}
         </ol>}
       </Step>}
 

@@ -7,7 +7,7 @@ from .ai_gateway import generate as _gateway_generate
 
 def generate(messages):
     """Factory model call: a dedicated model alias when configured, with room for whole applications."""
-    return _gateway_generate(messages, os.environ.get("AADHI_FACTORY_MODEL") or None, timeout=float(os.environ.get("AADHI_FACTORY_TIMEOUT", "300")), max_tokens=32000)
+    return _gateway_generate(messages, os.environ.get("AADHI_FACTORY_MODEL") or None, timeout=float(os.environ.get("AADHI_FACTORY_TIMEOUT", "900")), max_tokens=32000)
 
 FILE_MARKER = re.compile(r"^=== FILE: ([^\n=]+?) ===[ \t]*$", re.M)
 

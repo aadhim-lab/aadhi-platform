@@ -54,6 +54,14 @@ server block; the wildcard block must keep the `aadhi.online, *.aadhi.online`
 certificate (expires 2027-01-31, renews automatically). `sites-enabled/aadhi`
 is a symlink to `sites-available/aadhi`.
 
+## App Builder on the local model
+
+App builds run in the background: the browser starts a build and polls
+`GET /api/tenants/{tenant}/builds/{id}`, so no proxy timeout applies. On the CPU-only
+VPS2, qwen3:8b writes about 16 tokens a second, so a whole app takes several minutes.
+Set `AADHI_OLLAMA_NUM_CTX=16384` (Ollama's default 4096-token window truncates apps) and
+`AADHI_FACTORY_TIMEOUT=1200`. With Claude enabled (below), builds take one to three minutes.
+
 ## Enabling Claude
 
 1. `sudoedit /etc/aadhi/platform.env`

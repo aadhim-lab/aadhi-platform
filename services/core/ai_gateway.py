@@ -90,6 +90,10 @@ def generate(messages,model=None,*,timeout=90,json_output=False,max_tokens=16000
                 if think not in ("true","false"):
                     raise ValueError("AADHI_OLLAMA_THINK must be true or false")
                 payload["think"]=think=="true"
+    if provider=="ollama" and os.environ.get("AADHI_OLLAMA_NUM_CTX"):
+        # Ollama's default 4096-token window truncates whole-app generations; keep one value for
+        # every request so the model is not reloaded between calls.
+        payload["options"]={"num_ctx":max(2048,min(int(os.environ["AADHI_OLLAMA_NUM_CTX"]),131072))}
     request=Request(endpoint,data=json.dumps(payload).encode(),headers=headers,method="POST")
     with build_opener(NoRedirect()).open(request,timeout=timeout) as response:
         raw=response.read(2_000_001)

@@ -374,6 +374,35 @@ def create_artifact(tenant_id:str,plan_id:str,uid=Depends(current_user)):
     except Exception:
         raise HTTPException(502,"Artifact generation failed")
 
+class BuildRequest(BaseModel):
+    base_id: str | None = Field(default=None, max_length=64)
+    change_request: str | None = Field(default=None, max_length=2000)
+
+
+@app.post("/api/tenants/{tenant_id}/plans/{plan_id}/builds", status_code=202)
+def start_build(tenant_id: str, plan_id: str, body: BuildRequest | None = None, uid=Depends(current_user)):
+    body = body or BuildRequest()
+    change = (body.change_request or "").strip() or None
+    if (body.base_id is None) != (change is None):
+        raise HTTPException(422, "A change needs both the source version and the change request")
+    try:
+        return artifacts.start_build(uid, tenant_id, plan_id, base_id=body.base_id, change_request=change)
+    except PermissionError:
+        raise HTTPException(403, "Artifact generation denied")
+    except LookupError:
+        raise HTTPException(404, "Approved plan not found")
+
+
+@app.get("/api/tenants/{tenant_id}/builds/{build_id}")
+def get_build(tenant_id: str, build_id: str, uid=Depends(current_user)):
+    try:
+        return artifacts.build_status(uid, tenant_id, build_id)
+    except PermissionError:
+        raise HTTPException(403, "Access denied")
+    except LookupError:
+        raise HTTPException(404, "Build not found")
+
+
 class SourceRevision(BaseModel):
     change_request: str = Field(min_length=1, max_length=2000)
 
