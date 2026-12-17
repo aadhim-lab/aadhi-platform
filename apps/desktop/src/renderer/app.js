@@ -1,0 +1,1083 @@
+// Aadhi Desktop renderer. Talks to the main process only through window.aadhi.
+import {marked} from 'marked';
+import DOMPurify from 'dompurify';
+import {createEditor} from './editor.js';
+
+const api = (channel, ...args) => window.aadhi.invoke(channel, ...args);
+const $ = (sel, root = document) => root.querySelector(sel);
+
+// ---------- tiny DOM helper ----------
+function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === 'class') el.className = value;
+    else if (key === 'style' && typeof value === 'object') Object.assign(el.style, value);
+    else if (key.startsWith('on')) el.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (key === 'html') el.innerHTML = value;
+    else if (value === true) el.setAttribute(key, '');
+    else el.setAttribute(key, value);
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+const md = text => {
+  const el = h('div', {class: 'md'});
+  el.innerHTML = DOMPurify.sanitize(marked.parse(text || '', {breaks: true, gfm: true}));
+  el.querySelectorAll('pre').forEach(pre => pre.append(h('button', {class: 'copy-code', onclick: () => { api('clipboard:write', pre.innerText.replace(/Copy$/, '')); toast('Copied'); }}, 'Copy')));
+  el.querySelectorAll('a').forEach(a => a.addEventListener('click', event => { event.preventDefault(); openLink(a.href); }));
+  return el;
+};
+function toast(message, kind = '') {
+  const el = h('div', {class: 'toast ' + kind}, message);
+  $('#toasts').append(el);
+  setTimeout(() => el.remove(), kind === 'bad' ? 7000 : 3500);
+}
+const fail = error => toast(String(error?.message || error).replace(/^Error invoking remote method 'aadhi': (Error: )?/, ''), 'bad');
+const fmtBytes = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+const ago = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : new Date(t).toLocaleDateString(); };
+
+// ---------- state ----------
+const state = {
+  view: 'home', info: null, settings: null, chats: [], chatId: null, chat: null, streaming: new Set(),
+  browser: {tabs: [], selected: null}, browserChatId: null, aiPanel: true, connectors: [], presets: [], downloads: [],
+  files: {dir: null, selected: null}, editor: {file: null, dirty: false, instance: null}, overlays: 0, termHistory: [],
+  pendingApprovals: [],
+};
+
+const NAV = [
+  {group: 'Workspace'},
+  {id: 'home', icon: '⌂', label: 'Home'},
+  {id: 'chat', icon: '✦', label: 'Chat'},
+  {id: 'browser', icon: '◎', label: 'AI Browser'},
+  {id: 'agents', icon: '◇', label: 'Agents'},
+  {id: 'tasks', icon: '☑', label: 'Tasks & Approvals'},
+  {group: 'Build'},
+  {id: 'files', icon: '▤', label: 'Projects & Files'},
+  {id: 'code', icon: '⟨⟩', label: 'Code Editor'},
+  {id: 'terminal', icon: '›_', label: 'Terminal'},
+  {group: 'Platform'},
+  {id: 'connectors', icon: '⚡', label: 'Connectors & MCP'},
+  {id: 'settings', icon: '⚙', label: 'Settings'},
+];
+
+// ---------- overlays (hide native browser view while open) ----------
+function overlay(content, {onClose, className = 'modal'} = {}) {
+  state.overlays++;
+  syncBrowserBounds();
+  const box = h('div', {class: className}, content);
+  const backdrop = h('div', {class: 'modal-backdrop', onclick: e => { if (e.target === backdrop) close(); }}, box);
+  const keys = e => { if (e.key === 'Escape') close(); };
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    backdrop.remove();
+    document.removeEventListener('keydown', keys);
+    state.overlays--;
+    syncBrowserBounds();
+    onClose?.();
+  }
+  document.addEventListener('keydown', keys);
+  $('#overlay-root').append(backdrop);
+  return {close, box};
+}
+
+function prompt({title, body, fields, submit = 'Save'}) {
+  return new Promise(resolve => {
+    const inputs = fields.map(f => f.type === 'select'
+      ? h('select', {class: 'field', name: f.name}, f.options.map(o => h('option', {value: o.value, selected: o.value === f.value}, o.label)))
+      : f.type === 'textarea' ? h('textarea', {class: 'field', name: f.name, rows: f.rows || 5, placeholder: f.placeholder || ''}, f.value || '')
+      : h('input', {class: 'field', name: f.name, type: f.type || 'text', value: f.value || '', placeholder: f.placeholder || '', autocomplete: 'off'}));
+    let done = false;
+    const form = h('form', {onsubmit: e => {
+      e.preventDefault();
+      done = true;
+      resolve(Object.fromEntries(inputs.map(i => [i.name, i.value])));
+      modal.close();
+    }}, h('h2', {}, title), body ? h('p', {class: 'muted small'}, body) : null,
+    fields.map((f, i) => [h('label', {class: 'lbl'}, f.label), inputs[i], f.hint ? h('div', {class: 'faint small', style: {marginTop: '4px'}}, f.hint) : null]),
+    h('div', {class: 'foot'}, h('button', {type: 'button', class: 'btn', onclick: () => modal.close()}, 'Cancel'), h('button', {class: 'btn primary'}, submit)));
+    const modal = overlay(form, {onClose: () => { if (!done) resolve(null); }});
+    setTimeout(() => inputs[0]?.focus(), 30);
+  });
+}
+
+// ---------- approvals ----------
+const RISK = {read: ['Read only', 'ok'], write: ['Makes changes', 'warn'], exec: ['Runs a command', 'warn'], external: ['External action', 'bad']};
+window.aadhi.on('approval:request', request => {
+  const [riskLabel, riskClass] = RISK[request.risk] || ['Action', 'warn'];
+  let modal;
+  const decide = decision => { api('approval:respond', {id: request.id, decision}); modal.close(); };
+  const args = JSON.stringify(request.args, null, 2);
+  modal = overlay(h('div', {class: 'approval'},
+    h('div', {class: 'row'}, h('span', {style: {fontSize: '22px'}}, '🛡️'), h('h2', {}, 'Approve this action?')),
+    h('p', {class: 'muted'}, h('b', {}, request.origin), ' wants to use ', h('b', {}, request.tool), '.'),
+    h('div', {class: 'row wrap', style: {marginBottom: '10px'}}, h('span', {class: 'pill ' + riskClass + ' risk'}, riskLabel),
+      h('span', {class: 'pill'}, request.source?.startsWith('connector') ? 'Connector tool' : 'Aadhi tool')),
+    h('div', {class: 'codeblock'}, args),
+    h('div', {class: 'foot'},
+      h('button', {class: 'btn danger', onclick: () => decide('deny')}, 'Deny'),
+      h('button', {class: 'btn', onclick: () => decide('always')}, 'Always allow this session'),
+      h('button', {class: 'btn primary', onclick: () => decide('allow')}, 'Allow once'))),
+  {onClose: () => api('approval:respond', {id: request.id, decision: 'deny'})});
+  state.pendingApprovals.push({id: request.id, close: modal.close});
+});
+window.aadhi.on('approval:closed', ({id}) => state.pendingApprovals.find(p => p.id === id)?.close());
+
+// ---------- navigation ----------
+function renderNav() {
+  const nav = $('#nav');
+  nav.replaceChildren(...NAV.map(item => item.group ? h('div', {class: 'nav-label'}, item.group)
+    : h('button', {class: 'nav-item' + (state.view === item.id ? ' active' : ''), 'data-view': item.id, title: item.label, onclick: () => go(item.id)},
+      h('span', {class: 'ico'}, item.icon), h('span', {class: 'label'}, item.label),
+      item.id === 'connectors' && state.connectors.filter(c => c.status === 'connected').length ? h('span', {class: 'badge'}, state.connectors.filter(c => c.status === 'connected').length) : null)));
+}
+
+function renderConnection() {
+  const info = state.info;
+  if (!info) return;
+  const ws = info.workspace;
+  const model = info.model;
+  $('#connection-card').replaceChildren(
+    h('div', {class: 'row'}, h('span', {class: 'dot ' + (model.provider === 'none' ? 'bad' : 'ok')}), h('span', {class: 'label'}, h('b', {}, model.provider === 'none' ? 'No model' : 'AI ready'))),
+    h('div', {class: 'faint label', style: {margin: '2px 0 8px 18px'}}, model.label),
+    h('div', {class: 'row'}, h('span', {class: 'dot ' + (ws.signedIn ? 'ok' : 'warn')}), h('span', {class: 'label'}, ws.signedIn ? 'Aadhi workspace' : 'Workspace offline')),
+    h('div', {class: 'faint label', style: {margin: '2px 0 0 18px', overflow: 'hidden', textOverflow: 'ellipsis'}}, ws.signedIn ? ws.email : 'Sign in from Settings'));
+  $('#titlebar-status').replaceChildren(
+    h('span', {class: 'pill ' + (info.mcp.running ? 'brand' : '')}, h('span', {class: 'dot ' + (info.mcp.running ? 'ok' : '')}), 'MCP ' + (info.mcp.running ? 'on :' + info.mcp.port : 'off')));
+}
+
+async function refreshInfo() {
+  state.info = await api('app:info');
+  state.settings = state.info.settings;
+  document.documentElement.dataset.theme = state.settings.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : state.settings.theme;
+  renderConnection();
+}
+
+let cleanupView = null;
+async function go(view, options = {}) {
+  if (state.view === 'code' && view !== 'code' && state.editor.dirty && !confirmLeave()) return;
+  cleanupView?.();
+  cleanupView = null;
+  state.view = view;
+  renderNav();
+  const main = $('#view');
+  main.replaceChildren();
+  main.scrollTop = 0;
+  if (view !== 'browser') api('browser:bounds', {bounds: null, visible: false});
+  try {
+    await (VIEWS[view] || VIEWS.home)(main, options);
+  } catch (error) {
+    main.replaceChildren(h('div', {class: 'page'}, h('div', {class: 'card empty'}, h('div', {class: 'big'}, '⚠️'), h('p', {}, error.message))));
+  }
+}
+function confirmLeave() { return window.confirm('You have unsaved changes in the editor. Leave anyway?'); }
+
+// ---------- Home ----------
+async function viewHome(main) {
+  const name = state.info.workspace.email ? state.info.workspace.email.split('@')[0] : '';
+  const input = h('input', {placeholder: 'Ask or give a task to Aadhi…', 'aria-label': 'Ask Aadhi'});
+  const start = () => { const text = input.value.trim(); if (text) go('chat', {newChat: true, prompt: text, send: true}); };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
+  const stats = h('div', {class: 'grid cols-4', style: {marginTop: '18px'}});
+  main.append(h('div', {class: 'page'},
+    h('section', {class: 'hero'},
+      h('img', {src: 'assets/aadhi-wordmark.png', alt: 'Aadhi'}),
+      h('h1', {}, name ? `Welcome back, ${name}` : 'Your ', !name ? h('b', {}, 'AI workforce') : null, !name ? ' on your computer' : ''),
+      h('p', {}, 'Chat, browse, build and run business agents, with every connector in one place.'),
+      h('div', {class: 'prompt-box'}, input, h('button', {class: 'send', title: 'Send', onclick: start}, '➤')),
+      h('div', {class: 'quick'},
+        quick('✦', 'Chat with Aadhi', 'Ask, plan and act with tools', () => go('chat', {newChat: true})),
+        quick('◎', 'Browse with AI', 'Summarise, research and act on pages', () => go('browser')),
+        quick('◇', 'Run an ERP agent', 'Purchase orders, inventory, finance', () => go('agents', {query: 'ERP'})),
+        quick('🚀', 'Build & deploy an app', 'Application factory and deploy agents', () => go('chat', {newChat: true, prompt: 'Build and deploy a web app that '})),
+        quick('⟨⟩', 'Code', 'Edit projects with AI help', () => go('code')),
+        quick('⚡', 'Connect apps', 'GitHub, Slack, Notion, Stripe and more via MCP', () => go('connectors')))),
+    stats));
+  input.focus();
+  const ws = state.info.workspace;
+  const connected = state.connectors.filter(c => c.status === 'connected');
+  stats.append(
+    statCard('AI model', state.info.model.label, state.info.model.provider === 'none' ? 'Set up in Settings' : (state.info.model.tools ? 'Tools enabled' : 'Text only')),
+    statCard('Connectors', `${connected.length} connected`, `${connected.reduce((n, c) => n + c.tools.length, 0)} connector tools`),
+    statCard('Aadhi MCP server', state.info.mcp.running ? 'Running' : 'Stopped', state.info.mcp.running ? state.info.mcp.url : 'Enable in Connectors'),
+    statCard('Workspace', ws.signedIn ? 'Connected' : 'Not signed in', ws.signedIn ? ws.url.replace(/^https?:\/\//, '') : 'Sign in to run cloud agents'));
+  if (ws.signedIn) {
+    try {
+      const runs = await api('workspace:runs');
+      stats.append(statCard('Recent runs', String(runs.length), `${runs.filter(r => r.status === 'succeeded').length} succeeded · ${runs.filter(r => ['queued', 'running'].includes(r.status)).length} active`));
+    } catch {}
+  }
+}
+const quick = (icon, title, text, onclick) => h('button', {onclick}, h('div', {class: 'q-ico'}, icon), h('b', {}, title), h('span', {}, text));
+const statCard = (label, value, sub) => h('div', {class: 'card stat'}, h('span', {}, label), h('b', {style: {fontSize: '17px'}}, value), h('span', {class: 'faint small'}, sub));
+
+// ---------- Chat ----------
+const SUGGESTIONS = [
+  'Find the ERP agent and review these purchase orders for overdue items',
+  'Plan a web app for inventory tracking and how to deploy it',
+  'Search the web for the latest on MCP and summarise it',
+  'List the files in my project folder and explain the structure',
+];
+
+function chatPane({conversationId, compact = false, includePage = false, onNew}) {
+  const messages = h('div', {class: 'messages'});
+  const textarea = h('textarea', {rows: 1, placeholder: compact ? 'Ask about this page…' : 'Message Aadhi…  (Shift+Enter for a new line)'});
+  const pageToggle = compact ? h('label', {class: 'row small muted', style: {gap: '6px'}}, h('input', {type: 'checkbox', checked: includePage}), 'Use page') : null;
+  const sendBtn = h('button', {class: 'send', style: {width: '34px', height: '34px', fontSize: '15px'}, title: 'Send'}, '➤');
+  const stopBtn = h('button', {class: 'btn sm', hidden: true}, '■ Stop');
+  const modelLabel = h('span', {class: 'faint small'}, state.info.model.label);
+  const pane = h('div', {class: 'chat-main'}, messages,
+    h('div', {class: 'composer'}, h('div', {class: 'composer-box'}, textarea, h('div', {class: 'bar'}, pageToggle, modelLabel, h('span', {class: 'spacer'}), stopBtn, sendBtn))));
+  let id = conversationId;
+  let live = null;
+
+  function bubble(message) {
+    if (message.role === 'user') return h('div', {class: 'msg user'}, h('div', {class: 'avatar'}, 'You'), h('div', {class: 'body'}, h('div', {class: 'bubble'}, message.content), message.page ? h('div', {class: 'faint small'}, '◎ with current page') : null));
+    const body = h('div', {class: 'body'});
+    const tools = h('div');
+    const text = h('div');
+    body.append(tools, text);
+    (message.tools || []).forEach(t => tools.append(toolView(t)));
+    text.append(md(message.content));
+    if (message.error) body.append(h('div', {class: 'pill bad', style: {marginTop: '6px'}}, message.error));
+    if (message.model) body.append(h('div', {class: 'faint small', style: {marginTop: '4px'}}, message.model));
+    return h('div', {class: 'msg assistant'}, h('div', {class: 'avatar'}, h('img', {src: 'assets/mark.png', alt: ''})), body);
+  }
+  function toolView(t) {
+    return h('details', {class: 'tool-call', 'data-id': t.id},
+      h('summary', {}, t.status === 'running' ? h('span', {class: 'spinner'}) : h('span', {}, t.status === 'error' ? '⚠️' : '✓'), h('b', {}, t.title || t.name), h('span', {class: 'faint mono'}, t.name)),
+      h('pre', {}, 'Input: ' + JSON.stringify(t.args, null, 1) + (t.result ? '\n\nResult: ' + t.result : '')));
+  }
+  function welcome() {
+    if (compact) {
+      messages.append(h('div', {class: 'empty small'}, h('div', {class: 'big'}, '◎'), 'Ask Aadhi about the page you are viewing, or use a quick action above.'));
+      return;
+    }
+    messages.append(h('div', {class: 'chat-welcome'}, h('img', {src: 'assets/mark.png', alt: ''}), h('h2', {}, 'How can Aadhi help today?'),
+      h('p', {class: 'muted'}, 'Aadhi can use your shared folders, the web, the AI browser, Aadhi agents and your connectors.')),
+    h('div', {class: 'suggestions', style: {marginTop: '24px'}}, SUGGESTIONS.map(s => h('button', {onclick: () => { textarea.value = s; textarea.focus(); autosize(); }}, s))));
+  }
+  async function load() {
+    messages.replaceChildren();
+    if (!id) return welcome();
+    const conversation = await api('chat:get', id);
+    if (!conversation || !conversation.messages.length) return welcome();
+    conversation.messages.forEach(m => messages.append(bubble(m)));
+    messages.scrollTop = messages.scrollHeight;
+    if (state.streaming.has(id)) setBusy(true);
+  }
+  function setBusy(busy) { stopBtn.hidden = !busy; sendBtn.disabled = busy; }
+  function autosize() { textarea.style.height = 'auto'; textarea.style.height = Math.min(220, textarea.scrollHeight) + 'px'; }
+  async function send(textOverride) {
+    const text = (textOverride ?? textarea.value).trim();
+    if (!text || state.streaming.has(id)) return;
+    if (!id) { id = crypto.randomUUID(); onNew?.(id); }
+    if (!messages.querySelector('.msg')) messages.replaceChildren();
+    textarea.value = '';
+    autosize();
+    messages.append(bubble({role: 'user', content: text, page: pageToggle ? pageToggle.querySelector('input').checked : false}));
+    const view = bubble({role: 'assistant', content: ''});
+    messages.append(view);
+    live = {view, text: '', textEl: view.querySelector('.body > div:nth-child(2)'), toolsEl: view.querySelector('.body > div:first-child')};
+    live.textEl.classList.add('typing');
+    messages.scrollTop = messages.scrollHeight;
+    state.streaming.add(id);
+    setBusy(true);
+    await api('chat:send', {conversationId: id, text, includePage: pageToggle ? pageToggle.querySelector('input').checked : false}).catch(fail);
+  }
+  let renderTimer = null;
+  const off = window.aadhi.on('chat:event', event => {
+    if (event.conversationId !== id) return;
+    if (event.type === 'start' && !compact) refreshChatList();
+    if (!live) return;
+    if (event.type === 'text') {
+      live.text += event.text;
+      if (!renderTimer) renderTimer = setTimeout(() => {
+        renderTimer = null;
+        if (!live) return;
+        const nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 120;
+        live.textEl.replaceChildren(md(live.text));
+        if (nearBottom) messages.scrollTop = messages.scrollHeight;
+      }, 50);
+    }
+    if (event.type === 'tool') {
+      const existing = live.toolsEl.querySelector(`[data-id="${CSS.escape(event.tool.id)}"]`);
+      const view = toolView(event.tool);
+      existing ? existing.replaceWith(view) : live.toolsEl.append(view);
+      messages.scrollTop = messages.scrollHeight;
+    }
+    if (event.type === 'done' || event.type === 'error') {
+      clearTimeout(renderTimer); renderTimer = null;
+      live.textEl.classList.remove('typing');
+      live.textEl.replaceChildren(md(live.text || (event.type === 'error' ? '' : '_No response._')));
+      if (event.type === 'error') live.view.querySelector('.body').append(h('div', {class: 'pill bad', style: {marginTop: '6px', whiteSpace: 'normal'}}, event.error));
+      if (event.model) live.view.querySelector('.body').append(h('div', {class: 'faint small', style: {marginTop: '4px'}}, event.model));
+      state.streaming.delete(id);
+      live = null;
+      setBusy(false);
+      if (!compact) refreshChatList();
+      messages.scrollTop = messages.scrollHeight;
+    }
+  });
+  textarea.addEventListener('input', autosize);
+  textarea.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+  sendBtn.addEventListener('click', () => send());
+  stopBtn.addEventListener('click', () => api('chat:stop', id));
+  load();
+  return {el: pane, send, focus: () => textarea.focus(), setText: t => { textarea.value = t; autosize(); textarea.focus(); }, destroy: off, get id() { return id; }};
+}
+
+async function refreshChatList() {
+  state.chats = await api('chat:list');
+  const list = $('#chat-items');
+  if (!list) return;
+  list.replaceChildren(...state.chats.map(c => h('div', {class: 'item' + (c.id === state.chatId ? ' active' : ''), onclick: () => go('chat', {id: c.id})},
+    h('span', {}, c.title || 'New chat'),
+    h('button', {class: 'icon-btn', style: {width: '22px', height: '22px', fontSize: '12px'}, title: 'Delete chat', onclick: async e => {
+      e.stopPropagation();
+      if (!window.confirm('Delete this chat?')) return;
+      await api('chat:delete', c.id);
+      if (c.id === state.chatId) go('chat', {newChat: true}); else refreshChatList();
+    }}, '🗑'))));
+  if (!state.chats.length) list.append(h('div', {class: 'faint small', style: {padding: '10px'}}, 'No chats yet'));
+}
+
+async function viewChat(main, options) {
+  if (options.newChat) state.chatId = null;
+  else if (options.id) state.chatId = options.id;
+  const pane = chatPane({conversationId: state.chatId, onNew: id => { state.chatId = id; }});
+  main.append(h('div', {class: 'chat-layout'},
+    h('aside', {class: 'chat-list'},
+      h('div', {style: {padding: '10px'}}, h('button', {class: 'btn primary', style: {width: '100%', justifyContent: 'center'}, onclick: () => go('chat', {newChat: true})}, '＋ New chat')),
+      h('div', {class: 'list', id: 'chat-items'})),
+    pane.el));
+  cleanupView = pane.destroy;
+  refreshChatList();
+  if (options.prompt) options.send ? pane.send(options.prompt) : pane.setText(options.prompt);
+  else pane.focus();
+}
+
+// ---------- AI Browser ----------
+const BROWSER_ACTIONS = [
+  ['Summarise', 'Summarise this page in a few bullet points, then give the key takeaway.'],
+  ['Key facts', 'Extract the key facts, numbers, names and dates from this page as a table.'],
+  ['Explain', 'Explain this page simply, as if to a new team member.'],
+  ['Translate', 'Translate the main content of this page into English (or into Hindi if it is already English).'],
+  ['Action items', 'List any actions, deadlines or next steps mentioned on this page.'],
+  ['Draft reply', 'Draft a professional reply or response based on this page.'],
+];
+
+let browserViewport = null;
+function syncBrowserBounds() {
+  if (state.view !== 'browser' || !browserViewport || !document.body.contains(browserViewport)) {
+    api('browser:bounds', {bounds: null, visible: false});
+    return;
+  }
+  const r = browserViewport.getBoundingClientRect();
+  api('browser:bounds', {bounds: {x: r.left, y: r.top, width: r.width, height: r.height}, visible: state.overlays === 0});
+}
+
+async function viewBrowser(main) {
+  const tabstrip = h('div', {class: 'tabstrip'});
+  const address = h('input', {placeholder: 'Search or enter an address', 'aria-label': 'Address', spellcheck: 'false'});
+  const lock = h('span', {class: 'faint'}, '⌕');
+  const back = h('button', {class: 'icon-btn', title: 'Back (Alt+←)', onclick: () => api('browser:command', {name: 'back'})}, '←');
+  const fwd = h('button', {class: 'icon-btn', title: 'Forward', onclick: () => api('browser:command', {name: 'forward'})}, '→');
+  const reload = h('button', {class: 'icon-btn', title: 'Reload (Ctrl+R)', onclick: () => api('browser:command', {name: 'reload'})}, '↻');
+  const aiToggle = h('button', {class: 'btn sm primary', onclick: () => { state.aiPanel = !state.aiPanel; renderPanel(); requestAnimationFrame(syncBrowserBounds); }}, '✦ Aadhi AI');
+  const menu = h('button', {class: 'icon-btn', title: 'More', onclick: () => browserMenu()}, '⋯');
+  const viewport = h('div', {class: 'viewport'});
+  browserViewport = viewport;
+  const panelHost = h('div', {style: {display: 'contents'}});
+  main.append(h('div', {class: 'browser'}, tabstrip,
+    h('div', {class: 'toolbar'}, back, fwd, reload,
+      h('form', {class: 'omnibox', onsubmit: e => { e.preventDefault(); api('browser:open', {url: address.value}).catch(fail); address.blur(); }}, lock, address),
+      h('button', {class: 'icon-btn', title: 'Downloads', onclick: () => showDownloads()}, '↓'), menu, aiToggle),
+    h('div', {class: 'browser-body'}, viewport, panelHost)));
+
+  let pane = null;
+  function renderPanel() {
+    pane?.destroy();
+    pane = null;
+    panelHost.replaceChildren();
+    aiToggle.className = 'btn sm ' + (state.aiPanel ? 'primary' : '');
+    if (!state.aiPanel) return;
+    pane = chatPane({conversationId: state.browserChatId, compact: true, includePage: true, onNew: id => { state.browserChatId = id; }});
+    panelHost.append(h('aside', {class: 'ai-panel'},
+      h('div', {class: 'head'}, h('img', {src: 'assets/mark.png', alt: '', style: {height: '20px'}}), h('b', {}, 'Aadhi AI'), h('span', {class: 'spacer'}),
+        h('button', {class: 'btn sm ghost', title: 'New conversation', onclick: () => { state.browserChatId = null; renderPanel(); }}, '＋ New'),
+        h('button', {class: 'icon-btn', title: 'Close panel', onclick: () => { state.aiPanel = false; renderPanel(); requestAnimationFrame(syncBrowserBounds); }}, '×')),
+      h('div', {class: 'actions'}, BROWSER_ACTIONS.map(([label, text]) => h('button', {class: 'btn sm', onclick: () => {
+        pane.el.querySelector('input[type=checkbox]').checked = true;
+        pane.send(text);
+      }}, label))),
+      pane.el));
+  }
+  renderPanel();
+
+  function render(s) {
+    state.browser = s;
+    tabstrip.replaceChildren(...s.tabs.map(t => h('button', {class: 'tab' + (t.id === s.selected ? ' active' : ''), title: t.url || t.title, onclick: () => api('browser:command', {name: 'select', input: t.id}),
+      onauxclick: e => { if (e.button === 1) api('browser:command', {name: 'close', input: t.id}); }},
+      t.loading ? h('span', {class: 'spinner'}) : t.favicon ? h('img', {src: t.favicon, alt: '', onerror: e => e.target.remove()}) : h('span', {}, '◎'),
+      h('span', {}, t.title || 'New tab'),
+      h('span', {class: 'x', title: 'Close tab', onclick: e => { e.stopPropagation(); api('browser:command', {name: 'close', input: t.id}); }}, '×'))),
+      h('button', {class: 'icon-btn', title: 'New tab (Ctrl+T)', onclick: () => api('browser:command', {name: 'new'})}, '+'));
+    const tab = s.tabs.find(t => t.id === s.selected);
+    if (document.activeElement !== address) address.value = tab?.url || '';
+    lock.textContent = !tab?.url ? '⌕' : tab.secure ? '🔒' : '⚠';
+    back.disabled = !tab?.back; fwd.disabled = !tab?.forward;
+    viewport.replaceChildren();
+    if (tab && !tab.url) viewport.append(startPage());
+    else if (tab?.error) viewport.append(h('div', {class: 'page-error'}, h('div', {}, h('div', {style: {fontSize: '40px'}}, '🌐'), h('h3', {}, 'This page could not be loaded'), h('p', {class: 'small'}, tab.error),
+      h('button', {class: 'btn', onclick: () => api('browser:open', {url: tab.error.match(/\((.*)\)$/)?.[1] || ''})}, 'Try again'))));
+    requestAnimationFrame(syncBrowserBounds);
+  }
+  function startPage() {
+    const q = h('input', {placeholder: 'Search the web or type an address', 'aria-label': 'Search'});
+    const go2 = () => q.value.trim() && api('browser:open', {url: q.value}).catch(fail);
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') go2(); });
+    setTimeout(() => q.focus(), 50);
+    const site = (icon, label, url) => h('button', {onclick: () => api('browser:open', {url})}, h('span', {class: 't-ico'}, icon), label);
+    return h('div', {class: 'start-page'}, h('div', {class: 'inner'},
+      h('img', {src: 'assets/mark.png', alt: '', style: {height: '56px'}}), h('h2', {}, 'AI-first browsing'),
+      h('div', {class: 'prompt-box'}, q, h('button', {class: 'send', onclick: go2}, '➤')),
+      h('p', {class: 'muted small', style: {marginTop: '14px'}}, 'Open any page and ask Aadhi to summarise, extract data, translate or act on it. Trackers are blocked.'),
+      h('div', {class: 'tiles'},
+        site('⌂', 'Aadhi', state.info.workspace.url || 'https://aadhi.online'), site('🔎', 'DuckDuckGo', 'https://duckduckgo.com'), site('📰', 'News', 'https://news.google.com'),
+        site('🐙', 'GitHub', 'https://github.com'), site('📈', 'Markets', 'https://www.google.com/finance'), site('📚', 'Wikipedia', 'https://en.wikipedia.org'))));
+  }
+  function browserMenu() {
+    const item = (label, fn) => h('button', {class: 'btn', style: {justifyContent: 'flex-start', width: '100%'}, onclick: () => { m.close(); fn(); }}, label);
+    const m = overlay(h('div', {class: 'stack'}, h('h2', {}, 'Browser'),
+      item('🔍  Find on page', async () => { const r = await prompt({title: 'Find on page', fields: [{name: 'q', label: 'Text'}], submit: 'Find'}); if (r?.q) api('browser:command', {name: 'find', input: r.q}); }),
+      item('➕  Zoom in', () => api('browser:command', {name: 'zoom-in'})), item('➖  Zoom out', () => api('browser:command', {name: 'zoom-out'})), item('⟲  Reset zoom', () => api('browser:command', {name: 'zoom-reset'})),
+      item('↗  Open in system browser', () => api('browser:command', {name: 'external'})),
+      item('🛠  Developer tools', () => api('browser:command', {name: 'devtools'})),
+      item('🧹  Clear browsing data', async () => { if (window.confirm('Clear cookies, cache and site data for the Aadhi browser?')) { await api('browser:command', {name: 'clear-data'}); toast('Browsing data cleared', 'ok'); } }),
+      h('p', {class: 'faint small'}, `${state.browser.blocked || 0} trackers blocked this session.`)));
+  }
+  address.addEventListener('focus', () => address.select());
+  const offState = window.aadhi.on('browser:state', render);
+  const ro = new ResizeObserver(syncBrowserBounds);
+  ro.observe(viewport);
+  window.addEventListener('resize', syncBrowserBounds);
+  const offEvent = window.aadhi.on('app:event', e => { if (e.type === 'focus-address') address.focus(); });
+  cleanupView = () => { offState(); offEvent(); ro.disconnect(); pane?.destroy(); browserViewport = null; window.removeEventListener('resize', syncBrowserBounds); api('browser:bounds', {bounds: null, visible: false}); };
+  render(await api('browser:state'));
+}
+
+function showDownloads() {
+  const list = h('div', {class: 'stack'});
+  const render = items => list.replaceChildren(...(items.length ? items.map(d => h('div', {class: 'card row', style: {padding: '10px 12px'}},
+    h('div', {style: {flex: 1, minWidth: 0}}, h('div', {style: {overflow: 'hidden', textOverflow: 'ellipsis'}}, d.name), h('div', {class: 'faint small'}, d.status, d.total ? ` · ${fmtBytes(d.received)} of ${fmtBytes(d.total)}` : '')),
+    d.status === 'Downloading' ? h('button', {class: 'btn sm', onclick: () => api('downloads:cancel', d.id)}, 'Cancel') : null,
+    d.path ? h('button', {class: 'btn sm', onclick: () => api('downloads:open', d.id)}, 'Open') : null,
+    d.path ? h('button', {class: 'btn sm', onclick: () => api('downloads:reveal', d.id)}, 'Show') : null)) : [h('div', {class: 'empty small'}, 'No downloads yet')]));
+  const off = window.aadhi.on('downloads', render);
+  overlay(h('div', {}, h('h2', {}, 'Downloads'), list), {onClose: off});
+  api('downloads:list').then(render);
+}
+
+// ---------- Agents ----------
+const CATEGORY_ICON = {erp: '🏭', crm: '🤝', finance: '💰', hr: '👥', sales: '📈', marketing: '📣', development: '💻', application: '🧱', deploy: '🚀', security: '🛡️', data: '📊', support: '🎧', legal: '⚖️', core: '🧠'};
+const iconFor = text => { const t = String(text || '').toLowerCase(); for (const [k, v] of Object.entries(CATEGORY_ICON)) if (t.includes(k)) return v; return '◇'; };
+
+async function viewAgents(main, options) {
+  const search = h('input', {class: 'field', placeholder: 'Search 150+ agents: ERP, CRM, finance, deploy…', value: options.query || '', style: {maxWidth: '420px'}});
+  const filter = h('select', {class: 'field', style: {width: '200px'}}, h('option', {value: ''}, 'All categories'));
+  const onlyReady = h('input', {type: 'checkbox'});
+  const grid = h('div', {class: 'grid cols-3'});
+  main.append(h('div', {class: 'page'},
+    h('div', {class: 'page-head'}, h('div', {}, h('h1', {}, 'Agents'), h('p', {}, 'Aadhi business and engineering agents. Run them from your workspace with plan review and approval.')),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => api('workspace:open-web', '/agents')}, '↗ Agent Studio'))),
+    h('div', {class: 'row wrap', style: {marginBottom: '16px'}}, search, filter, h('label', {class: 'row small muted'}, onlyReady, 'Executable now')),
+    grid));
+  let data;
+  try {
+    data = await api('workspace:agents');
+  } catch (error) {
+    grid.replaceWith(h('div', {class: 'card empty'}, h('div', {class: 'big'}, '◇'), h('p', {}, 'The agent catalogue needs a reachable Aadhi workspace.'), h('p', {class: 'faint small'}, error.message.replace(/^.*?Error: /, '')),
+      h('button', {class: 'btn primary', onclick: () => go('settings', {tab: 'workspace'})}, 'Workspace settings')));
+    return;
+  }
+  const supported = new Set(data.supported.map(String));
+  const agents = (Array.isArray(data.agents) ? data.agents : data.agents.agents || []);
+  [...new Set(agents.map(a => a.category).filter(Boolean))].sort().forEach(c => filter.append(h('option', {value: c}, c)));
+  const render = () => {
+    const q = search.value.trim().toLowerCase();
+    const list = agents.filter(a => (!q || JSON.stringify(a).toLowerCase().includes(q)) && (!filter.value || a.category === filter.value) && (!onlyReady.checked || supported.has(String(a.id))));
+    grid.replaceChildren(...list.slice(0, 120).map(a => h('div', {class: 'card agent-card'},
+      h('div', {class: 'row'}, h('span', {style: {fontSize: '22px'}}, iconFor(a.category + ' ' + a.name)), h('div', {style: {minWidth: 0}}, h('h3', {}, a.name), h('div', {class: 'faint small'}, a.category || 'Agent')),
+        h('span', {class: 'spacer'}), supported.has(String(a.id)) ? h('span', {class: 'pill ok'}, 'Executable') : h('span', {class: 'pill'}, a.status || 'Planned')),
+      a.description ? h('p', {class: 'muted small', style: {margin: 0}}, a.description) : null,
+      h('div', {class: 'row', style: {marginTop: 'auto'}},
+        h('button', {class: 'btn sm primary', onclick: () => runAgent(a)}, '▷ Run task'),
+        h('button', {class: 'btn sm', onclick: () => go('chat', {newChat: true, prompt: `Use the Aadhi agent "${a.name}" (id ${a.id}) to `})}, '✦ Ask in chat')))));
+    if (!list.length) grid.append(h('div', {class: 'empty'}, 'No agents match.'));
+  };
+  search.addEventListener('input', render); filter.addEventListener('change', render); onlyReady.addEventListener('change', render);
+  render();
+}
+
+const SAMPLES = {
+  26: ['Opportunity records with id and stage.', '[{"id":"OP-1","stage":"proposal"},{"id":"OP-2","stage":"negotiation"},{"id":"OP-3","stage":"proposal"},{"id":"OP-4","stage":"won"}]'],
+  27: ['Purchase-order records with id and status.', '[{"id":"PO-1001","status":"approved"},{"id":"PO-1002","status":"pending"},{"id":"PO-1003","status":"received"},{"id":"PO-1004","status":"pending"},{"id":"PO-1005","status":"overdue"}]'],
+  29: ['Cumulative invoice, receipt and purchase-order quantities; unit prices in minor currency units.', '[{"order":"FIN-100","line":"10","ordered":12,"received":9,"invoiced":9,"po_unit_minor":250,"invoice_unit_minor":250,"po_currency":"EUR","invoice_currency":"EUR"},{"order":"FIN-100","line":"20","ordered":12,"received":9,"invoiced":10,"po_unit_minor":250,"invoice_unit_minor":275,"po_currency":"EUR","invoice_currency":"EUR"}]'],
+  30: ['Records with sku, expected and counted quantities.', '[{"sku":"SKU-001","expected":12,"counted":9},{"sku":"SKU-002","expected":4,"counted":4}]'],
+  31: ['Purchase-order lines with order, line, ordered and cumulative received quantities.', '[{"order":"PO-100","line":"10","ordered":12,"received":9},{"order":"PO-100","line":"20","ordered":4,"received":5}]'],
+  56: ['An array of numbers.', '[12,15,9,22,18,30]'],
+  57: ['Numeric history and a forecast horizon.', '{"history":[4,6,8,9,11],"periods":3}'],
+};
+async function runAgent(agent) {
+  if (!state.info.workspace.signedIn) { toast('Sign in to your Aadhi workspace to run agents.', 'bad'); return go('settings', {tab: 'workspace'}); }
+  const [hint, sample] = SAMPLES[agent.id] || ['Describe the task for this agent.', ''];
+  const r = await prompt({title: `Run ${agent.name}`, body: 'Aadhi creates a task, generates a plan with this agent and sends it for review. ' + hint + (sample ? ' Sample data is filled in; replace it with a sanitized export in the same format.' : ''),
+    fields: [{name: 'description', label: 'Input', type: 'textarea', rows: 8, value: sample}], submit: 'Create plan'});
+  if (!r?.description) return;
+  try {
+    const result = await api('workspace:create-task', {description: r.description, agentId: String(agent.id)});
+    toast('Plan created. Review it in Tasks & Approvals.', 'ok');
+    go('tasks', {highlight: result.plan?.id});
+  } catch (error) { fail(error); }
+}
+
+// ---------- Tasks & approvals ----------
+async function viewTasks(main, options) {
+  const body = h('div');
+  main.append(h('div', {class: 'page'},
+    h('div', {class: 'page-head'}, h('div', {}, h('h1', {}, 'Tasks & Approvals'), h('p', {}, 'Plans waiting for review, queued runs and results from your Aadhi workspace.')),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => go('tasks')}, '↻ Refresh'), h('button', {class: 'btn primary', onclick: newTask}, '＋ New task'))),
+    body));
+  if (!state.info.workspace.signedIn) {
+    body.append(h('div', {class: 'card empty'}, h('div', {class: 'big'}, '☑'), h('p', {}, 'Sign in to your Aadhi workspace to see tasks, approvals and runs.'),
+      h('button', {class: 'btn primary', onclick: () => go('settings', {tab: 'workspace'})}, 'Sign in')));
+    return;
+  }
+  const [jobs, runs, catalogue] = await Promise.all([api('workspace:jobs').catch(e => { fail(e); return []; }), api('workspace:runs').catch(() => []), api('workspace:agents').catch(() => ({agents: []}))]);
+  const agentName = id => (Array.isArray(catalogue.agents) ? catalogue.agents : []).find(a => String(a.id) === String(id))?.name || `Agent ${id}`;
+  const planRows = h('tbody');
+  const plansCard = h('div', {class: 'card', style: {marginBottom: '16px'}}, h('h3', {style: {marginTop: 0}}, 'Plans'),
+    h('table', {class: 'table'}, h('thead', {}, h('tr', {}, h('th', {}, 'Task'), h('th', {}, 'Plan'), h('th', {}, 'Status'), h('th', {}, ''))), planRows));
+  const runRows = h('tbody');
+  body.append(plansCard, h('div', {class: 'card'}, h('h3', {style: {marginTop: 0}}, 'Execution runs'),
+    h('table', {class: 'table'}, h('thead', {}, h('tr', {}, h('th', {}, 'Run'), h('th', {}, 'Status'), h('th', {}, 'Step'), h('th', {}, 'Result'), h('th', {}, ''))), runRows)));
+  if (!jobs.length) planRows.append(h('tr', {}, h('td', {colspan: 4, class: 'muted'}, 'No tasks yet. Create one or run an agent.')));
+  for (const job of jobs.slice(0, 25)) {
+    let plans = [];
+    try { plans = await api('workspace:plans', job.id); } catch {}
+    if (!Array.isArray(plans)) plans = plans?.plans || [];
+    const plan = plans[0];
+    const status = plan?.status || job.status;
+    planRows.append(h('tr', {style: plan && plan.id === options.highlight ? {background: 'rgba(124,108,255,.12)'} : {}},
+      h('td', {style: {maxWidth: '520px'}}, h('div', {style: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}, job.description.slice(0, 160)), h('div', {class: 'faint small'}, ago(Date.parse(job.created_at) || Date.now()))),
+      h('td', {class: 'small'}, plan ? (plan.steps || []).map(s => s.agent_name || (s.agent_id ? agentName(s.agent_id) : s.title)).filter(Boolean).slice(0, 3).join(' → ') || plan.id.slice(0, 8) : h('span', {class: 'faint'}, 'No plan')),
+      h('td', {}, statusPill(status)),
+      h('td', {}, h('div', {class: 'row'},
+        plan && status === 'requires_review' ? [h('button', {class: 'btn sm primary', onclick: () => review(plan.id, 'approved')}, 'Approve'), h('button', {class: 'btn sm', onclick: () => review(plan.id, 'rejected')}, 'Reject')] : null,
+        plan && status === 'approved' ? h('button', {class: 'btn sm primary', onclick: () => api('workspace:execute', plan.id).then(() => { toast('Queued for execution', 'ok'); go('tasks'); }).catch(fail)}, '▷ Run') : null,
+        !plan ? h('button', {class: 'btn sm', onclick: () => api('workspace:create-task', {description: job.description}).then(() => go('tasks')).catch(fail)}, 'Plan') : null))));
+  }
+  if (!runs.length) runRows.append(h('tr', {}, h('td', {colspan: 5, class: 'muted'}, 'No runs yet.')));
+  runs.slice(0, 50).forEach(run => runRows.append(h('tr', {},
+    h('td', {class: 'mono'}, String(run.id).slice(0, 8)), h('td', {}, statusPill(run.status)), h('td', {}, run.step ?? '—'),
+    h('td', {class: 'small'}, run.error ? h('span', {class: 'pill bad'}, run.error) : run.results ? h('details', {}, h('summary', {class: 'small'}, 'View results'), h('div', {class: 'codeblock'}, typeof run.results === 'string' ? run.results : JSON.stringify(run.results, null, 2))) : '—'),
+    h('td', {}, ['queued', 'running'].includes(run.status) ? h('button', {class: 'btn sm', onclick: () => api('workspace:cancel-run', run.id).then(() => go('tasks')).catch(fail)}, 'Cancel') : null))));
+  async function review(id, decision) {
+    try { await api('workspace:review', {planId: id, decision}); toast(decision === 'approved' ? 'Plan approved' : 'Plan rejected', 'ok'); go('tasks'); } catch (e) { fail(e); }
+  }
+  async function newTask() {
+    const r = await prompt({title: 'New task', body: 'Describe what Aadhi should do. A plan is generated for review.', fields: [{name: 'description', label: 'Task', type: 'textarea', rows: 6}], submit: 'Create'});
+    if (r?.description) api('workspace:create-task', {description: r.description}).then(() => go('tasks')).catch(fail);
+  }
+}
+const statusPill = s => h('span', {class: 'pill ' + ({succeeded: 'ok', approved: 'ok', completed: 'ok', failed: 'bad', rejected: 'bad', cancelled: 'bad', requires_review: 'warn', queued: 'brand', running: 'brand'}[s] || '')}, String(s || 'unknown').replace(/_/g, ' '));
+
+// ---------- Files ----------
+async function viewFiles(main) {
+  const folders = state.info.folders;
+  const listHost = h('div');
+  main.append(h('div', {class: 'page'},
+    h('div', {class: 'page-head'}, h('div', {}, h('h1', {}, 'Projects & Files'), h('p', {}, 'Folders you share with Aadhi. The AI, terminal and connectors can only reach these folders.')),
+      h('div', {class: 'actions'}, h('button', {class: 'btn primary', onclick: addFolder}, '＋ Share a folder'))),
+    listHost));
+  if (!folders.length) {
+    listHost.append(h('div', {class: 'card empty'}, h('div', {class: 'big'}, '▤'), h('p', {}, 'No folders shared yet.'), h('p', {class: 'faint small'}, 'Share a project folder so Aadhi can read, search and edit files there with your approval.'),
+      h('button', {class: 'btn primary', onclick: addFolder}, 'Share a folder')));
+    return;
+  }
+  const dir = state.files.dir && folders.some(f => state.files.dir.startsWith(f)) ? state.files.dir : folders[0];
+  state.files.dir = dir;
+  const root = folders.find(f => dir.startsWith(f));
+  const rel = dir.slice(root.length).split(/[\\/]/).filter(Boolean);
+  const sep = dir.includes('\\') ? '\\' : '/';
+  const search = h('input', {class: 'field', placeholder: 'Search files and contents…', style: {maxWidth: '320px'}});
+  const table = h('tbody');
+  listHost.append(
+    h('div', {class: 'row wrap', style: {marginBottom: '12px'}},
+      h('div', {class: 'tabs-inline', style: {margin: 0}}, folders.map(f => h('button', {class: f === root ? 'active' : '', title: f, onclick: () => { state.files.dir = f; go('files'); }}, f.split(/[\\/]/).filter(Boolean).pop() || f))),
+      h('span', {class: 'spacer'}), search),
+    h('div', {class: 'card', style: {padding: '8px 12px'}},
+      h('div', {class: 'row', style: {padding: '6px 0 10px'}},
+        h('div', {class: 'crumbs'}, h('button', {onclick: () => { state.files.dir = root; go('files'); }}, root.split(/[\\/]/).filter(Boolean).pop()),
+          rel.map((part, i) => ['/', h('button', {onclick: () => { state.files.dir = root + sep + rel.slice(0, i + 1).join(sep); go('files'); }}, part)])),
+        h('span', {class: 'spacer'}),
+        h('button', {class: 'btn sm', onclick: () => newEntry(false)}, '＋ File'), h('button', {class: 'btn sm', onclick: () => newEntry(true)}, '＋ Folder'),
+        h('button', {class: 'btn sm', onclick: () => go('terminal', {cwd: dir})}, '›_ Terminal here'),
+        h('button', {class: 'btn sm', onclick: () => go('chat', {newChat: true, prompt: `Look at the project in ${dir} and explain its structure and how to run it.`})}, '✦ Ask AI'),
+        h('button', {class: 'btn sm danger', onclick: async () => { if (window.confirm('Stop sharing this folder with Aadhi? Files are not deleted.')) { await api('files:remove-folder', root); state.files.dir = null; await refreshInfo(); go('files'); } }}, 'Unshare')),
+      h('table', {class: 'file-table'}, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Size'), h('th', {}, 'Modified'))), table)));
+  const render = entries => table.replaceChildren(
+    ...(rel.length ? [h('tr', {onclick: () => { state.files.dir = dir.slice(0, dir.lastIndexOf(sep)); go('files'); }}, h('td', {}, '↰ ..'), h('td'), h('td'))] : []),
+    ...entries.map(e => h('tr', {ondblclick: () => e.dir ? (state.files.dir = e.path, go('files')) : openFile(e.path), onclick: () => e.dir ? (state.files.dir = e.path, go('files')) : openFile(e.path)},
+      h('td', {}, (e.dir ? '📁 ' : fileIcon(e.name) + ' ') + e.name), h('td', {class: 'faint'}, e.dir ? '' : fmtBytes(e.size)), h('td', {class: 'faint'}, e.mtime ? new Date(e.mtime).toLocaleString() : ''))));
+  try { render(await api('files:list', dir)); } catch (e) { fail(e); }
+  let timer;
+  search.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const q = search.value.trim();
+      if (!q) return render(await api('files:list', dir));
+      const results = await api('files:search', {query: q, root: dir}).catch(() => []);
+      table.replaceChildren(...results.map(r => h('tr', {onclick: () => openFile(r.path)}, h('td', {}, fileIcon(r.path) + ' ' + r.path.slice(dir.length + 1)), h('td', {class: 'faint small', colspan: 2}, r.preview ? `${r.line}: ${r.preview}` : 'name match'))));
+      if (!results.length) table.append(h('tr', {}, h('td', {class: 'muted', colspan: 3}, 'No matches')));
+    }, 250);
+  });
+  async function newEntry(folder) {
+    const r = await prompt({title: folder ? 'New folder' : 'New file', fields: [{name: 'name', label: 'Name'}], submit: 'Create'});
+    if (!r?.name) return;
+    try { const p = await api('files:new', {dir, name: r.name, folder}); folder ? go('files') : openFile(p); } catch (e) { fail(e); }
+  }
+}
+const fileIcon = name => /\.(js|ts|tsx|jsx|py|java|cs|go|rs|rb|php|c|cpp|swift|kt)$/i.test(name) ? '📄' : /\.(md|txt)$/i.test(name) ? '📝' : /\.(json|ya?ml|toml|xml)$/i.test(name) ? '⚙️' : /\.(png|jpe?g|gif|svg|webp)$/i.test(name) ? '🖼️' : /\.(csv|xlsx?)$/i.test(name) ? '📊' : /\.pdf$/i.test(name) ? '📕' : '📄';
+async function addFolder() {
+  try { await api('files:add-folder'); await refreshInfo(); go(state.view === 'code' ? 'code' : 'files'); } catch (e) { fail(e); }
+}
+function openFile(path) {
+  if (/\.(png|jpe?g|gif|webp|pdf|xlsx?|docx?|pptx?|zip|exe|mp4|mp3)$/i.test(path)) return api('files:open', path).catch(fail);
+  state.editor.file = path;
+  go('code');
+}
+
+// ---------- Code editor ----------
+async function viewCode(main) {
+  const folders = state.info.folders;
+  if (!folders.length) {
+    main.append(h('div', {class: 'page'}, h('div', {class: 'card empty'}, h('div', {class: 'big'}, '⟨⟩'), h('p', {}, 'Share a project folder to start coding.'), h('button', {class: 'btn primary', onclick: addFolder}, 'Share a folder'))));
+    return;
+  }
+  const tree = h('div', {class: 'tree'});
+  const title = h('div', {class: 'row', style: {minWidth: 0, flex: 1}}, h('span', {class: 'muted'}, 'Select a file'));
+  const host = h('div', {class: 'editor-host'});
+  const saveBtn = h('button', {class: 'btn sm primary', disabled: true, onclick: () => save()}, 'Save');
+  const aiButtons = h('div', {class: 'row'},
+    h('button', {class: 'btn sm', onclick: () => aiOnFile('Explain what this file does, its key parts and any risks.')}, '✦ Explain'),
+    h('button', {class: 'btn sm', onclick: () => aiOnFile('Review this file for bugs, security issues and improvements. Then propose a corrected version and, if I approve, write it with files_write.')}, '✦ Review & fix'),
+    h('button', {class: 'btn sm', onclick: () => aiOnFile('Write unit tests for this file and save them next to it with files_write.')}, '✦ Tests'));
+  main.append(h('div', {class: 'split'}, tree, h('div', {class: 'editor-wrap'}, h('div', {class: 'editor-tabs'}, title, aiButtons, saveBtn), host)));
+
+  const expanded = new Set(folders);
+  async function renderTree() {
+    tree.replaceChildren(h('div', {class: 'row', style: {padding: '4px 6px 8px'}}, h('b', {class: 'small'}, 'EXPLORER'), h('span', {class: 'spacer'}), h('button', {class: 'icon-btn', title: 'Share folder', onclick: addFolder}, '＋')));
+    for (const folder of folders) await branch(folder, 0, true);
+  }
+  async function branch(dir, depth, isRoot) {
+    const open = expanded.has(dir);
+    tree.append(h('div', {class: 'node' + (isRoot ? ' root' : ''), style: {paddingLeft: 8 + depth * 14 + 'px'}, onclick: () => { open ? expanded.delete(dir) : expanded.add(dir); renderTree(); }},
+      h('span', {}, open ? '▾' : '▸'), dir.split(/[\\/]/).filter(Boolean).pop()));
+    if (!open) return;
+    let entries = [];
+    try { entries = await api('files:list', dir); } catch {}
+    for (const e of entries) {
+      if (e.dir) await branch(e.path, depth + 1, false);
+      else tree.append(h('div', {class: 'node' + (e.path === state.editor.file ? ' active' : ''), style: {paddingLeft: 22 + depth * 14 + 'px'}, title: e.path, onclick: () => load(e.path)}, fileIcon(e.name), ' ', e.name));
+    }
+  }
+  async function load(path) {
+    if (state.editor.dirty && path !== state.editor.file && !confirmLeave()) return;
+    try {
+      const file = await api('files:read', path);
+      state.editor.instance?.destroy();
+      host.replaceChildren();
+      if (file.binary) { host.append(h('div', {class: 'empty'}, 'This file is binary and cannot be edited here.')); return; }
+      state.editor.file = path;
+      state.editor.dirty = false;
+      state.editor.instance = createEditor(host, file.content, path, {dark: document.documentElement.dataset.theme !== 'light', onChange: () => { state.editor.dirty = true; saveBtn.disabled = false; title.querySelector('.dirty')?.removeAttribute('hidden'); }, onSave: save});
+      title.replaceChildren(h('span', {}, fileIcon(path)), h('b', {style: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}, path.split(/[\\/]/).pop()), h('span', {class: 'dirty pill warn', hidden: true}, 'unsaved'),
+        file.truncated ? h('span', {class: 'pill bad'}, 'truncated') : null, h('span', {class: 'faint small', style: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}, path));
+      saveBtn.disabled = true;
+      tree.querySelectorAll('.node').forEach(n => n.classList.toggle('active', n.title === path));
+    } catch (e) { fail(e); }
+  }
+  async function save() {
+    if (!state.editor.instance || !state.editor.file) return;
+    try {
+      await api('files:write', {path: state.editor.file, content: state.editor.instance.getValue()});
+      state.editor.dirty = false;
+      saveBtn.disabled = true;
+      title.querySelector('.dirty')?.setAttribute('hidden', '');
+      toast('Saved', 'ok');
+    } catch (e) { fail(e); }
+  }
+  function aiOnFile(instruction) {
+    if (!state.editor.file) return toast('Open a file first');
+    go('chat', {newChat: true, send: true, prompt: `${instruction}\n\nFile: ${state.editor.file} (read it with files_read).`});
+  }
+  cleanupView = () => { state.editor.instance?.destroy(); state.editor.instance = null; };
+  await renderTree();
+  if (state.editor.file) load(state.editor.file);
+}
+
+// ---------- Terminal ----------
+async function viewTerminal(main, options) {
+  const folders = state.info.folders;
+  const out = h('div', {class: 'term', tabindex: 0});
+  const cwd = h('select', {class: 'field', style: {width: '260px'}}, folders.map(f => h('option', {value: f, selected: f === options.cwd}, f)));
+  if (options.cwd && !folders.includes(options.cwd)) cwd.prepend(h('option', {value: options.cwd, selected: true}, options.cwd));
+  const input = h('input', {class: 'field mono', placeholder: folders.length ? 'npm test, git status, python app.py …' : 'Share a folder first', disabled: !folders.length});
+  const stop = h('button', {class: 'btn', hidden: true}, '■ Stop');
+  main.append(h('div', {class: 'page', style: {display: 'flex', flexDirection: 'column', height: '100%', maxWidth: 'none'}},
+    h('div', {class: 'page-head'}, h('div', {}, h('h1', {}, 'Terminal'), h('p', {}, 'A sandboxed command runner inside your shared folders. Only allow-listed programs; no pipes, redirects or chaining.')),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => out.replaceChildren()}, 'Clear'), h('button', {class: 'btn', onclick: () => go('settings', {tab: 'terminal'})}, 'Allowlist'))),
+    out, h('div', {class: 'term-input'}, cwd, input, stop)));
+  const line = (text, cls) => { out.append(h('span', {class: cls}, text)); out.scrollTop = out.scrollHeight; };
+  line(`Aadhi terminal · ${folders.length ? 'ready' : 'share a folder in Projects & Files to start'}\n`, 'sys');
+  let running = null;
+  let historyIndex = state.termHistory.length;
+  const off = window.aadhi.on('terminal:data', ({id, data}) => { if (id === running) line(data); });
+  input.addEventListener('keydown', async e => {
+    if (e.key === 'ArrowUp') { historyIndex = Math.max(0, historyIndex - 1); input.value = state.termHistory[historyIndex] || ''; e.preventDefault(); }
+    if (e.key === 'ArrowDown') { historyIndex = Math.min(state.termHistory.length, historyIndex + 1); input.value = state.termHistory[historyIndex] || ''; e.preventDefault(); }
+    if (e.key !== 'Enter' || running) return;
+    const command = input.value.trim();
+    if (!command) return;
+    state.termHistory.push(command); historyIndex = state.termHistory.length;
+    input.value = '';
+    line(`\n${cwd.value.split(/[\\/]/).pop()} › ${command}\n`, 'cmd');
+    running = crypto.randomUUID();
+    stop.hidden = false;
+    try {
+      const result = await api('terminal:run', {command, cwd: cwd.value, id: running});
+      line(`\n[exit ${result.exitCode}]\n`, result.exitCode === 0 ? 'sys' : 'err');
+      stop.onclick = null;
+    } catch (error) {
+      line(String(error.message).replace(/^.*?Error: /, '') + '\n', 'err');
+    }
+    running = null;
+    stop.hidden = true;
+    input.focus();
+  });
+  stop.addEventListener('click', () => toast('Stopping…'));
+  cleanupView = off;
+  input.focus();
+}
+
+// ---------- Connectors & MCP ----------
+async function viewConnectors(main, options) {
+  const tab = options.tab || 'connected';
+  const body = h('div');
+  main.append(h('div', {class: 'page'},
+    h('div', {class: 'page-head'}, h('div', {}, h('h1', {}, 'Connectors & MCP'), h('p', {}, 'Connect Aadhi to your tools with the Model Context Protocol, and use Aadhi from Claude, ChatGPT, Cursor and VS Code.'))),
+    h('div', {class: 'tabs-inline'}, [['connected', 'Connected'], ['catalogue', 'Add connectors'], ['server', 'Use Aadhi in other AI apps'], ['tools', 'All tools']].map(([id, label]) =>
+      h('button', {class: tab === id ? 'active' : '', onclick: () => go('connectors', {tab: id})}, label))),
+    body));
+  if (tab === 'connected') renderConnected(body);
+  if (tab === 'catalogue') renderCatalogue(body);
+  if (tab === 'server') renderServer(body);
+  if (tab === 'tools') renderTools(body);
+}
+
+function renderConnected(body) {
+  const grid = h('div', {class: 'grid cols-2'});
+  body.append(grid);
+  const render = list => {
+    state.connectors = list;
+    renderNav();
+    grid.replaceChildren(...list.map(c => h('div', {class: 'card connector'},
+      h('div', {class: 'row'}, h('div', {class: 'icon'}, c.icon), h('div', {style: {minWidth: 0, flex: 1}}, h('h3', {}, c.name), h('div', {class: 'faint small mono', style: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}, c.type === 'stdio' ? `${c.command} ${c.args.join(' ')}` : c.url)),
+        h('span', {class: 'pill ' + ({connected: 'ok', error: 'bad', connecting: 'brand'}[c.status] || '')}, c.status === 'connecting' ? h('span', {class: 'spinner'}) : null, c.status)),
+      c.error ? h('div', {class: 'pill bad', style: {whiteSpace: 'normal'}}, c.error) : null,
+      c.tools.length ? h('details', {}, h('summary', {class: 'small muted', style: {cursor: 'pointer'}}, `${c.tools.length} tools`), h('div', {class: 'stack small', style: {marginTop: '8px'}}, c.tools.map(t => h('div', {}, h('b', {class: 'mono'}, t.name.split('__').pop()), ' ', h('span', {class: 'pill ' + (t.risk === 'read' ? 'ok' : 'warn')}, t.risk), h('div', {class: 'faint'}, (t.description || '').replace(/^\[.*?\]\s*/, '').slice(0, 160)))))) : null,
+      h('div', {class: 'row wrap'},
+        h('label', {class: 'switch', title: 'Enabled'}, h('input', {type: 'checkbox', checked: c.enabled, onchange: e => api('connectors:update', {id: c.id, changes: {enabled: e.target.checked}}).then(render).catch(fail)}), h('span')),
+        h('button', {class: 'btn sm', onclick: () => api('connectors:reconnect', c.id).then(render).catch(fail)}, '↻ Reconnect'),
+        c.envKeys.length ? h('button', {class: 'btn sm', onclick: () => editSecrets(c).then(r => r && render(r))}, '🔑 Credentials') : null,
+        h('span', {class: 'spacer'}),
+        h('button', {class: 'btn sm danger', onclick: async () => { if (window.confirm(`Remove ${c.name}?`)) render(await api('connectors:remove', c.id)); }}, 'Remove')))));
+    if (!list.length) grid.append(h('div', {class: 'card empty', style: {gridColumn: '1/-1'}}, h('div', {class: 'big'}, '⚡'), h('p', {}, 'No connectors yet.'), h('button', {class: 'btn primary', onclick: () => go('connectors', {tab: 'catalogue'})}, 'Browse connectors')));
+  };
+  api('connectors:state').then(render);
+  const off = window.aadhi.on('connectors:state', render);
+  cleanupView = off;
+}
+
+async function editSecrets(c) {
+  const r = await prompt({title: `${c.name} credentials`, body: 'Stored encrypted with your Windows account. Leave a field empty to keep the saved value.',
+    fields: c.envKeys.map(k => ({name: k, label: k === 'token' ? 'Access token' : k, type: 'password', placeholder: c.secrets[k] ? '•••••• saved' : ''}))});
+  if (!r) return null;
+  const secrets = Object.fromEntries(Object.entries(r).filter(([, v]) => v));
+  return api('connectors:update', {id: c.id, changes: {secrets, ...(secrets.token ? {token: secrets.token} : {})}}).catch(fail);
+}
+
+async function renderCatalogue(body) {
+  const presets = await api('connectors:presets');
+  const cats = [...new Set(presets.map(p => p.category))];
+  body.append(h('p', {class: 'muted small'}, 'Local connectors start with npx, so install Node.js LTS from nodejs.org once. OAuth connectors open your browser to sign in.'));
+  for (const cat of cats) {
+    body.append(h('h3', {style: {margin: '18px 0 10px'}}, cat), h('div', {class: 'grid cols-3'}, presets.filter(p => p.category === cat).map(p => h('div', {class: 'card connector'},
+      h('div', {class: 'row'}, h('div', {class: 'icon'}, p.icon), h('div', {}, h('h3', {}, p.name), h('div', {class: 'faint small'}, p.type === 'stdio' ? 'Local · MCP' : 'Remote · MCP'))),
+      h('p', {class: 'muted small', style: {margin: 0, flex: 1}}, p.description),
+      h('div', {}, h('button', {class: 'btn sm primary', onclick: () => addPreset(p)}, '＋ Connect'))))));
+  }
+}
+
+async function addPreset(p) {
+  const fields = [];
+  if (p.custom) {
+    fields.push({name: 'name', label: 'Name', value: ''});
+    if (p.type === 'stdio') fields.push({name: 'command', label: 'Command', placeholder: 'npx, node, python, uvx, docker…'}, {name: 'args', label: 'Arguments', placeholder: '-y @scope/server --flag', hint: 'Separated by spaces.'});
+    else fields.push({name: 'url', label: 'Server URL', placeholder: 'https://example.com/mcp'}, {name: 'type', label: 'Transport', type: 'select', value: 'http', options: [{value: 'http', label: 'Streamable HTTP'}, {value: 'sse', label: 'SSE (legacy)'}]});
+  }
+  if (p.id === 'filesystem' && !state.info.folders.length) { toast('Share a folder first; the Filesystem connector uses your first shared folder.', 'bad'); return go('files'); }
+  for (const key of p.envKeys || []) if (!(p.custom && key === 'token' && false)) fields.push({name: 'secret:' + key, label: key === 'token' ? (p.tokenLabel || 'Access token') : key, type: 'password'});
+  let values = {};
+  if (fields.length) {
+    values = await prompt({title: `Connect ${p.name}`, body: p.description, fields, submit: 'Connect'});
+    if (!values) return;
+  }
+  const secrets = {};
+  for (const [k, v] of Object.entries(values)) if (k.startsWith('secret:') && v) secrets[k.slice(7)] = v;
+  const input = {preset: p.id, secrets, token: secrets.token};
+  if (p.custom) Object.assign(input, {name: values.name || p.name, type: values.type || p.type, command: values.command, args: values.args ? values.args.match(/(?:[^\s"]+|"[^"]*")+/g).map(a => a.replace(/^"|"$/g, '')) : [], url: values.url});
+  toast(`Connecting ${p.name}… the first start can take a minute while npx downloads it.`);
+  try {
+    const list = await api('connectors:add', input);
+    const added = list[list.length - 1];
+    added.status === 'connected' ? toast(`${p.name} connected with ${added.tools.length} tools`, 'ok') : toast(`${p.name} added. ${added.error || ''}`, added.error ? 'bad' : '');
+    go('connectors', {tab: 'connected'});
+  } catch (e) { fail(e); }
+}
+
+async function renderServer(body) {
+  const [status, configs] = await Promise.all([api('mcp:status'), api('mcp:configs')]);
+  const settings = state.settings.mcpServer;
+  const copy = text => h('button', {class: 'btn sm', onclick: () => { api('clipboard:write', text); toast('Copied', 'ok'); }}, 'Copy');
+  const block = (title, sub, text, extra) => h('div', {class: 'card stack'}, h('div', {class: 'row'}, h('div', {}, h('b', {}, title), h('div', {class: 'faint small'}, sub)), h('span', {class: 'spacer'}), extra, copy(text)), h('div', {class: 'codeblock'}, text));
+  const port = h('input', {class: 'field', type: 'number', value: settings.port, style: {width: '110px'}});
+  body.append(
+    h('div', {class: 'card', style: {marginBottom: '16px'}},
+      h('div', {class: 'row wrap'}, h('span', {style: {fontSize: '28px'}}, '🔗'), h('div', {}, h('h3', {style: {margin: 0}}, 'Aadhi MCP server'), h('div', {class: 'muted small'}, 'Other AI apps can use Aadhi\'s agents, AI browser, files, terminal and every connector here. Risky actions still ask you first in this window.')),
+        h('span', {class: 'spacer'}), h('span', {class: 'pill ' + (status.running ? 'ok' : 'bad')}, status.running ? 'Running' : 'Stopped')),
+      status.error ? h('div', {class: 'pill bad', style: {marginTop: '10px'}}, status.error) : null,
+      h('div', {class: 'row wrap', style: {marginTop: '14px'}},
+        h('label', {class: 'row small'}, h('label', {class: 'switch'}, h('input', {type: 'checkbox', checked: settings.enabled, onchange: async e => { await api('mcp:settings', {enabled: e.target.checked}); await refreshInfo(); go('connectors', {tab: 'server'}); }}), h('span')), 'Enabled'),
+        h('label', {class: 'row small'}, h('label', {class: 'switch'}, h('input', {type: 'checkbox', checked: settings.exposeConnectors, onchange: async e => { await api('mcp:settings', {exposeConnectors: e.target.checked}); await refreshInfo(); }}), h('span')), 'Share connector tools'),
+        h('span', {class: 'row small'}, 'Port', port, h('button', {class: 'btn sm', onclick: async () => { await api('mcp:settings', {port: Number(port.value)}); await refreshInfo(); go('connectors', {tab: 'server'}); }}, 'Apply')),
+        h('button', {class: 'btn sm', onclick: async () => { if (window.confirm('Rotate the token? Apps using the old token must be updated.')) { await api('mcp:rotate-token'); go('connectors', {tab: 'server'}); } }}, '⟳ Rotate token')),
+      status.clients.length ? h('div', {class: 'small muted', style: {marginTop: '12px'}}, 'Connected apps: ', status.clients.map(c => h('span', {class: 'pill brand', style: {marginRight: '6px'}}, `${c.name} · ${c.calls} calls`))) : null),
+    h('div', {class: 'grid cols-2'},
+      block('Claude Desktop', 'One click adds Aadhi to claude_desktop_config.json. Restart Claude Desktop afterwards.', configs.claudeDesktop,
+        h('button', {class: 'btn sm primary', onclick: async () => { try { const r = await api('mcp:write-claude-config'); toast('Added to ' + r.file, 'ok'); } catch (e) { fail(e); } }}, 'Add to Claude Desktop')),
+      block('Claude Code', 'Run in a terminal.', configs.claudeCode),
+      block('Cursor / Windsurf', 'Add to ~/.cursor/mcp.json (or your editor\'s MCP settings).', configs.cursor),
+      block('VS Code (Copilot agent mode)', 'Add to .vscode/mcp.json or your user settings.', configs.vscode),
+      h('div', {class: 'card stack'}, h('b', {}, 'ChatGPT'), h('p', {class: 'muted small', style: {margin: 0}}, configs.chatgpt),
+        h('div', {class: 'row'}, h('span', {class: 'faint small'}, 'Endpoint'), h('span', {class: 'mono small'}, configs.url), copy(configs.url))),
+      h('div', {class: 'card stack'}, h('b', {}, 'Access token'), h('p', {class: 'muted small', style: {margin: 0}}, 'Send as "Authorization: Bearer <token>". Keep it private.'),
+        h('div', {class: 'row'}, h('span', {class: 'mono small'}, configs.token.slice(0, 6) + '••••••••••'), copy(configs.token)))));
+}
+
+async function renderTools(body) {
+  const tools = await api('tools:list');
+  const groups = {};
+  tools.forEach(t => (groups[t.source === 'aadhi' ? t.name.split('_')[0] : 'connectors'] ||= []).push(t));
+  const label = {files: 'Files', terminal: 'Terminal', web: 'Web', browser: 'AI Browser', aadhi: 'Aadhi workspace', connectors: 'Connector tools'};
+  for (const [group, list] of Object.entries(groups)) {
+    body.append(h('h3', {}, label[group] || group), h('div', {class: 'card', style: {padding: 0, marginBottom: '14px'}}, h('table', {class: 'table'}, h('tbody', {}, list.map(t => h('tr', {},
+      h('td', {class: 'mono', style: {width: '260px'}}, t.name), h('td', {class: 'small'}, t.description), h('td', {}, h('span', {class: 'pill ' + (t.risk === 'read' ? 'ok' : t.risk === 'external' ? 'bad' : 'warn')}, t.risk))))))));
+  }
+}
+
+// ---------- Settings ----------
+async function viewSettings(main, options) {
+  const tab = options.tab || 'models';
+  const body = h('div', {style: {maxWidth: '760px'}});
+  main.append(h('div', {class: 'page'},
+    h('div', {class: 'page-head'}, h('div', {}, h('h1', {}, 'Settings'), h('p', {}, `Aadhi Desktop ${state.info.version}`))),
+    h('div', {class: 'tabs-inline'}, [['models', 'AI models'], ['workspace', 'Workspace'], ['security', 'Privacy & security'], ['terminal', 'Terminal'], ['appearance', 'Appearance'], ['about', 'About']].map(([id, label]) =>
+      h('button', {class: tab === id ? 'active' : '', onclick: () => go('settings', {tab: id})}, label))),
+    body));
+  const s = state.settings;
+  const save = async (values, msg = 'Saved') => { state.settings = await api('settings:patch', values); await refreshInfo(); toast(msg, 'ok'); };
+
+  if (tab === 'models') {
+    const m = s.model;
+    const provider = h('select', {class: 'field'}, [['auto', 'Automatic (best available)'], ['anthropic', 'Anthropic Claude'], ['openai', 'OpenAI'], ['compatible', 'OpenAI-compatible (OpenRouter, Groq, Azure, LM Studio…)'], ['ollama', 'Ollama (local, private)'], ['aadhi', 'Aadhi Cloud workspace assistant']].map(([v, l]) => h('option', {value: v, selected: m.provider === v}, l)));
+    const f = (name, value, placeholder) => h('input', {class: 'field', name, value: value || '', placeholder});
+    const keyField = (secret, saved) => h('input', {class: 'field', type: 'password', 'data-secret': secret, placeholder: saved ? '•••••••• saved (enter to replace)' : 'Paste API key'});
+    const fields = {anthropicModel: f('anthropicModel', m.anthropicModel, 'claude-opus-5-5'), openaiModel: f('openaiModel', m.openaiModel), openaiBaseUrl: f('openaiBaseUrl', m.openaiBaseUrl),
+      compatibleBaseUrl: f('compatibleBaseUrl', m.compatibleBaseUrl, 'https://openrouter.ai/api/v1'), compatibleModel: f('compatibleModel', m.compatibleModel), ollamaUrl: f('ollamaUrl', m.ollamaUrl), ollamaModel: f('ollamaModel', m.ollamaModel)};
+    const keys = [keyField('anthropic.key', s.secrets.anthropic), keyField('openai.key', s.secrets.openai), keyField('compatible.key', s.secrets.compatible)];
+    const result = h('span', {class: 'small'});
+    const ollamaList = h('div', {class: 'faint small'});
+    api('model:ollama-models').then(list => { ollamaList.textContent = list ? `Ollama is running. Models: ${list.join(', ') || 'none pulled yet (run: ollama pull llama3.1)'}` : 'Ollama is not running on this computer.'; });
+    body.append(
+      h('div', {class: 'card'}, h('h3', {style: {marginTop: 0}}, 'Default model'), provider,
+        h('p', {class: 'faint small'}, 'Automatic uses Claude, then OpenAI, then a compatible endpoint, then local Ollama, then your Aadhi workspace. Tool use (files, browser, agents, connectors) needs Claude, OpenAI, a compatible endpoint or an Ollama model that supports tools.')),
+      h('div', {class: 'card', style: {marginTop: '14px'}}, h('h3', {style: {marginTop: 0}}, 'Anthropic Claude'), h('label', {class: 'lbl'}, 'API key (console.anthropic.com)'), keys[0], h('label', {class: 'lbl'}, 'Model'), fields.anthropicModel,
+        h('p', {class: 'faint small'}, 'Suggested: claude-opus-5-5 (most capable), claude-sonnet-5-5 (fast), claude-haiku-5-5 (lowest cost).')),
+      h('div', {class: 'card', style: {marginTop: '14px'}}, h('h3', {style: {marginTop: 0}}, 'OpenAI'), h('label', {class: 'lbl'}, 'API key'), keys[1], h('label', {class: 'lbl'}, 'Model'), fields.openaiModel, h('label', {class: 'lbl'}, 'Base URL'), fields.openaiBaseUrl),
+      h('div', {class: 'card', style: {marginTop: '14px'}}, h('h3', {style: {marginTop: 0}}, 'OpenAI-compatible endpoint'), h('label', {class: 'lbl'}, 'Base URL'), fields.compatibleBaseUrl, h('label', {class: 'lbl'}, 'Model'), fields.compatibleModel, h('label', {class: 'lbl'}, 'API key'), keys[2]),
+      h('div', {class: 'card', style: {marginTop: '14px'}}, h('h3', {style: {marginTop: 0}}, 'Ollama (local)'), h('label', {class: 'lbl'}, 'Address'), fields.ollamaUrl, h('label', {class: 'lbl'}, 'Model'), fields.ollamaModel, ollamaList),
+      h('div', {class: 'row', style: {marginTop: '16px'}},
+        h('button', {class: 'btn primary', onclick: async () => {
+          for (const k of keys) if (k.value.trim()) await api('secret:set', k.dataset.secret, k.value.trim());
+          await save({model: {provider: provider.value, ...Object.fromEntries(Object.entries(fields).map(([k, el]) => [k, el.value.trim()]))}});
+          go('settings', {tab: 'models'});
+        }}, 'Save'),
+        h('button', {class: 'btn', onclick: async () => {
+          result.textContent = 'Testing…';
+          try { const r = await api('model:test'); result.replaceChildren(h('span', {class: 'pill ok'}, `✓ ${state.info.model.label} replied in ${r.ms} ms`)); } catch (e) { result.replaceChildren(h('span', {class: 'pill bad', style: {whiteSpace: 'normal'}}, String(e.message).replace(/^.*?Error: /, ''))); }
+        }}, 'Test current model'), result,
+        h('span', {class: 'spacer'}),
+        h('button', {class: 'btn sm danger', onclick: async () => { if (!window.confirm('Remove all saved model API keys?')) return; for (const k of keys) await api('secret:set', k.dataset.secret, ''); await refreshInfo(); go('settings', {tab: 'models'}); }}, 'Remove keys')));
+  }
+
+  if (tab === 'workspace') {
+    const st = await api('workspace:status');
+    const url = h('input', {class: 'field', value: st.url || 'https://aadhi.online'});
+    const card = h('div', {class: 'card'});
+    body.append(card);
+    card.append(h('div', {class: 'row'}, h('h3', {style: {margin: 0}}, 'Aadhi workspace'), h('span', {class: 'spacer'}),
+      h('span', {class: 'pill ' + (st.health.ok ? 'ok' : 'bad')}, st.health.ok ? `Reachable · ${st.health.latency} ms` : 'Unreachable')),
+    h('p', {class: 'muted small'}, 'Connect Aadhi Desktop to your Aadhi server to run ERP, CRM, app factory and deployment agents with plan review.'),
+    h('label', {class: 'lbl'}, 'Server address'), url,
+    !st.health.ok ? h('p', {class: 'faint small'}, st.health.error || '', ' For a local preview server use http://127.0.0.1:18080.') : null);
+    if (st.signedIn) {
+      card.append(h('div', {class: 'row', style: {marginTop: '14px'}}, h('span', {class: 'dot ok'}), h('b', {}, st.email)),
+        st.tenants.length ? [h('label', {class: 'lbl'}, 'Organization'), h('select', {class: 'field', onchange: async e => { await api('workspace:set-tenant', e.target.value); await refreshInfo(); toast('Organization switched', 'ok'); }},
+          st.tenants.map(t => h('option', {value: t.id, selected: t.id === st.tenantId}, `${t.name} (${t.role})`)))] : null,
+        h('div', {class: 'row', style: {marginTop: '14px'}}, h('button', {class: 'btn', onclick: () => api('workspace:open-web', '/app')}, '↗ Open web workspace'),
+          h('button', {class: 'btn danger', onclick: async () => { await api('workspace:logout'); await refreshInfo(); go('settings', {tab: 'workspace'}); }}, 'Sign out')));
+    } else {
+      const email = h('input', {class: 'field', type: 'email', placeholder: 'you@company.com', value: st.email || ''});
+      const password = h('input', {class: 'field', type: 'password'});
+      const org = h('input', {class: 'field', placeholder: 'Only for new accounts'});
+      const submit = async register => {
+        try {
+          await api(register ? 'workspace:register' : 'workspace:login', {email: email.value.trim(), password: password.value, tenantName: org.value.trim() || 'My organization', url: url.value.trim().replace(/\/+$/, '')});
+          await refreshInfo(); toast('Signed in', 'ok'); go('settings', {tab: 'workspace'});
+        } catch (e) { fail(e); }
+      };
+      card.append(h('label', {class: 'lbl'}, 'Email'), email, h('label', {class: 'lbl'}, 'Password'), password, h('label', {class: 'lbl'}, 'Organization name (new account)'), org,
+        h('div', {class: 'row', style: {marginTop: '14px'}}, h('button', {class: 'btn primary', onclick: () => submit(false)}, 'Sign in'), h('button', {class: 'btn', onclick: () => submit(true)}, 'Create account')));
+      password.addEventListener('keydown', e => { if (e.key === 'Enter') submit(false); });
+    }
+  }
+
+  if (tab === 'security') {
+    body.append(h('div', {class: 'card stack'},
+      h('label', {class: 'row'}, h('label', {class: 'switch'}, h('input', {type: 'checkbox', checked: s.autoApproveReadOnly, onchange: e => save({autoApproveReadOnly: e.target.checked})}), h('span')),
+        h('div', {}, h('b', {}, 'Run read-only tools without asking'), h('div', {class: 'faint small'}, 'Reading files, web search and reading pages run automatically. Anything that writes, runs commands or acts externally always asks.'))),
+      h('label', {class: 'row'}, h('label', {class: 'switch'}, h('input', {type: 'checkbox', checked: s.browser.blockTrackers, onchange: e => save({browser: {blockTrackers: e.target.checked}})}), h('span')),
+        h('div', {}, h('b', {}, 'Block trackers and ads in the AI browser'))),
+      h('div', {class: 'faint small'}, state.info.encryption ? '🔐 API keys and tokens are encrypted with your operating system account.' : '⚠️ OS encryption is unavailable; secrets are stored obfuscated in your profile.'),
+      h('div', {class: 'row wrap'}, h('button', {class: 'btn', onclick: async () => { const f = await api('app:export-logs'); if (f) toast('Diagnostics saved: ' + f, 'ok'); }}, 'Export diagnostics'),
+        h('button', {class: 'btn', onclick: async () => { if (window.confirm('Delete all chat history?')) { await api('app:clear-history'); toast('Chat history cleared', 'ok'); } }}, 'Clear chat history'),
+        h('button', {class: 'btn', onclick: async () => { await api('browser:command', {name: 'clear-data'}); toast('Browsing data cleared', 'ok'); }}, 'Clear browsing data'))));
+  }
+
+  if (tab === 'terminal') {
+    const allow = h('textarea', {class: 'field mono', rows: 6}, s.terminal.allow.join(', '));
+    body.append(h('div', {class: 'card'}, h('h3', {style: {marginTop: 0}}, 'Allowed programs'), h('p', {class: 'muted small'}, 'The terminal and the AI can only start these programs, inside shared folders, one command at a time.'), allow,
+      h('div', {style: {marginTop: '12px'}}, h('button', {class: 'btn primary', onclick: () => save({terminal: {allow: allow.value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean)}})}, 'Save'))));
+  }
+
+  if (tab === 'appearance') {
+    body.append(h('div', {class: 'card'}, h('h3', {style: {marginTop: 0}}, 'Theme'), h('div', {class: 'tabs-inline'}, ['dark', 'light', 'system'].map(t => h('button', {class: s.theme === t ? 'active' : '', onclick: async () => { await save({theme: t}, 'Theme updated'); go('settings', {tab: 'appearance'}); }}, t[0].toUpperCase() + t.slice(1))))));
+  }
+
+  if (tab === 'about') {
+    body.append(h('div', {class: 'card stack'}, h('img', {src: 'assets/aadhi-wordmark.png', alt: 'Aadhi', style: {height: '48px', alignSelf: 'flex-start'}}),
+      h('div', {}, `Aadhi Desktop ${state.info.version} · Electron ${state.info.electron} · ${state.info.platform}`),
+      h('div', {class: 'faint small'}, 'Profile: ' + state.info.userData),
+      h('div', {class: 'faint small'}, 'Deep links: aadhi://chat?q=…, aadhi://open?url=…, aadhi://browser, aadhi://agents'),
+      h('div', {class: 'faint small'}, 'Shortcuts: Ctrl+K command palette, Ctrl+N new chat, Ctrl+T new browser tab, Ctrl+1…9 switch sections.')));
+  }
+}
+
+// ---------- command palette ----------
+function openPalette() {
+  const input = h('input', {placeholder: 'Type a command, page or question…'});
+  const results = h('div', {class: 'results'});
+  let selected = 0;
+  const commands = [
+    ...NAV.filter(n => n.id).map(n => ({icon: n.icon, label: 'Go to ' + n.label, run: () => go(n.id)})),
+    {icon: '✦', label: 'New chat', run: () => go('chat', {newChat: true})},
+    {icon: '◎', label: 'New browser tab', run: () => { go('browser'); api('browser:command', {name: 'new'}); }},
+    {icon: '▤', label: 'Share a folder', run: addFolder},
+    {icon: '⚡', label: 'Add a connector', run: () => go('connectors', {tab: 'catalogue'})},
+    {icon: '🔗', label: 'Use Aadhi in Claude / ChatGPT / Cursor', run: () => go('connectors', {tab: 'server'})},
+    {icon: '🔑', label: 'Set up AI models', run: () => go('settings', {tab: 'models'})},
+    {icon: '☁', label: 'Sign in to Aadhi workspace', run: () => go('settings', {tab: 'workspace'})},
+    {icon: '◐', label: 'Toggle light / dark theme', run: async () => { await api('settings:patch', {theme: state.settings.theme === 'light' ? 'dark' : 'light'}); await refreshInfo(); }},
+  ];
+  const render = () => {
+    const q = input.value.trim().toLowerCase();
+    const list = commands.filter(c => !q || c.label.toLowerCase().includes(q));
+    if (q) {
+      list.push({icon: '✦', label: `Ask Aadhi: "${input.value.trim()}"`, run: () => go('chat', {newChat: true, prompt: input.value.trim(), send: true})});
+      list.push({icon: '◎', label: `Search the web: "${input.value.trim()}"`, run: () => { go('browser'); api('browser:open', {url: input.value.trim(), newTab: true}); }});
+    }
+    selected = Math.min(selected, list.length - 1);
+    results.replaceChildren(...list.map((c, i) => h('div', {class: 'res' + (i === selected ? ' sel' : ''), onclick: () => { modal.close(); c.run(); }}, h('span', {style: {width: '20px', textAlign: 'center'}}, c.icon), c.label)));
+    return list;
+  };
+  input.addEventListener('input', () => { selected = 0; render(); });
+  input.addEventListener('keydown', e => {
+    const list = render();
+    if (e.key === 'ArrowDown') { selected = Math.min(list.length - 1, selected + 1); render(); e.preventDefault(); }
+    if (e.key === 'ArrowUp') { selected = Math.max(0, selected - 1); render(); e.preventDefault(); }
+    if (e.key === 'Enter' && list[selected]) { modal.close(); list[selected].run(); }
+  });
+  const modal = overlay(h('div', {}, input, results), {className: 'modal palette'});
+  render();
+  setTimeout(() => input.focus(), 20);
+}
+
+function openLink(url) {
+  if (/^https?:/.test(url)) { go('browser'); api('browser:open', {url, newTab: true}).catch(fail); }
+}
+
+const VIEWS = {home: viewHome, chat: viewChat, browser: viewBrowser, agents: viewAgents, tasks: viewTasks, files: viewFiles, code: viewCode, terminal: viewTerminal, connectors: viewConnectors, settings: viewSettings};
+
+// ---------- boot ----------
+async function boot() {
+  await refreshInfo();
+  state.connectors = await api('connectors:state');
+  renderNav();
+  $('#palette-open').addEventListener('click', openPalette);
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    if (e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
+    if (e.key.toLowerCase() === 'n') { e.preventDefault(); go('chat', {newChat: true}); }
+    if (e.key.toLowerCase() === 't' && state.view === 'browser') { e.preventDefault(); api('browser:command', {name: 'new'}); }
+    const n = Number(e.key);
+    if (n >= 1 && n <= 9) { const items = NAV.filter(x => x.id); if (items[n - 1]) { e.preventDefault(); go(items[n - 1].id); } }
+  });
+  window.aadhi.on('app:event', event => {
+    if (event.type === 'navigate') {
+      if (event.view === 'browser' && state.view === 'browser') return;
+      go(event.view, {newChat: event.newChat, prompt: event.prompt});
+    }
+  });
+  window.aadhi.on('connectors:state', list => { state.connectors = list; renderNav(); });
+  setInterval(() => refreshInfo().catch(() => {}), 30000);
+  go('home');
+}
+boot();

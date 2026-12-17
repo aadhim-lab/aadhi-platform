@@ -14,5 +14,13 @@ controls.
 The Android artifact contains a debug APK for test devices. The iPhone artifact
 contains a simulator app built without Apple device signing. A physical iPhone
 build needs an authorized Apple signing team and a provisioning profile or
-TestFlight distribution. Download management and sending page content to the assistant from the browser
-are pending.
+TestFlight distribution. Download management is pending.
+
+## Ask AI (AI-first browsing)
+
+Both apps have an **Ask AI** action. Sign in once with your Aadhi workspace
+account, then pick Summarise, Key facts, Explain simply, Translate or Action
+items, or type a question. The app reads the current page and sends its text
+(up to about 4,000 characters, with your instruction) to your Aadhi workspace
+assistant only when you choose an action. Android keeps the session in app
+private storage; iPhone keeps it in the Keychain. Sign out from the Ask AI screen.

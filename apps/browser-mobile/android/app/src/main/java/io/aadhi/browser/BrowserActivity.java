@@ -32,6 +32,7 @@ public class BrowserActivity extends Activity {
     private LinearLayout pages;
     private final ArrayList<WebView> tabs = new ArrayList<>();
     private static final int TAB_LIMIT = 12;
+    private AiAssistant ai;
 
     static boolean isWebsite(Uri uri) {
         return "https".equalsIgnoreCase(uri.getScheme()) &&
@@ -45,6 +46,7 @@ public class BrowserActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        ai = new AiAssistant(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(new android.graphics.drawable.GradientDrawable(
@@ -70,6 +72,7 @@ public class BrowserActivity extends Activity {
         addButton(tools, "Forward", () -> { if (page.canGoForward()) page.goForward(); });
         addButton(tools, "Reload", () -> page.reload());
         addButton(tools, "AI workspace", () -> navigate(WORKSPACE));
+        addButton(tools, "Ask AI", () -> ai.open(page));
         root.addView(tools);
         LinearLayout tabTools = new LinearLayout(this);
         addButton(tabTools, "Tabs", this::showTabs);

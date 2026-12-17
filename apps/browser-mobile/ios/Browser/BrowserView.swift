@@ -172,6 +172,7 @@ struct BrowserView: View {
     @State private var selected = 0
     @State private var initializedFixture = false
     @State private var showBookmarks = false
+    @State private var showAI = false
     @State private var childMode = true
     @State private var confirmMode = false
     @State private var showPin = false
@@ -263,6 +264,8 @@ struct BrowserView: View {
                 }
                 .accessibilityLabel("AI Assistant")
                 .disabled(tabs.count >= 12)
+                Button { showAI = true } label: { Image(systemName: "wand.and.stars") }
+                    .accessibilityLabel("Ask AI about this page")
                 Spacer()
                 Button("New tab") {
                     tabs.append(BrowserModel(childMode: childMode))
@@ -319,6 +322,7 @@ struct BrowserView: View {
                 }
             }
         }
+        .sheet(isPresented: $showAI) { AadhiAISheet(web: tabs[selected].web) }
         .sheet(isPresented: $showBookmarks) {
             NavigationStack {
                 List {

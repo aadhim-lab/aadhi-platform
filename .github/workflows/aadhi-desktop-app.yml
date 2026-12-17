@@ -1,0 +1,91 @@
+name: Aadhi Desktop app
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['apps/desktop/**', '.github/workflows/aadhi-desktop-app.yml']
+  pull_request:
+    paths: ['apps/desktop/**', '.github/workflows/aadhi-desktop-app.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          npm ci
+          sudo apt-get update && sudo apt-get install -y nsis zip unzip xvfb imagemagick
+          python -m pip install -r ../../requirements.txt
+      - name: Unit checks
+        run: |
+          npm run build:renderer
+          for f in src/main/*.js; do node --check "$f"; done
+      - name: Start a local Aadhi workspace API
+        working-directory: .
+        run: |
+          mkdir -p /tmp/aadhi-data
+          AADHI_DB_PATH=/tmp/aadhi-data/aadhi.db nohup python -m uvicorn services.core.main:app --host 127.0.0.1 --port 18080 > /tmp/api.log 2>&1 &
+          AADHI_DB_PATH=/tmp/aadhi-data/aadhi.db nohup python -m services.core.worker > /tmp/worker.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18080/api/health && break; sleep 1; done
+      - name: End-to-end test (chat, AI browser, agents, files, terminal, MCP)
+        run: xvfb-run -a -s "-screen 0 1440x900x24" node test/e2e.js "$RUNNER_TEMP/screens"
+      - name: Build the Windows installer
+        run: npm run package:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aadhi-desktop-windows-x64
+          path: |
+            apps/desktop/build/Aadhi-Setup-*.exe
+            apps/desktop/build/Aadhi-*-portable.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aadhi-desktop-screenshots
+          path: ${{ runner.temp }}/screens
+  windows-install:
+    needs: build-and-test
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aadhi-desktop-windows-x64
+          path: dist
+      - name: Install silently, launch, verify, uninstall
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter 'Aadhi-Setup-*.exe' | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Aadhi\Aadhi.exe'
+          if (!(Test-Path $exe)) { throw 'Aadhi.exe was not installed' }
+          if (!(Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Aadhi.lnk'))) { throw 'Start Menu shortcut missing' }
+          $env:AADHI_SMOKE = '1'
+          $env:AADHI_USER_DATA = Join-Path $env:RUNNER_TEMP 'aadhi-profile'
+          $env:AADHI_SMOKE_SHOT = Join-Path $env:RUNNER_TEMP 'aadhi-windows.png'
+          $app = Start-Process $exe -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\smoke.txt"
+          if (!$app.WaitForExit(120000)) { Stop-Process -Id $app.Id; throw 'Aadhi did not finish the smoke test' }
+          Get-Content "$env:RUNNER_TEMP\smoke.txt"
+          if ($app.ExitCode -ne 0) { throw "Smoke test failed with exit code $($app.ExitCode)" }
+          Start-Process (Join-Path $env:LOCALAPPDATA 'Programs\Aadhi\Uninstall.exe') -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 5
+          Start-Sleep -Seconds 5
+          if (Test-Path $exe) { throw 'Uninstall left Aadhi.exe behind' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aadhi-desktop-windows-screenshot
+          path: ${{ runner.temp }}/aadhi-windows.png
+          if-no-files-found: ignore

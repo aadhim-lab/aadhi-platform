@@ -1,0 +1,235 @@
+'use strict';
+// End-to-end test of Aadhi Desktop with Playwright's Electron driver.
+// Needs: the Aadhi API at AADHI_API (default http://127.0.0.1:18080), a display
+// (xvfb-run on Linux), network access to npm for the MCP test connector.
+// Usage: node test/e2e.js [screenshotDir]
+const {_electron: electron} = require('playwright');
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const {Client} = require('@modelcontextprotocol/sdk/client/index.js');
+const {StreamableHTTPClientTransport} = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
+const {StdioClientTransport} = require('@modelcontextprotocol/sdk/client/stdio.js');
+
+const ROOT = path.join(__dirname, '..');
+const API = process.env.AADHI_API || 'http://127.0.0.1:18080';
+const SHOTS = process.argv[2] || path.join(os.tmpdir(), 'aadhi-shots');
+const PROJECT = process.env.AADHI_TEST_PROJECT || fs.mkdtempSync(path.join(os.tmpdir(), 'aadhi-project-'));
+const PORT = 7833;
+fs.mkdirSync(SHOTS, {recursive: true});
+if (!fs.existsSync(path.join(PROJECT, 'app.js'))) fs.writeFileSync(path.join(PROJECT, 'app.js'), 'module.exports = {};\n');
+
+// Mock OpenAI-compatible model: asks for a tool on the first turn, then answers.
+function mockModel() {
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', c => body += c);
+    req.on('end', () => {
+      if (req.url.endsWith('/page')) {
+        res.writeHead(200, {'Content-Type': 'text/html'}).end('<html><head><title>Q4 Supplier Report</title></head><body><main><h1>Q4 Supplier Report</h1><p>Acme Steel delivered 96% on time. Bolt Supplies is 12 days late on PO-1002. Total spend was 2.6 million.</p><a href="/page">Refresh</a><input name="search" placeholder="Search"></main></body></html>');
+        return;
+      }
+      const request = JSON.parse(body || '{}');
+      const messages = request.messages || [];
+      const last = messages[messages.length - 1];
+      res.writeHead(200, {'Content-Type': 'text/event-stream'});
+      const chunk = delta => res.write(`data: ${JSON.stringify({choices: [{index: 0, delta}]})}\n\n`);
+      if (last.role === 'user' && /ERP/.test(last.content) && request.tools?.length) {
+        chunk({tool_calls: [{index: 0, id: 'call_1', type: 'function', function: {name: 'aadhi_list_agents', arguments: ''}}]});
+        chunk({tool_calls: [{index: 0, function: {arguments: '{"query":"ERP"}'}}]});
+      } else if (last.role === 'tool') {
+        const data = JSON.parse(last.content);
+        for (const word of `I found **${data.count} ERP agents** in the Aadhi catalogue. The first is ${data.agents[0]?.name}.`.split(/(?= )/)) chunk({content: word});
+      } else if (/Supplier Report/.test(last.content)) {
+        chunk({content: '- Acme Steel: **96% on time**\n- Bolt Supplies: PO-1002 is 12 days late\n- Total spend: 2.6 million'});
+      } else {
+        chunk({content: 'ready'});
+      }
+      res.write('data: [DONE]\n\n');
+      res.end();
+    });
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+async function main() {
+  const model = await mockModel();
+  const base = `http://127.0.0.1:${model.address().port}`;
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'aadhi-profile-'));
+  fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
+    workspaceUrl: API, folders: [PROJECT],
+    model: {provider: 'compatible', compatibleBaseUrl: base + '/v1', compatibleModel: 'mock-model'},
+    mcpServer: {enabled: true, port: PORT, exposeConnectors: true},
+  }));
+  const app = await electron.launch({
+    executablePath: require('electron'), args: [ROOT, '--no-sandbox'],
+    env: {...process.env, AADHI_USER_DATA: profile, NODE_OPTIONS: ''},
+  });
+  const page = await app.firstWindow();
+  await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setBounds({x: 0, y: 0, width: 1440, height: 900}));
+  const shot = async name => {
+    const file = path.join(SHOTS, name + '.png');
+    await page.waitForTimeout(400);
+    // Capture the whole X display so embedded browser pages are included.
+    if (process.env.DISPLAY && require('node:child_process').spawnSync('import', ['-window', 'root', file]).status === 0) return;
+    await page.screenshot({path: file});
+  };
+  const nav = async view => { await page.click(`.nav-item[data-view="${view}"]`); await page.waitForTimeout(400); };
+  const results = [];
+  const step = async (name, fn) => {
+    try { await fn(); results.push(['PASS', name]); console.log('PASS', name); }
+    catch (error) { results.push(['FAIL', name, error.message]); console.log('FAIL', name, error.message); await shot('fail-' + name.replace(/\W+/g, '-')).catch(() => {}); }
+  };
+
+  await page.waitForSelector('.hero');
+  await step('home renders', async () => { await page.waitForSelector('text=AI workforce'); await shot('01-home'); });
+
+  const email = `demo${Date.now()}@aadhi.test`;
+  await step('workspace account + sign in', async () => {
+    await nav('settings');
+    await page.click('.tabs-inline button:has-text("Workspace")');
+    await page.waitForSelector('text=Server address');
+    await page.fill('input[type=email]', email);
+    await page.fill('input[type=password]', 'Demo-Passw0rd!2026');
+    await page.fill('input[placeholder="Only for new accounts"]', 'Aadhi Demo Co');
+    await page.click('button:has-text("Create account")');
+    await page.waitForSelector('text=Sign out', {timeout: 15000});
+    await shot('02-workspace');
+  });
+
+  await step('agents catalogue + ERP task', async () => {
+    await nav('agents');
+    await page.waitForSelector('.agent-card');
+    await page.fill('input[placeholder^="Search 150+"]', 'ERP');
+    await page.waitForTimeout(300);
+    await shot('03-agents');
+    await page.locator('.agent-card button:has-text("Run task")').first().click();
+    await page.waitForSelector('.modal textarea');
+    await page.click('.modal button:has-text("Create plan")');
+    await page.waitForSelector('text=Tasks & Approvals >> nth=1', {timeout: 15000}).catch(() => {});
+    await page.waitForSelector('.table', {timeout: 15000});
+    await shot('04-tasks');
+    const approve = page.locator('button:has-text("Approve")').first();
+    if (await approve.count()) {
+      await approve.click();
+      await page.waitForTimeout(1200);
+      const run = page.locator('button:has-text("▷ Run")').first();
+      if (await run.count()) { await run.click(); await page.waitForTimeout(4000); await page.click('button:has-text("Refresh")'); await page.waitForTimeout(1500); }
+    }
+    await shot('05-tasks-run');
+  });
+
+  await step('chat with tool use', async () => {
+    await nav('chat');
+    await page.fill('.composer textarea', 'Find the ERP agents');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.tool-call:has-text("Find Aadhi agents")', {timeout: 20000});
+    await page.waitForSelector('.md:has-text("ERP agents")', {timeout: 20000});
+    await page.waitForTimeout(500);
+    await shot('06-chat');
+  });
+
+  await step('AI browser reads page', async () => {
+    await nav('browser');
+    await page.fill('.omnibox input', base + '/page');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.tab.active')?.textContent.includes('Supplier'), null, {timeout: 15000});
+    await page.click('.ai-panel button:has-text("Summarise")');
+    await page.waitForSelector('.ai-panel .md:has-text("96% on time")', {timeout: 20000});
+    await page.waitForTimeout(600);
+    await shot('07-browser');
+  });
+
+  await step('files + code editor save', async () => {
+    await nav('files');
+    await page.waitForSelector('.file-table');
+    await shot('08-files');
+    await page.click('.file-table td:has-text("app.js")');
+    await page.waitForSelector('.cm-editor', {timeout: 10000});
+    await page.click('.cm-content');
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n// edited by Aadhi test');
+    await page.keyboard.press('Control+s');
+    await page.waitForTimeout(600);
+    assert.match(fs.readFileSync(path.join(PROJECT, 'app.js'), 'utf8'), /edited by Aadhi test/);
+    await shot('09-code');
+  });
+
+  await step('sandboxed terminal', async () => {
+    await nav('terminal');
+    await page.fill('.term-input input', 'node --version');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.term:has-text("[exit 0]")', {timeout: 15000});
+    await page.fill('.term-input input', 'node -e "1" && echo hacked');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.term:has-text("Chaining, pipes")', {timeout: 5000});
+    await shot('10-terminal');
+  });
+
+  await step('MCP connector (reference server)', async () => {
+    await nav('connectors');
+    await page.click('.tabs-inline button:has-text("Add connectors")');
+    await page.waitForSelector('text=MCP Test Server');
+    await shot('11-catalogue');
+    await page.locator('.card:has-text("MCP Test Server") button:has-text("Connect")').click();
+    await page.waitForSelector('.connector .pill:has-text("connected")', {timeout: 120000});
+    await shot('12-connected');
+  });
+
+  await step('Aadhi MCP server: list + read tool + approval', async () => {
+    const token = JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).mcpServer.token;
+    const client = new Client({name: 'Claude Desktop (test)', version: '1.0.0'});
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${PORT}/mcp`), {requestInit: {headers: {Authorization: 'Bearer ' + token}}}));
+    const {tools} = await client.listTools();
+    assert.ok(tools.some(t => t.name === 'aadhi_create_task'));
+    assert.ok(tools.some(t => t.name.startsWith('mcp_test_server__')), 'connector tools are re-exposed');
+    const folders = await client.callTool({name: 'files_list_folders', arguments: {}});
+    assert.match(folders.content[0].text, new RegExp(path.basename(PROJECT)));
+    const pending = client.callTool({name: 'files_write', arguments: {path: path.join(PROJECT, 'from-claude.txt'), content: 'hello from MCP'}});
+    await page.waitForSelector('.approval', {timeout: 10000});
+    await shot('13-approval');
+    await page.click('.approval button:has-text("Allow once")');
+    const written = await pending;
+    assert.ok(!written.isError, JSON.stringify(written));
+    assert.equal(fs.readFileSync(path.join(PROJECT, 'from-claude.txt'), 'utf8'), 'hello from MCP');
+    const unauth = await fetch(`http://127.0.0.1:${PORT}/mcp`, {method: 'POST', body: '{}'});
+    assert.equal(unauth.status, 401);
+    await client.close();
+    await nav('connectors');
+    await page.click('.tabs-inline button:has-text("Use Aadhi in other AI apps")');
+    await page.waitForSelector('text=Claude Desktop');
+    await shot('14-mcp-server');
+  });
+
+  await step('stdio bridge for Claude Desktop', async () => {
+    const token = JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).mcpServer.token;
+    const client = new Client({name: 'bridge-test', version: '1.0.0'});
+    await client.connect(new StdioClientTransport({command: require('electron'), args: [path.join(ROOT, 'src/main/mcp-bridge.js')],
+      env: {...process.env, ELECTRON_RUN_AS_NODE: '1', AADHI_MCP_URL: `http://127.0.0.1:${PORT}/mcp`, AADHI_MCP_TOKEN: token}}));
+    const {tools} = await client.listTools();
+    assert.ok(tools.length > 15);
+    const status = await client.callTool({name: 'aadhi_status', arguments: {}});
+    assert.match(status.content[0].text, /signedIn/);
+    await client.close();
+  });
+
+  await step('command palette + settings', async () => {
+    await page.keyboard.press('Control+k');
+    await page.waitForSelector('.palette input');
+    await page.keyboard.type('connect');
+    await shot('15-palette');
+    await page.keyboard.press('Escape');
+    await nav('settings');
+    await shot('16-settings');
+  });
+
+  await app.close();
+  model.close();
+  const failed = results.filter(r => r[0] === 'FAIL');
+  console.log(`\n${results.length - failed.length}/${results.length} steps passed. Screenshots: ${SHOTS}`);
+  process.exit(failed.length ? 1 : 0);
+}
+
+main().catch(error => { console.error(error); process.exit(1); });
