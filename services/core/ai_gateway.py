@@ -21,7 +21,8 @@ def routes():
     for alias,route in raw.items():
         if not alias or len(alias)>200 or alias in _default_models() or not isinstance(route,dict):
             raise ValueError("Invalid model alias")
-        if route.get("provider") not in ("ollama","openai") or not all(isinstance(route.get(k),str) and route[k] for k in ("base_url","model")):
+        needed=("model",) if route.get("provider")=="anthropic" else ("base_url","model")
+        if route.get("provider") not in ("ollama","openai","anthropic") or not all(isinstance(route.get(k),str) and route[k] for k in needed):
             raise ValueError("Invalid model route")
         if "think" in route and (route["provider"]!="ollama" or type(route["think"]) is not bool):
             raise ValueError("Route thinking requires an Ollama boolean")
@@ -30,7 +31,23 @@ def routes():
 def available_models():
     return _default_models()+list(routes())
 
-def generate(messages,model=None,*,timeout=90):
+def _anthropic(messages,model,key_env,timeout,max_tokens):
+    """Claude through the official Anthropic SDK; streams so long outputs don't hit HTTP timeouts."""
+    import anthropic
+    client=anthropic.Anthropic(api_key=os.environ[key_env],timeout=timeout,max_retries=2)
+    system="\n\n".join(m["content"] for m in messages if m["role"]=="system")
+    turns=[{"role":m["role"],"content":m["content"]} for m in messages if m["role"]!="system"]
+    options={"effort":os.environ.get("AADHI_ANTHROPIC_EFFORT","medium")}
+    with client.beta.messages.stream(model=model,max_tokens=max_tokens,system=system or anthropic.omit,messages=turns,
+            output_config=options,betas=["server-side-fallback-2026-07-01"],fallbacks="default") as stream:
+        response=stream.get_final_message()
+    if response.stop_reason=="refusal":
+        raise ValueError("The model declined this request")
+    if response.stop_reason=="max_tokens":
+        raise ValueError("Model response was cut off")
+    return "".join(block.text for block in response.content if block.type=="text")
+
+def generate(messages,model=None,*,timeout=90,json_output=False,max_tokens=16000):
     provider=os.environ.get("AADHI_AI_PROVIDER","ollama")
     base=os.environ.get("AADHI_AI_BASE_URL","http://127.0.0.1:11434").rstrip("/")
     model=model if model is not None else available_models()[0]
@@ -40,11 +57,17 @@ def generate(messages,model=None,*,timeout=90):
     key_env="AADHI_AI_API_KEY"
     if route:
         provider=route["provider"]
-        base=route["base_url"].rstrip("/")
+        base=route.get("base_url",base).rstrip("/")
         model=route["model"]
         key_env=route.get("key_env","AADHI_AI_API_KEY")
-    if provider not in ("ollama","openai"):
+    if provider not in ("ollama","openai","anthropic"):
         raise ValueError("Unsupported provider")
+    if provider=="anthropic":
+        key_env=key_env if route else "AADHI_AI_API_KEY"
+        answer=_anthropic(messages,model,key_env,timeout,max_tokens)
+        if not answer.strip():
+            raise ValueError("Invalid model response")
+        return answer
     url=urlsplit(base)
     if url.scheme not in ("http","https") or not url.hostname or url.username or url.password or url.query or url.fragment:
         raise ValueError("Invalid configured model endpoint")
@@ -55,6 +78,8 @@ def generate(messages,model=None,*,timeout=90):
         headers["Authorization"]="Bearer "+os.environ[key_env]
     endpoint=base+("/api/chat" if provider=="ollama" else "/chat/completions")
     payload={"model":model,"messages":messages,"stream":False}
+    if provider=="ollama" and json_output:
+        payload["format"]="json"
     if provider=="ollama":
         if route:
             if "think" in route:

@@ -6,9 +6,10 @@ import sqlite3
 from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
+import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -21,14 +22,42 @@ async def lifespan(app):
     artifacts.initialize()
     browser_sessions.initialize()
     erp_agent.initialize()
+    sites.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
 bearer = HTTPBearer(auto_error=False)
 
+def _site_host(request):
+    domain = os.environ.get("AADHI_SITES_DOMAIN", "").strip().lower()
+    host = request.headers.get("host", "").split(":")[0].lower()
+    if domain and host.endswith("." + domain):
+        label = host[:-len(domain) - 1]
+        if "." not in label and label not in sites.RESERVED:
+            return label
+    return None
+
+def _site_response(loader):
+    try:
+        body, content_type = loader()
+    except LookupError:
+        return Response("Not found", status_code=404, media_type="text/plain")
+    return Response(body, media_type=content_type.split(";")[0], headers={"Cache-Control": "no-cache"})
+
 @app.middleware("http")
 async def security_headers(request, call_next):
-    response = await call_next(request)
+    slug = _site_host(request)
+    if slug:
+        path = request.url.path.lstrip("/")
+        response = _site_response(lambda: sites.site_file(slug, path))
+    else:
+        response = await call_next(request)
+    if slug or request.url.path.startswith(("/sites/", "/preview/")):
+        response.headers["Content-Security-Policy"] = sites.SITE_CSP
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -481,7 +510,7 @@ def erp_call(fn,*args):
     try:
         return fn(*args)
     except PermissionError:
-        raise HTTPException(403,"ERP access denied")
+        raise HTTPException(403,"Access denied")
     except LookupError as exc:
         raise HTTPException(404,str(exc))
     except ValueError as exc:
@@ -515,6 +544,47 @@ def erp_approve_requisitions(tenant_id:str,run_id:str,body:ErpRequisitions,uid=D
 def get_run(tenant_id:str,run_id:str,uid=Depends(current_user)):
     return erp_call(runtime.get_run,uid,tenant_id,run_id)
 
+class SitePublish(BaseModel):
+    artifact_id: str = Field(min_length=1, max_length=64)
+    slug: str = Field(min_length=3, max_length=40)
+
+@app.get("/api/tenants/{tenant_id}/sites")
+def list_sites(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(sites.list_sites,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/sites",status_code=201)
+def publish_site(tenant_id:str,body:SitePublish,uid=Depends(current_user)):
+    try:
+        return erp_call(sites.publish,uid,tenant_id,body.artifact_id,body.slug)
+    except FileExistsError as exc:
+        raise HTTPException(409,str(exc))
+
+@app.delete("/api/tenants/{tenant_id}/sites/{slug}")
+def unpublish_site(tenant_id:str,slug:str,uid=Depends(current_user)):
+    return erp_call(sites.unpublish,uid,tenant_id,slug)
+
+@app.post("/api/tenants/{tenant_id}/artifacts/{artifact_id}/preview-token")
+def site_preview_token(tenant_id:str,artifact_id:str,uid=Depends(current_user)):
+    return erp_call(sites.preview_token,uid,tenant_id,artifact_id)
+
+@app.get("/api/sites/config")
+def sites_config():
+    domain=os.environ.get("AADHI_SITES_DOMAIN","").strip().lower()
+    return {"subdomain":domain or None}
+
+@app.get("/sites/{slug}",include_in_schema=False)
+def site_root(slug:str):
+    return RedirectResponse(f"/sites/{slug}/",status_code=308)
+
+@app.get("/sites/{slug}/{path:path}",include_in_schema=False)
+def site_page(slug:str,path:str):
+    return _site_response(lambda: sites.site_file(slug,path))
+
+@app.get("/preview/{tenant_id}/{token}/{path:path}",include_in_schema=False)
+def site_preview(tenant_id:str,token:str,path:str):
+    return _site_response(lambda: sites.preview_file(tenant_id,token,path))
+
+@app.get("/builder",include_in_schema=False)
 @app.get("/erp",include_in_schema=False)
 @app.get("/ai-hub",include_in_schema=False)
 @app.get("/app",include_in_schema=False)

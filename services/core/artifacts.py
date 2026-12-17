@@ -91,7 +91,7 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
         if restore:
             change_request="Restored this source bundle as a new version"
         else:
-            if len(base["files"].encode("utf-8"))>24000:
+            if len(base["files"].encode("utf-8"))>_revision_limit():
                 raise ValueError("Source bundle exceeds the revision context limit")
             files=revise_source(files,change_request)
     payload=base["files"] if restore else json.dumps(validate_files(files),sort_keys=True)
@@ -111,6 +111,11 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
             db.execute("INSERT INTO artifact_revisions VALUES (?,?,?)",(aid,base_id,change_request))
             _write_validation(db,tenant,aid,digest,validation_code)
     return {"id":aid,"digest":digest,"status":"untrusted_source"}
+
+def _revision_limit():
+    import os
+    large=os.environ.get("AADHI_FACTORY_MODEL") or os.environ.get("AADHI_AI_PROVIDER")=="anthropic"
+    return int(os.environ.get("AADHI_FACTORY_REVISION_LIMIT", "200000" if large else "24000"))
 
 def get(uid,tenant,aid):
     with connection() as db:
