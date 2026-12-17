@@ -48,7 +48,7 @@ DESIGN_RULES = (
     "where they make sense, persist data in localStorage, and seed realistic sample data on first run so the app "
     "looks alive. Include a dashboard or summary view with live counts computed from the data. Use only relative "
     "links between your files; do not load anything from the internet (no CDNs, web fonts or remote images); "
-    "no secrets, no tracking, no network calls. Keep the total source under 150 KB."
+    "no secrets, no tracking, no network calls. No placeholders, stubs or TODO comments: every feature you show must be fully implemented. Keep the total source under 150 KB."
 )
 
 def blueprint(requirement, model_call=generate):
