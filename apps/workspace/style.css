@@ -1000,3 +1000,6 @@ button:hover:not(:disabled){border-color:var(--gold)}
 :root[data-theme=dark] .at-status[data-tone=info]{color:#93c5fd;background:rgba(96,165,250,.1);border-color:rgba(96,165,250,.35)}
 .at-runs{display:flex;gap:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .at-runs [data-bad=true]{color:#f87171;font-weight:700}
+.at,.at>*,.at .erp-step{min-width:0;max-width:100%}
+.at-table-wrap{max-width:100%;position:relative}
+@media(max-width:600px){.at-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.at-tile strong{font-size:1.6rem}}
