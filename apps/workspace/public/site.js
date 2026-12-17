@@ -32,7 +32,7 @@
   const button=form.querySelector('button[type=submit]');
   button.disabled=true;msg.className='form-msg';msg.textContent='Sending…';
   try{
-   const r=await fetch(window.aadhiWorkspace+'/api/access-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,kind,...(extra||{})})});
+   const r=await fetch('/api/access-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,kind,...(extra||{})})});
    if(r.status===429)throw Error('Too many requests. Please try again in a few minutes.');
    if(!r.ok){const b=await r.json().catch(()=>({}));throw Error(typeof b.detail==='string'?b.detail:'Please check the form and try again.');}
    form.reset();msg.className='form-msg ok';msg.textContent='Thank you. We have your request and will be in touch within one business day.';

@@ -196,3 +196,6 @@ figure.shot{margin:0}
 .band-title{font-size:clamp(28px,4vw,40px);line-height:1.12;margin:10px 0 14px;letter-spacing:-.025em}
 .opt{color:var(--dim);font-weight:500}
 .note.flat{margin:0}
+.btn svg{width:18px;height:18px;flex:none}
+.menu-toggle svg{width:22px;height:22px}
+.logo sup{align-self:flex-start;margin-top:6px}

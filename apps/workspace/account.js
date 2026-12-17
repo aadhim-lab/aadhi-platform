@@ -33,7 +33,7 @@ async function api(path,method='GET',body){
  return response.status===204?null:response.json();
 }
 window.aadhiSession={api:(path,method,body)=>api(path,method,body),tenant:()=>$('tenant').value,role:()=>$('tenant').selectedOptions[0]?.dataset.role||'',signedIn:()=>Boolean(token)};
-function reset(){document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:null}));generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+function reset(){try{sessionStorage.removeItem('aadhi-session-token');}catch{}document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:null}));generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
  document.dispatchEvent(new Event('aadhi-tenant'));
@@ -1449,11 +1449,23 @@ form('join-team',async body=>{
  $('tenant').focus();
  await refresh();
 });
+const sessionKey='aadhi-session-token';
+async function openSession(focus){
+ await loadOrganizations();
+ $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='Signed in. Tasks are saved as drafts.';if(focus)$('tenant').focus();await refresh();
+}
 form('login',async body=>{
  const result=await api('login','POST',body);token=result.access_token;
- try{await loadOrganizations();
- $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='Signed in. Tasks are saved as drafts.';$('tenant').focus();await refresh();}catch(err){reset();throw err;}
+ try{sessionStorage.setItem(sessionKey,token);}catch{}
+ try{await openSession(true);}catch(err){reset();throw err;}
 });
+// Keep the sign-in for this browser tab across reloads and direct links (cleared on sign-out or expiry).
+(async()=>{
+ let saved=null;try{saved=sessionStorage.getItem(sessionKey);}catch{}
+ if(!saved||token)return;
+ token=saved;
+ try{await openSession(false);}catch{reset();}
+})();
 form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');const draft=await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);
  if(selectedAgent)draftAgents.set(draft.id,selectedAgent);
  selectedAgent='';$('draft-agent').textContent='';$('description').placeholder='Describe the work you want to do';await refresh();});

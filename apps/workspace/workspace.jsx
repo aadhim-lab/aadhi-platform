@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ErpAgent} from './erp.jsx';
 import {AppBuilder} from './builder.jsx';
+import {Marketplace} from './marketplace.jsx';
 
 const iconPaths = {
   "home": "M3 10l9-7 9 7M5 9v11h5v-6h4v6h5V9",
@@ -15,6 +16,7 @@ const iconPaths = {
   "runs": "M3 12h4l3-6 4 12 3-6h4",
   "team": "M14 19v-2c0-2-2-3-5-3s-5 1-5 3v2M16 14c2 0 4 1 4 3v2M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM16 5a3 3 0 0 1 0 6",
   "erp": "M4 20V9l8-5 8 5v11M9 20v-6h6v6M4 12h16",
+  "shop": "M4 7h16l-1.5 12h-13zM9 7a3 3 0 0 1 6 0",
   "agent": "M6 7h12v12H6zM12 4v3M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4",
   "plug": "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"
 };
@@ -28,12 +30,13 @@ function Icon({name, className}) {
 
 const navigationGroups = [
   ['Workspace', [
-    ['/', 'Overview', 'home'], ['/app', 'Workspace', 'workspace', '/app', true],
+    ['/overview', 'Overview', 'home'], ['/app', 'Workspace', 'workspace', '/app', true],
     ['/browser', 'AI Browser', 'browser'], ['/ai-hub', 'AI Hub', 'hub', '/ai-hub', true],
   ]],
   ['Agents', [
     ['/erp', 'ERP Agent', 'erp', '/erp', true],
     ['/builder', 'App Builder', 'factory', '/builder', true],
+    ['/marketplace', 'Marketplace', 'shop', '/marketplace', true],
   ]],
   ['Build', [
     ['/agents', 'Agent Studio', 'agents'], ['/automation', 'Tasks & schedules', 'schedule', '/tasks', true],
@@ -254,3 +257,4 @@ createRoot(document.getElementById('workspace-sidebar')).render(<Navigation />);
 createRoot(document.getElementById('studio-root')).render(<Studio />);
 createRoot(document.getElementById('erp-root')).render(<ErpAgent />);
 createRoot(document.getElementById('builder-root')).render(<AppBuilder />);
+createRoot(document.getElementById('marketplace-root')).render(<Marketplace />);
