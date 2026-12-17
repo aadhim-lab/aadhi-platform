@@ -671,7 +671,7 @@ main h1,main h2{line-height:1.18}
 .erp-step[data-done=true]{border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
 .erp-step-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .erp-step-head h2{font-size:1.15rem;flex:1}
-.erp-step-number{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--accent);color:var(--bg);font-weight:800}
+.erp-step-number{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--gold,var(--accent));color:#141005;font-weight:800}
 .erp-step[data-done=true] .erp-step-number{background:var(--good)}
 .erp button{font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px 16px;background:var(--panel);color:var(--ink);font-weight:600}
 .erp .erp-primary{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:700}
@@ -793,3 +793,33 @@ main h1,main h2{line-height:1.18}
 .builder-live a{font-weight:700;overflow-wrap:anywhere}
 .erp .studio-view-switch button{min-height:36px;padding:6px 14px}
 .erp .studio-view-switch button[aria-pressed=true]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+
+/* ==========================================================================
+   AADHI brand theme (design pack 2026-12-09): deep navy surfaces, gold primary.
+   Loaded last so it overrides earlier per-page gradients.
+   ========================================================================== */
+:root{--gold:#f2b51d;--gold-strong:#ffc83d;--gold-ink:#141005;--navy-0:#050913;--navy-1:#0a1020;--navy-2:#0f172b;--navy-3:#16203a;--accent:#8a5a00;--focus:#b57900}
+:root[data-theme=dark]{--bg:#070c18;--panel:#0d1426;--line:#1f2a44;--ink:#eef1f8;--muted:#a3aec6;--accent:#f2b51d;--focus:#ffc83d}
+:focus-visible{outline-color:var(--focus)}
+body{-webkit-font-smoothing:antialiased}
+header{backdrop-filter:none}
+:root[data-theme=dark] header{background:var(--navy-1)}
+:root[data-theme=dark] .layout>aside,:root[data-theme=dark] aside{background:var(--navy-1)}
+nav a[aria-current="page"],:root[data-theme=dark] nav a[aria-current="page"]{background:var(--gold);color:var(--gold-ink)}
+nav a[aria-current="page"] svg{color:inherit}
+/* Primary actions: gold fill, dark text */
+.cta,.landing .cta,.workspace-welcome .cta,.factory-heading .cta,.factory-rail .cta,.workspace-dashboard-header .cta,.studio-reference-header .cta,.automation-masthead .cta,.panel form button,.erp .erp-primary{background:var(--gold);border-color:var(--gold);color:var(--gold-ink);font-weight:700}
+.cta:hover,.erp .erp-primary:hover:not(:disabled),.panel form button:hover:not(:disabled){background:var(--gold-strong);filter:none}
+button:hover:not(:disabled){border-color:var(--gold)}
+/* Hero surfaces: calm navy with a single gold glow */
+.hero,.erp-hero{background:radial-gradient(90% 120% at 100% 0%,rgba(242,181,29,.16),rgba(242,181,29,0) 55%),linear-gradient(135deg,#0b1430,#070c1a);color:#fff;border:1px solid #1f2a44}
+.hero-link{color:#ffd76a}
+.cta.hero-ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35)}
+.studio-sections [aria-current=page]{background:var(--gold);color:var(--gold-ink)}
+.erp-bar-fill{background:linear-gradient(90deg,#c98d00,var(--gold))}
+:root[data-theme=dark] .erp{--ai:#ffd76a;--ai-bg:#2a2108;--info:#c7d2fe;--info-bg:#17213f}
+.erp-step-num,.builder-step-num{background:var(--gold);color:var(--gold-ink)}
+:root[data-theme=dark] .browser-viewport{background:radial-gradient(ellipse at 50% 115%,rgba(242,181,29,.22),transparent 60%),#0a1228}
+:root[data-theme=dark] .control-panel,:root[data-theme=dark] .tower-performance,:root[data-theme=dark] .workspace-dashboard-card{background:var(--panel)}
+:root[data-theme=dark] #application-page{--factory-card:#0d1426;--factory-tile:#111a30;--line:#1f2a44;background:transparent}
+.factory-heading .cta,.factory-rail .cta{background:var(--gold)}

@@ -3,13 +3,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import json
 import sqlite3
-from fastapi import FastAPI, Depends, HTTPException, Response
+from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, RedirectResponse
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -23,6 +23,7 @@ async def lifespan(app):
     browser_sessions.initialize()
     erp_agent.initialize()
     sites.initialize()
+    marketplace.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -36,6 +37,13 @@ def _site_host(request):
         if "." not in label and label not in sites.RESERVED:
             return label
     return None
+
+def _host(request):
+    return request.headers.get("host", "").split(":")[0].lower()
+
+def _is_shop_host(request):
+    hosts = os.environ.get("AADHI_SHOP_HOSTS", "aadhi.shop,www.aadhi.shop")
+    return _host(request) in {h.strip().lower() for h in hosts.split(",") if h.strip()}
 
 def _site_response(loader, shim=True):
     try:
@@ -586,6 +594,68 @@ def site_page(slug:str,path:str):
 def site_preview(tenant_id:str,token:str,path:str):
     return _site_response(lambda: sites.preview_file(tenant_id,token,path))
 
+class AccessRequest(BaseModel):
+    kind: str = Field(default="demo", max_length=20)
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=254)
+    company: str = Field(min_length=1, max_length=160)
+    interest: str = Field(default="", max_length=80)
+    message: str = Field(default="", max_length=2000)
+    website: str = Field(default="", max_length=200)
+
+@app.get("/api/marketplace/packages")
+def marketplace_catalogue():
+    return marketplace.catalogue()
+
+@app.get("/api/marketplace/packages/{package_id}")
+def marketplace_package(package_id:str):
+    return erp_call(marketplace.package,package_id)
+
+@app.get("/api/tenants/{tenant_id}/marketplace/installs")
+def marketplace_installs(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(marketplace.installed,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/marketplace/installs/{package_id}",status_code=201)
+def marketplace_install(tenant_id:str,package_id:str,uid=Depends(current_user)):
+    return erp_call(marketplace.install,uid,tenant_id,package_id)
+
+@app.delete("/api/tenants/{tenant_id}/marketplace/installs/{package_id}")
+def marketplace_uninstall(tenant_id:str,package_id:str,uid=Depends(current_user)):
+    return erp_call(marketplace.uninstall,uid,tenant_id,package_id)
+
+@app.get("/api/tenants/{tenant_id}/access-requests")
+def access_requests(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(marketplace.list_requests,uid,tenant_id)
+
+@app.post("/api/access-requests",status_code=201)
+def create_access_request(body:AccessRequest,request:Request):
+    client = request.headers.get("x-real-ip") or (request.client.host if request.client else "anonymous")
+    try:
+        return marketplace.request_access(body.model_dump(),client)
+    except OverflowError as exc:
+        raise HTTPException(429,str(exc))
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+
+@app.get("/",include_in_schema=False)
+def public_home(request:Request):
+    if _is_shop_host(request):
+        return FileResponse(ROOT / "apps/workspace/public/marketplace.html")
+    return FileResponse(ROOT / "apps/workspace/public/home.html")
+
+@app.get("/shop",include_in_schema=False)
+def public_shop():
+    return FileResponse(ROOT / "apps/workspace/public/marketplace.html")
+
+@app.get("/privacy",include_in_schema=False)
+@app.get("/terms",include_in_schema=False)
+def legal_page():
+    return FileResponse(ROOT / "apps/workspace/public/legal.html")
+
+@app.get("/overview",include_in_schema=False)
+@app.get("/marketplace",include_in_schema=False)
 @app.get("/builder",include_in_schema=False)
 @app.get("/erp",include_in_schema=False)
 @app.get("/ai-hub",include_in_schema=False)

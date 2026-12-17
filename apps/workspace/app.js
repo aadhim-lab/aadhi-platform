@@ -7,8 +7,7 @@ function applyTheme(value){
 }
 let savedTheme;
 try{savedTheme=localStorage.getItem(themeKey);}catch{}
-applyTheme(savedTheme==='dark'||savedTheme==='light'?savedTheme:
- (window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+applyTheme(savedTheme==='light'?'light':'dark');
 theme.addEventListener('click',()=>{
  const value=root.dataset.theme==='dark'?'light':'dark';
  applyTheme(value);
