@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from typing import Any
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -606,6 +606,10 @@ class AccessRequest(BaseModel):
     message: str = Field(default="", max_length=2000)
     website: str = Field(default="", max_length=200)
 
+@app.get("/api/tenants/{tenant_id}/agent-tower")
+def agent_tower_overview(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(agent_tower.overview,uid,tenant_id,agents(),set(agent_capabilities()["supported"]))
+
 @app.get("/api/marketplace/packages")
 def marketplace_catalogue():
     return marketplace.catalogue()
@@ -817,6 +821,7 @@ def mcp_stream_not_supported():
 
 @app.get("/overview",include_in_schema=False)
 @app.get("/marketplace",include_in_schema=False)
+@app.get("/agent-tower",include_in_schema=False)
 @app.get("/builder",include_in_schema=False)
 @app.get("/erp",include_in_schema=False)
 @app.get("/ai-hub",include_in_schema=False)
