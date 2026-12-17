@@ -17,7 +17,7 @@ platform API + worker (docker, host network) ── shared volume aadhi-platform
 |---|---|
 | `deploy/vps1/deploy.sh` | Backup, fetch code, build, start, health-check, install nginx includes |
 | `deploy/vps1/docker-compose.yml` | `api` (uvicorn, 2 workers) and `worker`, host networking |
-| `deploy/vps1/platform.env.example` | Template for `/etc/aadhi/platform.env` (root-only, never committed) |
+| `deploy/vps1/platform.env.example` | Template for `/etc/aadhi/platform.env` (`root:docker 640`, never committed) |
 | `deploy/vps1/nginx-aadhi-platform.conf` | Upstream + websocket map → `/etc/nginx/conf.d/aadhi-platform.conf` |
 | `deploy/vps1/proxy-platform.inc` | Proxy headers and 330 s timeouts → `/etc/nginx/snippets/aadhi-proxy-platform.inc` |
 
@@ -48,7 +48,11 @@ server {
 ```
 
 Certificates: `sudo certbot --nginx -d aadhi.shop -d www.aadhi.shop --redirect`.
-Renewal runs from certbot's systemd timer.
+Renewal runs from certbot's systemd timer. Caution: when certbot is run for a
+single `*.aadhi.online` subdomain it may attach that certificate to the wildcard
+server block; the wildcard block must keep the `aadhi.online, *.aadhi.online`
+certificate (expires 2027-01-31, renews automatically). `sites-enabled/aadhi`
+is a symlink to `sites-available/aadhi`.
 
 ## Enabling Claude
 
@@ -79,4 +83,4 @@ curl -fsS http://127.0.0.1:18100/api/ready
 
 - The API binds to loopback only; nginx is the only public entry point (ufw allows 22, 80, 443).
 - Ollama on VPS2 accepts connections only from VPS1 (ufw); VPS1 reaches it through an SSH tunnel.
-- `/etc/aadhi/platform.env` is `root:root 600` and holds all secrets.
+- `/etc/aadhi/platform.env` is `root:docker 640` (readable only by root and docker-group operators) and holds all secrets.
