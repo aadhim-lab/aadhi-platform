@@ -65,15 +65,33 @@ export function AgentActions({fixedAgent, embedded}) {
   useEffect(() => { fetch('/api/agent-actions/agents').then(r => r.json()).then(setAgents).catch(() => {}); }, []);
   const list = targets.data || [];
   const chosen = list.find(t => t.connector_id + '|' + t.tool === target);
+  const [picked, setPicked] = useState(false);
+  const bestFor = text => {
+    const words = (text || '').toLowerCase().match(/[a-z]+/g) || [];
+    const stems = words.filter(w => w.length > 3).map(w => w.replace(/(ies|es|s)$/, ''));
+    let best = null, bestScore = 0;
+    for (const t of list) {
+      const title = t.title.toLowerCase();
+      const score = stems.reduce((n, w) => n + (title.includes(w) ? 2 : 0), 0) + (/^(add|new|create)/.test(title) ? 1 : 0) + (t.enabled ? 0.5 : 0);
+      if (score > bestScore) { best = t; bestScore = score; }
+    }
+    return bestScore >= 2 ? best : null;
+  };
   useEffect(() => {
     if (!target && list.length) {
-      const preferred = list.find(t => t.enabled && /customer|lead|contact|client/i.test(t.title)) || list.find(t => t.enabled) || list[0];
+      const preferred = bestFor(suggestionsOf(agent)[0]) || list.find(t => /customer|lead|contact|client/i.test(t.title)) || list.find(t => t.enabled) || list[0];
       setTarget(preferred.connector_id + '|' + preferred.tool);
     }
   }, [list.length]);
+  useEffect(() => {
+    if (picked || !instruction.trim()) return;
+    const match = bestFor(instruction);
+    if (match) setTarget(match.connector_id + '|' + match.tool);
+  }, [instruction]);
   const live = draft && (history.data || []).find(a => a.id === draft.id);
   const current = live || draft;
-  const suggestions = (agents.find(a => a.id === agent)?.suggestions) || [];
+  function suggestionsOf(id) { return (agents.find(a => a.id === id)?.suggestions) || []; }
+  const suggestions = suggestionsOf(agent);
 
   async function enable() {
     setBusy('enable'); setError('');
@@ -114,7 +132,7 @@ export function AgentActions({fixedAgent, embedded}) {
       <div className="ax-panel-head"><h2>{embedded ? 'Act in your connected system' : 'Give an agent work'}</h2></div>
       <div className="ax-grid-2">
         {!fixedAgent && <label>Agent<select value={agent} onChange={e => setAgent(e.target.value)}>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
-        <label>System and action<select value={target} onChange={e => setTarget(e.target.value)} required>
+        <label>System and action<select value={target} onChange={e => { setTarget(e.target.value); setPicked(true); }} required>
           {Object.entries(grouped).map(([name, tools]) => <optgroup key={name} label={name}>
             {tools.map(t => <option key={t.tool} value={t.connector_id + '|' + t.tool}>{t.title}{t.enabled ? '' : ' (not enabled yet)'}</option>)}
           </optgroup>)}

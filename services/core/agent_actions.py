@@ -152,13 +152,28 @@ def _fallback_value(name, spec, index, rnd, place=None):
     return ""
 
 
-def _fallback(fields, count, seed):
+def _required_default(name, spec, index):
+    key = name.lower().strip("[]")
+    options = [o for o in spec.get("enum", []) if o not in ("", None)]
+    if options:
+        return options[min(index, len(options) - 1)] if "id" not in key else options[0]
+    if any(k in key for k in ("qty", "quantity", "count", "number", "_no", "rate", "price", "total", "amount", "discount", "vat", "tax", "percent")):
+        return "1"
+    if "date" in key:
+        return time.strftime("%Y-%m-%d")
+    return key.replace("_", " ").strip().title() + f" {index + 1}"
+
+
+def _fallback(fields, count, seed, required=()):
     rnd = random.Random(seed)
     text = str(seed).lower()
     place = next((c for c in CITIES if c[0].lower() in text), None) or next((c for c in CITIES if c[1].lower() in text), None)
     rows = []
     for i in range(count):
         row = {name: _fallback_value(name, spec, i, rnd, place) for name, spec in fields.items()}
+        for name in required:
+            if not row.get(name) and name in fields:
+                row[name] = _required_default(name, fields[name], i)
         rows.append({k: v for k, v in row.items() if v != ""})
     return rows
 
@@ -233,7 +248,7 @@ def create(uid, tenant, body, model_call=None):
             records = []
         if len(records) < count:
             generated_by = "rules" if not records else "model"
-            records += _clean(_fallback(fields, count - len(records), seed=instruction), fields, required)
+            records += _clean(_fallback(fields, count - len(records), seed=instruction, required=required), fields, required)
     if not records:
         raise ValueError("The agent could not prepare records for this form")
     aid = str(uuid.uuid4())
