@@ -1,6 +1,6 @@
 import time
 import logging
-from . import storage, plans, runtime, scheduling
+from . import storage, plans, runtime, scheduling, trading
 
 def main():
     logging.basicConfig(level=logging.INFO)
@@ -8,9 +8,11 @@ def main():
     plans.initialize()
     runtime.initialize()
     scheduling.initialize()
+    trading.initialize()
     while True:
         try:
             scheduling.tick()
+            trading.run_due()
             if not runtime.run_once():
                 time.sleep(2)
         except Exception:

@@ -2,6 +2,7 @@ import os
 import time
 from .storage import connection
 from .identity import require_membership
+from .trading import pending_approvals as pending_trades
 
 def summary(uid,tenant):
     with connection() as db:
@@ -37,6 +38,7 @@ def summary(uid,tenant):
                WHERE p.tenant_id=? AND p.status='requires_review'
                ORDER BY j.created_at DESC,p.id LIMIT 5""",(tenant,)
         )]
+        trade_approvals=pending_trades(db,tenant)
         day=int(time.time()//86400)
         limit=int(os.environ.get("AADHI_ASSISTANT_DAILY_LIMIT","100"))
         if not 1<=limit<=100000:
@@ -46,4 +48,4 @@ def summary(uid,tenant):
         assistant_usage={"used":used,"limit":limit,"remaining":max(0,limit-used),"reset_at":(day+1)*86400}
         succeeded=runs.get("succeeded",0)
         outcomes={"succeeded":succeeded,"decided":succeeded+runs.get("failed",0)}
-        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"attention_runs":attention_runs,"recent_runs":recent_runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"pending_approval_count":pending_approval_count,"scope":"tenant","browser_sessions_include_closed":True}
+        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"attention_runs":attention_runs,"recent_runs":recent_runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"pending_approval_count":pending_approval_count,"pending_trade_approvals":trade_approvals,"scope":"tenant","browser_sessions_include_closed":True}
