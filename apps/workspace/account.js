@@ -1491,10 +1491,10 @@ $('logout').addEventListener('click',async()=>{try{await api('logout','POST');re
 const factoryPage=document.querySelector('#application-page');
 const factorySections=factoryPage.querySelectorAll('.factory-navigation [data-factory-section]');
 const factoryTemplates={
- CRM:'Plan a CRM application for accounts, contacts, leads, opportunities, and pipeline reporting. Define roles and acceptance criteria.',
- ERP:'Plan an ERP application for purchasing, inventory, orders, and financial reporting. Define roles, approvals, and acceptance criteria.',
- Helpdesk:'Plan a helpdesk application for service requests, ticket assignment, SLA tracking, and knowledge articles. Define roles and acceptance criteria.',
- Analytics:'Plan an analytics application for data imports, dashboards, and scheduled reporting. Define data sources, roles, and acceptance criteria.',
+ CRM:['SalesDesk CRM','A sales CRM: companies with industry and city, contacts linked to companies, leads with source and status, opportunities with value, stage (lead, qualified, proposal, negotiation, won, lost) and expected close date on a kanban board, activities (calls, meetings, emails) with due dates, and a dashboard of pipeline value, win rate and deals closing this month.'],
+ ERP:['OpsCore ERP','An ERP for a small manufacturer: suppliers, items with SKU, category, unit cost and reorder level, purchase orders with supplier, amount, status (draft, approved, received, closed) and due date, sales orders with customer, amount and status, invoices with due date and payment status, and a dashboard of stock value, open purchase orders, receivables and orders by month.'],
+ Helpdesk:['ServiceHub','A helpdesk: customers, tickets with subject, priority (low, medium, high, urgent), status (new, open, waiting, resolved), assigned agent, SLA due date and channel on a kanban board, agents with team, knowledge articles with category, and a dashboard of open tickets, SLA breaches and tickets by priority.'],
+ Analytics:['InsightBoard','A business analytics app: data sources with type and refresh schedule, KPIs with target, actual and owner, monthly results per KPI with month and value, reports with audience and frequency, and a dashboard of KPIs on target, results by month and KPIs by owner.'],
 };
 factoryPage.addEventListener('click',event=>{
  const section=event.target.closest('[data-factory-section]');
@@ -1510,13 +1510,10 @@ factoryPage.addEventListener('click',event=>{
  }
  const template=event.target.closest('[data-factory-template]');
  if(!template)return;
- const description=document.getElementById('description');
- if(description.value.trim()&&!window.confirm('Replace the current task description with this template?'))return;
- selectedAgent='';
- document.getElementById('draft-agent').textContent='';
- navigate('/tasks');
- description.value=factoryTemplates[template.dataset.factoryTemplate];
- description.focus();
+ const [name,requirement]=factoryTemplates[template.dataset.factoryTemplate];
+ navigate('/builder');
+ document.dispatchEvent(new CustomEvent('aadhi-builder-idea',{detail:{name,requirement}}));
+ window.scrollTo(0,0);
 });
 
 const workflowTemplates={

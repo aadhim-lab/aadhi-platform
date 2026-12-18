@@ -10,7 +10,7 @@ const TEMPLATES = [
   ['Sales CRM', 'DealFlow', 'A lightweight sales CRM: companies, contacts, deals with value, stage (lead, qualified, proposal, negotiation, won, lost) and expected close date, activities log, a kanban pipeline by stage, and a dashboard of pipeline value and win rate.'],
 ];
 
-const STAGES = ['Designing the app blueprint', 'Writing HTML, CSS and JavaScript', 'Packaging an immutable version'];
+const STAGES = ['Designing the app blueprint', 'Designing screens, data and sample records', 'Packaging an immutable version'];
 
 const slugify = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'my-app';
 const when = seconds => new Date(seconds * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'});
@@ -61,7 +61,13 @@ export function AppBuilder() {
     document.addEventListener('aadhi-session', sync);
     document.addEventListener('aadhi-tenant', sync);
     fetch('/api/sites/config').then(r => r.json()).then(c => setSubdomain(c.subdomain)).catch(() => {});
-    return () => { document.removeEventListener('aadhi-session', sync); document.removeEventListener('aadhi-tenant', sync); clearInterval(timer.current); };
+    const onIdea = event => {
+      const {name: ideaName, requirement: ideaText} = event.detail || {};
+      if (!ideaName || !ideaText) return;
+      setName(ideaName); setRequirement(ideaText); setSlug(slugify(ideaName)); setPlan(null); setError('');
+    };
+    document.addEventListener('aadhi-builder-idea', onIdea);
+    return () => { document.removeEventListener('aadhi-session', sync); document.removeEventListener('aadhi-tenant', sync); document.removeEventListener('aadhi-builder-idea', onIdea); clearInterval(timer.current); };
   }, []);
 
   const loadSites = useCallback(async () => {
