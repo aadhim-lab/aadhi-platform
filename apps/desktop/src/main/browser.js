@@ -2,7 +2,7 @@
 // Aadhi AI Browser: real Chromium tabs embedded in the desktop window, with
 // page reading and safe page actions for the AI assistant. Web pages run in a
 // separate sandboxed session with no access to the app's IPC bridge.
-const {WebContentsView, session, shell} = require('electron');
+const {WebContentsView, session, shell, Menu, clipboard} = require('electron');
 
 const TRACKERS = ['doubleclick.net', 'googlesyndication.com', 'google-analytics.com', 'googletagmanager.com', 'facebook.net/tr', 'connect.facebook.net',
   'scorecardresearch.com', 'adservice.google.com', 'ads.yahoo.com', 'taboola.com', 'outbrain.com', 'criteo.com', 'hotjar.com', 'adnxs.com', 'amazon-adsystem.com'];
@@ -79,12 +79,16 @@ class AiBrowser {
       tab.error = `${description} (${failedUrl})`;
       this.publish();
     });
+    wc.on('found-in-page', (_e, result) => { if (result.finalUpdate) { tab.find = {active: result.activeMatchOrdinal, matches: result.matches}; this.publish(); } });
+    wc.on('context-menu', (_e, params) => this.pageMenu(tab, params));
     wc.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || !(input.control || input.meta)) return;
       const key = input.key.toLowerCase();
       if (key === 't') { event.preventDefault(); this.open('aadhi:start', {newTab: true}); }
       if (key === 'w') { event.preventDefault(); this.close(id); }
       if (key === 'r') { event.preventDefault(); wc.reload(); }
+      if (key === 'd') { event.preventDefault(); this.toggleBookmark(); }
+      if (key === 'f') { event.preventDefault(); this.window.webContents.send('app:event', {type: 'find'}); this.window.webContents.focus(); }
       if (key === 'l') { event.preventDefault(); this.window.webContents.send('app:event', {type: 'focus-address'}); this.window.webContents.focus(); }
     });
     if (url && url !== 'aadhi:start') wc.loadURL(url).catch(() => {});
@@ -151,10 +155,22 @@ class AiBrowser {
       case 'zoom-reset': wc?.setZoomLevel(0); break;
       case 'devtools': wc?.toggleDevTools(); break;
       case 'external': if (/^https?:/.test(wc?.getURL() || '')) shell.openExternal(wc.getURL()); break;
-      case 'find': if (input) wc?.findInPage(String(input)); else wc?.stopFindInPage('clearSelection'); break;
+      case 'find': {
+        const q = typeof input === 'object' && input ? input : {text: input};
+        if (q.text) wc?.findInPage(String(q.text), {forward: q.forward !== false, findNext: Boolean(q.next)});
+        else { wc?.stopFindInPage('clearSelection'); if (tab) tab.find = null; this.publish(); }
+        break;
+      }
       case 'new': this.create('aadhi:start'); break;
       case 'close': this.close(input); break;
       case 'select': this.select(input); break;
+      case 'home': return this.open(this.store.get('browser').homepage || 'aadhi:start').then(() => this.tabsState());
+      case 'bookmark': this.toggleBookmark(); break;
+      case 'bookmarks-bar': this.store.patch({browser: {bookmarksBar: !this.store.get('browser').bookmarksBar}}); this.publish(); break;
+      case 'duplicate': { const t = this.tabs.get(input || this.selected); if (t && t.url !== 'aadhi:start') this.create(t.view.webContents.getURL()); break; }
+      case 'close-others': for (const id of [...this.order]) if (id !== (input || this.selected)) this.close(id); break;
+      case 'reload-tab': this.tabs.get(input)?.view.webContents.reload(); break;
+      case 'print': wc?.print(); break;
       case 'clear-data': return this.session.clearStorageData().then(() => this.session.clearCache()).then(() => ({cleared: true}));
       default: throw new Error('Unknown browser command');
     }
@@ -177,13 +193,52 @@ class AiBrowser {
 
   hideAll() { this.visible = false; this.layout(); }
 
+  bookmarks() { return Array.isArray(this.store.get('browser').bookmarks) ? this.store.get('browser').bookmarks : []; }
+
+  toggleBookmark() {
+    const tab = this.current();
+    const url = tab?.view.webContents.getURL();
+    if (!url || !/^https?:/.test(url)) return false;
+    const list = this.bookmarks();
+    const next = list.some(b => b.url === url) ? list.filter(b => b.url !== url) : [...list, {title: (tab.title || url).slice(0, 80), url}];
+    this.store.patch({browser: {bookmarks: next}});
+    this.publish();
+    return next.some(b => b.url === url);
+  }
+
+  pageMenu(tab, params) {
+    const wc = tab.view.webContents;
+    const send = event => this.window.webContents.send('app:event', event);
+    const items = [];
+    if (params.linkURL && /^https?:/.test(params.linkURL)) items.push(
+      {label: 'Open link in new tab', click: () => this.open(params.linkURL, {newTab: true})},
+      {label: 'Copy link address', click: () => clipboard.writeText(params.linkURL)},
+      {label: 'Ask Aadhi about this link', click: () => send({type: 'ask-ai', text: `Open and summarise this link: ${params.linkURL}`})}, {type: 'separator'});
+    if (params.selectionText) items.push(
+      {label: 'Copy', role: 'copy'},
+      {label: `Ask Aadhi about "${params.selectionText.trim().slice(0, 24)}${params.selectionText.trim().length > 24 ? '…' : ''}"`, click: () => send({type: 'ask-ai', text: `Explain this from the page:\n\n"${params.selectionText.slice(0, 3000)}"`})},
+      {label: `Search the web for "${params.selectionText.trim().slice(0, 24)}"`, click: () => this.open(params.selectionText.slice(0, 200), {newTab: true})}, {type: 'separator'});
+    if (params.isEditable) items.push({role: 'undo'}, {role: 'redo'}, {type: 'separator'}, {role: 'cut'}, {role: 'copy'}, {role: 'paste'}, {role: 'selectAll'}, {type: 'separator'});
+    if (params.mediaType === 'image' && params.srcURL) items.push({label: 'Open image in new tab', click: () => this.open(params.srcURL, {newTab: true})}, {label: 'Copy image address', click: () => clipboard.writeText(params.srcURL)}, {type: 'separator'});
+    if (!params.linkURL && !params.selectionText && !params.isEditable) items.push(
+      {label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack()},
+      {label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward()},
+      {label: 'Reload', click: () => wc.reload()}, {type: 'separator'},
+      {label: 'Summarise this page with Aadhi', click: () => send({type: 'ask-ai', text: 'Summarise this page in a few bullet points, then give the key takeaway.'})},
+      {label: 'Print…', click: () => wc.print()}, {type: 'separator'});
+    items.push({label: 'Inspect', click: () => wc.inspectElement(params.x, params.y)});
+    Menu.buildFromTemplate(items).popup({window: this.window});
+  }
+
   tabsState() {
-    return {selected: this.selected, blocked: this.blocked, tabs: this.order.map(id => {
+    const settings = this.store.get('browser');
+    const bookmarks = this.bookmarks();
+    return {selected: this.selected, blocked: this.blocked, bookmarks, bookmarksBar: settings.bookmarksBar !== false, tabs: this.order.map(id => {
       const tab = this.tabs.get(id);
       const wc = tab.view.webContents;
       return {id, title: tab.url === 'aadhi:start' ? 'New tab' : (tab.title || tab.url), url: tab.url === 'aadhi:start' ? '' : (wc.getURL() || tab.url),
         favicon: tab.favicon, loading: tab.loading, error: tab.error || '', back: wc.navigationHistory.canGoBack(), forward: wc.navigationHistory.canGoForward(),
-        secure: /^https:/.test(wc.getURL() || '')};
+        secure: /^https:/.test(wc.getURL() || ''), bookmarked: bookmarks.some(b => b.url === wc.getURL()), zoom: Math.round(100 * Math.pow(1.2, wc.getZoomLevel())), find: tab.find || null};
     })};
   }
 

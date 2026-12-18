@@ -252,6 +252,54 @@ app.whenReady().then(async () => {
     'browser:state': () => browser.tabsState(),
     'browser:read': () => browser.readPage(),
     'browser:screenshot': () => browser.screenshot(),
+    'browser:menu': ({x, y}) => {
+      const st = browser.tabsState();
+      const tab = st.tabs.find(t => t.id === st.selected);
+      const ui = type => () => send('app:event', {type});
+      const cmd = name => () => { try { const r = browser.command(name); if (r?.catch) r.catch(() => {}); } catch {} };
+      Menu.buildFromTemplate([
+        {label: 'New tab', accelerator: 'CmdOrCtrl+T', click: cmd('new')},
+        {type: 'separator'},
+        {label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: ui('downloads')},
+        {label: tab?.bookmarked ? 'Remove bookmark' : 'Bookmark this tab', accelerator: 'CmdOrCtrl+D', enabled: Boolean(tab?.url), click: cmd('bookmark')},
+        {label: 'Show bookmarks bar', type: 'checkbox', checked: st.bookmarksBar, accelerator: 'CmdOrCtrl+Shift+B', click: cmd('bookmarks-bar')},
+        {type: 'separator'},
+        {label: `Zoom  (${tab?.zoom || 100}%)`, submenu: [
+          {label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: cmd('zoom-in')}, {label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: cmd('zoom-out')}, {label: 'Reset', accelerator: 'CmdOrCtrl+0', click: cmd('zoom-reset')}]},
+        {label: 'Print…', accelerator: 'CmdOrCtrl+P', enabled: Boolean(tab?.url), click: cmd('print')},
+        {label: 'Find…', accelerator: 'CmdOrCtrl+F', enabled: Boolean(tab?.url), click: ui('find')},
+        {label: 'Ask Aadhi about this page', enabled: Boolean(tab?.url), click: () => send('app:event', {type: 'ask-ai', text: 'Summarise this page in a few bullet points, then give the key takeaway.'})},
+        {type: 'separator'},
+        {label: 'More tools', submenu: [
+          {label: 'Open in system browser', enabled: Boolean(tab?.url), click: cmd('external')},
+          {label: 'Clear browsing data…', click: async () => {
+            const {response} = await dialog.showMessageBox(window, {type: 'question', buttons: ['Clear data', 'Cancel'], defaultId: 1, cancelId: 1, message: 'Clear cookies, cache and site data for the Aadhi browser?'});
+            if (response === 0) { await browser.command('clear-data'); send('app:event', {type: 'toast', text: 'Browsing data cleared'}); }
+          }},
+          {label: 'Developer tools', accelerator: 'CmdOrCtrl+Shift+I', click: cmd('devtools')}]},
+        {label: `${st.blocked || 0} trackers blocked this session`, enabled: false},
+        {type: 'separator'},
+        {label: 'Settings', click: ui('settings')},
+      ]).popup({window, x: Math.round(x), y: Math.round(y)});
+      return true;
+    },
+    'browser:tab-menu': ({id, x, y}) => {
+      const cmd = (name, input) => () => { try { browser.command(name, input); } catch {} };
+      Menu.buildFromTemplate([
+        {label: 'New tab to the right', click: cmd('new')},
+        {type: 'separator'},
+        {label: 'Reload', click: cmd('reload-tab', id)},
+        {label: 'Duplicate', click: cmd('duplicate', id)},
+        {type: 'separator'},
+        {label: 'Close', click: cmd('close', id)},
+        {label: 'Close other tabs', click: cmd('close-others', id)},
+      ]).popup({window, x: Math.round(x), y: Math.round(y)});
+      return true;
+    },
+    'window:overlay': ({color, symbolColor}) => {
+      if (process.platform !== 'darwin' && /^#[0-9a-f]{6}$/i.test(color) && /^#[0-9a-f]{6}$/i.test(symbolColor)) window.setTitleBarOverlay({color, symbolColor, height: 40});
+      return true;
+    },
 
     'downloads:list': () => [...downloads.values()].map(({item: _i, ...rest}) => rest).reverse(),
     'downloads:open': id => { const d = downloads.get(id); if (d?.path) shell.openPath(d.path); return true; },

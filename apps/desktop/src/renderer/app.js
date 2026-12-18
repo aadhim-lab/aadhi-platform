@@ -154,7 +154,8 @@ function renderConnection() {
 async function refreshInfo() {
   state.info = await api('app:info');
   state.settings = state.info.settings;
-  document.documentElement.dataset.theme = state.settings.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : state.settings.theme;
+  const theme = state.settings.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : state.settings.theme;
+  if (document.documentElement.dataset.theme !== theme || !state.overlaySynced) { document.documentElement.dataset.theme = theme; state.overlaySynced = true; setChromeOverlay(); }
   renderConnection();
 }
 
@@ -382,94 +383,207 @@ function syncBrowserBounds() {
   api('browser:bounds', {bounds: {x: r.left, y: r.top, width: r.width, height: r.height}, visible: state.overlays === 0});
 }
 
+// Chrome-style toolbar icons (24px viewBox).
+const ICON_PATHS = {
+  back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+  forward: 'M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z',
+  reload: 'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
+  close: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+  home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+  star: 'M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z',
+  starFill: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+  download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
+  more: 'M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+  add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+  lock: 'M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-6 9a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm3.1-9H8.9V6a3.1 3.1 0 0 1 6.2 0v2z',
+  info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z',
+  search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z',
+  sparkle: 'M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z',
+  globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 17.93A8 8 0 0 1 4.21 10.21L9 15v1a2 2 0 0 0 2 2v1.93zm6.9-2.54A2 2 0 0 0 16 16h-1v-3a1 1 0 0 0-1-1H8v-2h2a1 1 0 0 0 1-1V7h2a2 2 0 0 0 2-2v-.41A8 8 0 0 1 17.9 17.39z',
+  up: 'M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z',
+  down: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z',
+};
+function icon(name, size = 18) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', size); svg.setAttribute('height', size); svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', ICON_PATHS[name]); path.setAttribute('fill', 'currentColor');
+  svg.append(path);
+  return svg;
+}
+const hostOf = url => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
+const faviconFor = url => { try { return new URL(url).origin + '/favicon.ico'; } catch { return ''; } };
+
 async function viewBrowser(main) {
-  const tabstrip = h('div', {class: 'tabstrip'});
-  const address = h('input', {placeholder: 'Search or enter an address', 'aria-label': 'Address', spellcheck: 'false'});
-  const lock = h('span', {class: 'faint'}, '⌕');
-  const back = h('button', {class: 'icon-btn', title: 'Back (Alt+←)', onclick: () => api('browser:command', {name: 'back'})}, '←');
-  const fwd = h('button', {class: 'icon-btn', title: 'Forward', onclick: () => api('browser:command', {name: 'forward'})}, '→');
-  const reload = h('button', {class: 'icon-btn', title: 'Reload (Ctrl+R)', onclick: () => api('browser:command', {name: 'reload'})}, '↻');
-  const aiToggle = h('button', {class: 'btn sm primary', onclick: () => { state.aiPanel = !state.aiPanel; renderPanel(); requestAnimationFrame(syncBrowserBounds); }}, '✦ Aadhi AI');
-  const menu = h('button', {class: 'icon-btn', title: 'More', onclick: () => browserMenu()}, '⋯');
+  document.body.classList.add('browsing');
+  const tabstrip = h('div', {class: 'tabstrip', role: 'tablist'});
+  $('.titlebar').insertBefore(tabstrip, $('#palette-open'));
+  const tbtn = (name, title, onclick, extra = {}) => h('button', {class: 'tb-btn', title, 'aria-label': title, onclick, ...extra}, icon(name));
+  const address = h('input', {placeholder: 'Search or type a web address', 'aria-label': 'Address and search bar', spellcheck: 'false'});
+  const siteInfo = h('span', {class: 'site-info'});
+  const back = tbtn('back', 'Back (Alt+Left)', () => api('browser:command', {name: 'back'}));
+  const fwd = tbtn('forward', 'Forward (Alt+Right)', () => api('browser:command', {name: 'forward'}));
+  const reload = tbtn('reload', 'Reload (Ctrl+R)', () => api('browser:command', {name: reload.dataset.loading ? 'stop' : 'reload'}));
+  const home = tbtn('home', 'Home', () => api('browser:command', {name: 'home'}));
+  const star = h('button', {class: 'omni-btn', title: 'Bookmark this tab (Ctrl+D)', onclick: () => api('browser:command', {name: 'bookmark'})}, icon('star', 18));
+  const zoomBadge = h('button', {class: 'omni-btn zoom', title: 'Reset zoom', hidden: true, onclick: () => api('browser:command', {name: 'zoom-reset'})});
+  const aiToggle = h('button', {class: 'tb-btn ai', title: 'Aadhi AI side panel', 'aria-label': 'Aadhi AI side panel', onclick: () => { state.aiPanel = !state.aiPanel; renderPanel(); requestAnimationFrame(syncBrowserBounds); }}, icon('sparkle'), h('span', {}, 'Aadhi AI'));
+  const dl = tbtn('download', 'Downloads (Ctrl+J)', () => showDownloads());
+  const menu = tbtn('more', 'Customize and control Aadhi Browser', e => { const r = e.currentTarget.getBoundingClientRect(); api('browser:menu', {x: r.left, y: r.bottom + 4}); });
+  const progress = h('div', {class: 'load-bar'});
+  const bookmarksBar = h('div', {class: 'bookmarks-bar'});
+  const findInput = h('input', {placeholder: 'Find in page', 'aria-label': 'Find in page'});
+  const findCount = h('span', {class: 'faint small'});
+  const findBar = h('div', {class: 'find-bar', hidden: true}, icon('search', 16), findInput, findCount,
+    h('button', {class: 'tb-btn sm', title: 'Previous', onclick: () => doFind(false, true)}, icon('up')),
+    h('button', {class: 'tb-btn sm', title: 'Next', onclick: () => doFind(true, true)}, icon('down')),
+    h('button', {class: 'tb-btn sm', title: 'Close find bar (Esc)', onclick: () => closeFind()}, icon('close')));
   const viewport = h('div', {class: 'viewport'});
   browserViewport = viewport;
   const panelHost = h('div', {style: {display: 'contents'}});
-  main.append(h('div', {class: 'browser'}, tabstrip,
-    h('div', {class: 'toolbar'}, back, fwd, reload,
-      h('form', {class: 'omnibox', onsubmit: e => { e.preventDefault(); api('browser:open', {url: address.value}).catch(fail); address.blur(); }}, lock, address),
-      h('button', {class: 'icon-btn', title: 'Downloads', onclick: () => showDownloads()}, '↓'), menu, aiToggle),
+  main.append(h('div', {class: 'browser'},
+    h('div', {class: 'toolbar'}, back, fwd, reload, home,
+      h('form', {class: 'omnibox', onsubmit: e => { e.preventDefault(); if (!address.value.trim()) return; api('browser:open', {url: address.value}).catch(fail); address.blur(); }}, siteInfo, address, zoomBadge, star),
+      aiToggle, dl, menu, progress),
+    bookmarksBar, findBar,
     h('div', {class: 'browser-body'}, viewport, panelHost)));
+
+  function doFind(forward = true, next = false) {
+    const text = findInput.value;
+    if (text) api('browser:command', {name: 'find', input: {text, forward, next}});
+    else findCount.textContent = '';
+  }
+  function openFind() { findBar.hidden = false; requestAnimationFrame(syncBrowserBounds); findInput.focus(); findInput.select(); }
+  function closeFind() { findBar.hidden = true; findInput.value = ''; findCount.textContent = ''; api('browser:command', {name: 'find', input: ''}); requestAnimationFrame(syncBrowserBounds); }
+  findInput.addEventListener('input', () => doFind(true, false));
+  findInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doFind(!e.shiftKey, true); } if (e.key === 'Escape') closeFind(); });
 
   let pane = null;
   function renderPanel() {
     pane?.destroy();
     pane = null;
     panelHost.replaceChildren();
-    aiToggle.className = 'btn sm ' + (state.aiPanel ? 'primary' : '');
+    aiToggle.classList.toggle('on', state.aiPanel);
     if (!state.aiPanel) return;
     pane = chatPane({conversationId: state.browserChatId, compact: true, includePage: true, onNew: id => { state.browserChatId = id; }});
     panelHost.append(h('aside', {class: 'ai-panel'},
       h('div', {class: 'head'}, h('img', {src: 'assets/mark.png', alt: '', style: {height: '20px'}}), h('b', {}, 'Aadhi AI'), h('span', {class: 'spacer'}),
         h('button', {class: 'btn sm ghost', title: 'New conversation', onclick: () => { state.browserChatId = null; renderPanel(); }}, '＋ New'),
-        h('button', {class: 'icon-btn', title: 'Close panel', onclick: () => { state.aiPanel = false; renderPanel(); requestAnimationFrame(syncBrowserBounds); }}, '×')),
-      h('div', {class: 'actions'}, BROWSER_ACTIONS.map(([label, text]) => h('button', {class: 'btn sm', onclick: () => {
-        pane.el.querySelector('input[type=checkbox]').checked = true;
-        pane.send(text);
-      }}, label))),
+        h('button', {class: 'tb-btn sm', title: 'Close side panel', onclick: () => { state.aiPanel = false; renderPanel(); requestAnimationFrame(syncBrowserBounds); }}, icon('close', 16))),
+      h('div', {class: 'actions'}, BROWSER_ACTIONS.map(([label, text]) => h('button', {class: 'btn sm', onclick: () => askAi(text)}, label))),
       pane.el));
+  }
+  function askAi(text) {
+    if (!state.aiPanel) { state.aiPanel = true; renderPanel(); requestAnimationFrame(syncBrowserBounds); }
+    const box = pane.el.querySelector('input[type=checkbox]');
+    if (box) box.checked = true;
+    pane.send(text);
   }
   renderPanel();
 
   function render(s) {
     state.browser = s;
-    tabstrip.replaceChildren(...s.tabs.map(t => h('button', {class: 'tab' + (t.id === s.selected ? ' active' : ''), title: t.url || t.title, onclick: () => api('browser:command', {name: 'select', input: t.id}),
-      onauxclick: e => { if (e.button === 1) api('browser:command', {name: 'close', input: t.id}); }},
-      t.loading ? h('span', {class: 'spinner'}) : t.favicon ? h('img', {src: t.favicon, alt: '', onerror: e => e.target.remove()}) : h('span', {}, '◎'),
-      h('span', {}, t.title || 'New tab'),
-      h('span', {class: 'x', title: 'Close tab', onclick: e => { e.stopPropagation(); api('browser:command', {name: 'close', input: t.id}); }}, '×'))),
-      h('button', {class: 'icon-btn', title: 'New tab (Ctrl+T)', onclick: () => api('browser:command', {name: 'new'})}, '+'));
+    const tabs = s.tabs.map(t => {
+      const el = h('div', {class: 'tab' + (t.id === s.selected ? ' active' : ''), role: 'tab', 'aria-selected': String(t.id === s.selected), title: t.title + (t.url ? '\n' + hostOf(t.url) : ''), tabindex: '0',
+        onclick: () => api('browser:command', {name: 'select', input: t.id}),
+        onauxclick: e => { if (e.button === 1) api('browser:command', {name: 'close', input: t.id}); },
+        oncontextmenu: e => { e.preventDefault(); api('browser:tab-menu', {id: t.id, x: e.clientX, y: e.clientY}); }},
+        h('span', {class: 'fav'}, t.loading ? h('span', {class: 'spinner'}) : t.favicon ? h('img', {src: t.favicon, alt: '', onerror: e => e.target.replaceWith(icon('globe', 16))}) : t.url ? icon('globe', 16) : h('img', {src: 'assets/mark.png', alt: ''})),
+        h('span', {class: 'title'}, t.title || 'New tab'),
+        h('button', {class: 'x', title: 'Close tab (Ctrl+W)', 'aria-label': 'Close tab', onclick: e => { e.stopPropagation(); api('browser:command', {name: 'close', input: t.id}); }}, icon('close', 14)));
+      return el;
+    });
+    tabstrip.replaceChildren(...tabs, h('button', {class: 'new-tab', title: 'New tab (Ctrl+T)', 'aria-label': 'New tab', onclick: () => api('browser:command', {name: 'new'})}, icon('add', 18)));
     const tab = s.tabs.find(t => t.id === s.selected);
     if (document.activeElement !== address) address.value = tab?.url || '';
-    lock.textContent = !tab?.url ? '⌕' : tab.secure ? '🔒' : '⚠';
+    siteInfo.replaceChildren(!tab?.url ? icon('search', 16) : tab.secure ? icon('lock', 15) : icon('info', 16));
+    siteInfo.title = !tab?.url ? '' : tab.secure ? 'Connection is secure' : 'Not secure';
+    siteInfo.classList.toggle('insecure', Boolean(tab?.url && !tab.secure));
+    star.replaceChildren(icon(tab?.bookmarked ? 'starFill' : 'star', 18));
+    star.classList.toggle('on', Boolean(tab?.bookmarked));
+    star.hidden = !tab?.url;
+    zoomBadge.hidden = !tab?.url || !tab.zoom || tab.zoom === 100;
+    zoomBadge.textContent = (tab?.zoom || 100) + '%';
     back.disabled = !tab?.back; fwd.disabled = !tab?.forward;
+    reload.replaceChildren(icon(tab?.loading ? 'close' : 'reload'));
+    reload.title = tab?.loading ? 'Stop loading' : 'Reload (Ctrl+R)';
+    if (tab?.loading) reload.dataset.loading = '1'; else delete reload.dataset.loading;
+    progress.classList.toggle('on', Boolean(tab?.loading));
+    findCount.textContent = tab?.find && findInput.value ? `${tab.find.active}/${tab.find.matches}` : '';
+    const showBar = s.bookmarksBar && s.bookmarks.length;
+    bookmarksBar.hidden = !showBar;
+    bookmarksBar.replaceChildren(...(s.bookmarks || []).map(b => h('button', {class: 'bm', title: b.url, onclick: e => api('browser:open', {url: b.url, newTab: e.ctrlKey || e.metaKey}).catch(fail),
+      onauxclick: e => { if (e.button === 1) api('browser:open', {url: b.url, newTab: true}); }},
+      h('img', {src: faviconFor(b.url), alt: '', onerror: e => e.target.replaceWith(icon('globe', 14))}), h('span', {}, b.title || hostOf(b.url)))));
     viewport.replaceChildren();
-    if (tab && !tab.url) viewport.append(startPage());
-    else if (tab?.error) viewport.append(h('div', {class: 'page-error'}, h('div', {}, h('div', {style: {fontSize: '40px'}}, '🌐'), h('h3', {}, 'This page could not be loaded'), h('p', {class: 'small'}, tab.error),
-      h('button', {class: 'btn', onclick: () => api('browser:open', {url: tab.error.match(/\((.*)\)$/)?.[1] || ''})}, 'Try again'))));
+    if (tab && !tab.url) viewport.append(startPage(s));
+    else if (tab?.error) viewport.append(h('div', {class: 'page-error'}, h('div', {}, h('div', {class: 'err-ico'}, icon('globe', 56)), h('h3', {}, 'This site can’t be reached'), h('p', {class: 'small'}, tab.error),
+      h('button', {class: 'btn primary', onclick: () => api('browser:open', {url: tab.error.match(/\((.*)\)$/)?.[1] || ''})}, 'Reload'))));
     requestAnimationFrame(syncBrowserBounds);
   }
-  function startPage() {
-    const q = h('input', {placeholder: 'Search the web or type an address', 'aria-label': 'Search'});
+  function startPage(s) {
+    const q = h('input', {placeholder: 'Search the web or type a URL', 'aria-label': 'Search'});
     const go2 = () => q.value.trim() && api('browser:open', {url: q.value}).catch(fail);
-    q.addEventListener('keydown', e => { if (e.key === 'Enter') go2(); });
-    setTimeout(() => q.focus(), 50);
-    const site = (icon, label, url) => h('button', {onclick: () => api('browser:open', {url})}, h('span', {class: 't-ico'}, icon), label);
+    const ask = () => q.value.trim() && go('chat', {newChat: true, prompt: q.value.trim(), send: true});
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') e.shiftKey ? ask() : go2(); });
+    setTimeout(() => { if (document.activeElement !== address) q.focus(); }, 50);
+    const defaults = [{title: 'Aadhi', url: state.info.workspace.url || 'https://aadhi.online'}, {title: 'DuckDuckGo', url: 'https://duckduckgo.com'}, {title: 'News', url: 'https://news.google.com'},
+      {title: 'GitHub', url: 'https://github.com'}, {title: 'Markets', url: 'https://www.google.com/finance'}, {title: 'Wikipedia', url: 'https://en.wikipedia.org'}, {title: 'YouTube', url: 'https://www.youtube.com'}, {title: 'Gmail', url: 'https://mail.google.com'}];
+    const seen = new Set();
+    const shortcuts = [...(s.bookmarks || []), ...defaults].filter(b => { const k = hostOf(b.url); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
+    const tile = b => h('button', {class: 'shortcut', title: b.url, onclick: () => api('browser:open', {url: b.url}).catch(fail)},
+      h('span', {class: 'sc-ico'}, h('img', {src: faviconFor(b.url), alt: '', onerror: e => { e.target.replaceWith(h('b', {}, (b.title || hostOf(b.url))[0].toUpperCase())); }})),
+      h('span', {class: 'sc-title'}, b.title || hostOf(b.url)));
     return h('div', {class: 'start-page'}, h('div', {class: 'inner'},
-      h('img', {src: 'assets/mark.png', alt: '', style: {height: '56px'}}), h('h2', {}, 'AI-first browsing'),
-      h('div', {class: 'prompt-box'}, q, h('button', {class: 'send', onclick: go2}, '➤')),
-      h('p', {class: 'muted small', style: {marginTop: '14px'}}, 'Open any page and ask Aadhi to summarise, extract data, translate or act on it. Trackers are blocked.'),
-      h('div', {class: 'tiles'},
-        site('⌂', 'Aadhi', state.info.workspace.url || 'https://aadhi.online'), site('🔎', 'DuckDuckGo', 'https://duckduckgo.com'), site('📰', 'News', 'https://news.google.com'),
-        site('🐙', 'GitHub', 'https://github.com'), site('📈', 'Markets', 'https://www.google.com/finance'), site('📚', 'Wikipedia', 'https://en.wikipedia.org'))));
-  }
-  function browserMenu() {
-    const item = (label, fn) => h('button', {class: 'btn', style: {justifyContent: 'flex-start', width: '100%'}, onclick: () => { m.close(); fn(); }}, label);
-    const m = overlay(h('div', {class: 'stack'}, h('h2', {}, 'Browser'),
-      item('🔍  Find on page', async () => { const r = await prompt({title: 'Find on page', fields: [{name: 'q', label: 'Text'}], submit: 'Find'}); if (r?.q) api('browser:command', {name: 'find', input: r.q}); }),
-      item('➕  Zoom in', () => api('browser:command', {name: 'zoom-in'})), item('➖  Zoom out', () => api('browser:command', {name: 'zoom-out'})), item('⟲  Reset zoom', () => api('browser:command', {name: 'zoom-reset'})),
-      item('↗  Open in system browser', () => api('browser:command', {name: 'external'})),
-      item('🛠  Developer tools', () => api('browser:command', {name: 'devtools'})),
-      item('🧹  Clear browsing data', async () => { if (window.confirm('Clear cookies, cache and site data for the Aadhi browser?')) { await api('browser:command', {name: 'clear-data'}); toast('Browsing data cleared', 'ok'); } }),
-      h('p', {class: 'faint small'}, `${state.browser.blocked || 0} trackers blocked this session.`)));
+      h('div', {class: 'ntp-logo'}, h('img', {src: 'assets/mark.png', alt: ''}), h('span', {}, 'Aadhi')),
+      h('div', {class: 'ntp-search'}, icon('search', 20), q,
+        h('button', {class: 'ntp-ai', title: 'Ask Aadhi AI (Shift+Enter)', onclick: ask}, icon('sparkle', 16), 'Ask AI')),
+      h('div', {class: 'shortcuts'}, shortcuts.map(tile)),
+      h('p', {class: 'faint small', style: {marginTop: '26px'}}, `Trackers blocked: ${s.blocked || 0} · Press Enter to search, Shift+Enter to ask Aadhi AI`)));
   }
   address.addEventListener('focus', () => address.select());
+  address.addEventListener('keydown', e => { if (e.key === 'Escape') { address.value = state.browser.tabs.find(t => t.id === state.browser.selected)?.url || ''; address.blur(); } });
+  const keys = e => {
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === 'l') { e.preventDefault(); address.focus(); }
+    if ((e.ctrlKey || e.metaKey) && k === 'f') { e.preventDefault(); openFind(); }
+    if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); api('browser:command', {name: 'bookmark'}); }
+    if ((e.ctrlKey || e.metaKey) && k === 'j') { e.preventDefault(); showDownloads(); }
+    if ((e.ctrlKey || e.metaKey) && k === 'w') { e.preventDefault(); api('browser:command', {name: 'close'}); }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === 'b') { e.preventDefault(); api('browser:command', {name: 'bookmarks-bar'}); }
+    if (e.altKey && e.key === 'ArrowLeft') api('browser:command', {name: 'back'});
+    if (e.altKey && e.key === 'ArrowRight') api('browser:command', {name: 'forward'});
+  };
+  document.addEventListener('keydown', keys);
   const offState = window.aadhi.on('browser:state', render);
   const ro = new ResizeObserver(syncBrowserBounds);
   ro.observe(viewport);
   window.addEventListener('resize', syncBrowserBounds);
-  const offEvent = window.aadhi.on('app:event', e => { if (e.type === 'focus-address') address.focus(); });
-  cleanupView = () => { offState(); offEvent(); ro.disconnect(); pane?.destroy(); browserViewport = null; window.removeEventListener('resize', syncBrowserBounds); api('browser:bounds', {bounds: null, visible: false}); };
+  const offEvent = window.aadhi.on('app:event', e => {
+    if (e.type === 'focus-address') address.focus();
+    if (e.type === 'find') openFind();
+    if (e.type === 'downloads') showDownloads();
+    if (e.type === 'ask-ai' && e.text) askAi(e.text);
+  });
+  setChromeOverlay();
+  cleanupView = () => {
+    offState(); offEvent(); ro.disconnect(); pane?.destroy(); browserViewport = null;
+    document.removeEventListener('keydown', keys);
+    window.removeEventListener('resize', syncBrowserBounds);
+    tabstrip.remove(); document.body.classList.remove('browsing'); setChromeOverlay();
+    api('browser:bounds', {bounds: null, visible: false});
+  };
   render(await api('browser:state'));
+}
+
+// Keep the native window buttons the same colour as the title bar.
+function setChromeOverlay() {
+  const css = getComputedStyle($('.titlebar'));
+  const rgb = css.backgroundColor.match(/\d+/g);
+  if (!rgb) return;
+  const hex = '#' + rgb.slice(0, 3).map(n => Number(n).toString(16).padStart(2, '0')).join('');
+  api('window:overlay', {color: hex, symbolColor: document.documentElement.dataset.theme === 'light' ? '#3c4043' : '#c7cdf5'}).catch(() => {});
 }
 
 function showDownloads() {
@@ -1071,6 +1185,8 @@ async function boot() {
     if (n >= 1 && n <= 9) { const items = NAV.filter(x => x.id); if (items[n - 1]) { e.preventDefault(); go(items[n - 1].id); } }
   });
   window.aadhi.on('app:event', event => {
+    if (event.type === 'toast') toast(event.text, 'ok');
+    if (event.type === 'settings') go('settings');
     if (event.type === 'navigate') {
       if (event.view === 'browser' && state.view === 'browser') return;
       go(event.view, {newChat: event.newChat, prompt: event.prompt});

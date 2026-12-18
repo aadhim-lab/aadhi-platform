@@ -140,6 +140,21 @@ async function main() {
     await page.waitForSelector('.ai-panel .md:has-text("96% on time")', {timeout: 20000});
     await page.waitForTimeout(600);
     await shot('07-browser');
+    // Chrome-style chrome: bookmark star, bookmarks bar, find bar, new tab page.
+    await page.click('.omnibox .omni-btn[title^="Bookmark"]');
+    await page.waitForSelector('.bookmarks-bar .bm:has-text("Supplier")', {timeout: 10000});
+    await page.waitForSelector('.omnibox .omni-btn.on');
+    await page.keyboard.press('Control+f');
+    await page.fill('.find-bar input', 'Steel');
+    await page.waitForFunction(() => /1\/1/.test(document.querySelector('.find-bar')?.textContent || ''), null, {timeout: 10000});
+    await page.keyboard.press('Escape');
+    await page.click('.tabstrip .new-tab');
+    await page.waitForSelector('.start-page .shortcut:has-text("Supplier")', {timeout: 10000});
+    if (await page.locator('.tabstrip .tab').count() !== 2) throw new Error('expected two tabs');
+    await page.waitForTimeout(400);
+    await shot('07b-new-tab');
+    await page.click('.tabstrip .tab.active .x');
+    await page.waitForFunction(() => document.querySelectorAll('.tabstrip .tab').length === 1);
   });
 
   await step('files + code editor save', async () => {
