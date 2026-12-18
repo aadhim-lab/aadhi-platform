@@ -33,6 +33,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
                             expect(logo).to_be_visible()
                             expect(logo).to_have_js_property("complete", True)
                             self.assertGreater(logo.evaluate("(logo) => logo.naturalWidth"), 0)
+                            page.get_by_label("Availability").select_option("")  # the library opens on ready-to-run agents
                             expect(page.locator("#status")).to_have_text("159 of 159 registered roles")
                             expect(page.locator("#agents article")).to_have_count(159)
                             expect(page.get_by_text("Try in workspace", exact=True).first).to_be_visible()
@@ -44,6 +45,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
                             page.reload(wait_until="domcontentloaded")
                             expect(page.locator("html")).to_have_attribute("data-theme","dark")
                             expect(page.locator("#theme")).to_have_attribute("aria-pressed","true")
+                            page.get_by_label("Availability").select_option("")
                             expect(page.locator("#agents article")).to_have_count(159)
                             page.get_by_label("Category").select_option("Core Orchestration")
                             expect(page.locator("#agents article").first.locator("small")).to_have_text("Core Orchestration")

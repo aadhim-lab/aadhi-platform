@@ -1,5 +1,5 @@
-import React, {useState} from 'react';
-import {api, Empty, toMs, useSession, useTenantData, when} from './ui.jsx';
+import React, {useEffect, useState} from 'react';
+import {api, Empty, toMs, useRoute, useSession, useTenantData, when} from './ui.jsx';
 
 const KIND = {plan: 'Plan', agent_run: 'Built agent', action: 'Connected system'};
 
@@ -7,6 +7,8 @@ const KIND = {plan: 'Plan', agent_run: 'Built agent', action: 'Connected system'
 export function ApprovalsInbox({limit, compact, active = true, onChange}) {
   const {tenant, role} = useSession();
   const {data, error, reload} = useTenantData('/approvals', {active, every: 15000});
+  const path = useRoute();
+  useEffect(() => { reload(); }, [path]);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [open, setOpen] = useState('');

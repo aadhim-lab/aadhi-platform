@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {api, useSession, useTenantData, when} from './ui.jsx';
+import {api, useRoute, useSession, useTenantData, when} from './ui.jsx';
 
 const ICON = {approval: '⏳', success: '✓', failure: '!', info: 'i'};
 
@@ -8,6 +8,8 @@ export function NotificationBell() {
   const {data, reload} = useTenantData('/notifications', {every: 20000});
   const [open, setOpen] = useState(false);
   const panel = useRef(null);
+  const path = useRoute();
+  useEffect(() => { reload(); }, [path]);
   useEffect(() => {
     if (!open) return undefined;
     const close = event => { if (panel.current && !panel.current.contains(event.target)) setOpen(false); };
@@ -19,7 +21,9 @@ export function NotificationBell() {
   const unread = data?.unread || 0;
   async function toggle() {
     const next = !open; setOpen(next);
-    if (next && unread) { try { await api(tenant, '/notifications/read', 'POST'); reload(); } catch {} }
+    if (!next) return;
+    try { if (unread) await api(tenant, '/notifications/read', 'POST'); } catch {}
+    reload();
   }
   return <div className="ax-bell" ref={panel}>
     <button type="button" aria-expanded={open} aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} onClick={toggle}>
