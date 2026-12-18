@@ -116,6 +116,7 @@ def request(method, url, *, headers=None, body=None, timeout=DEFAULT_TIMEOUT, re
         conn.request(method, path, body=body, headers={"User-Agent": "AADHI-Connectors/1.0", **(headers or {})})
         response = conn.getresponse()
         response_headers = {k.lower(): v for k, v in response.getheaders()}
+        response_headers["_set_cookies"] = response.msg.get_all("Set-Cookie") or []
         if rpc_id is not None and "text/event-stream" in response_headers.get("content-type", ""):
             return response.status, response_headers, _read_event_stream(response, rpc_id)
         data = response.read(MAX_RESPONSE_BYTES + 1)

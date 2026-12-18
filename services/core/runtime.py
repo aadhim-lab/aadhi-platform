@@ -1,5 +1,6 @@
 """Single-worker preview queue; handlers must be side-effect-free."""
 import json
+import os
 import math
 import statistics
 import time
@@ -76,6 +77,13 @@ def initialize():
         attempts INTEGER NOT NULL DEFAULT 0, available_at REAL NOT NULL,
         lease_until REAL, lease_token TEXT, results TEXT NOT NULL DEFAULT '[]',
         error TEXT)""")
+        if os.environ.get("AADHI_DATABASE_URL"):
+            columns={r["column_name"] for r in db.execute("SELECT column_name FROM information_schema.columns WHERE table_name='execution_queue'")}
+        else:
+            columns={r[1] for r in db.execute("PRAGMA table_info(execution_queue)")}
+        for column in ("enqueued_at","finished_at"):
+            if column not in columns:
+                db.execute(f"ALTER TABLE execution_queue ADD COLUMN {column} BIGINT")
 
 def enqueue(uid,tenant,pid,registry=None):
     registry=registry or factory()
@@ -95,7 +103,7 @@ def enqueue(uid,tenant,pid,registry=None):
         if existing:
             return dict(existing)
         rid=str(uuid.uuid4())
-        db.execute("INSERT INTO execution_queue(id,plan_id,tenant_id,body,available_at) VALUES (?,?,?,?,?)",(rid,pid,tenant,json.dumps(body),time.time()))
+        db.execute("INSERT INTO execution_queue(id,plan_id,tenant_id,body,available_at,enqueued_at) VALUES (?,?,?,?,?,?)",(rid,pid,tenant,json.dumps(body),time.time(),int(time.time()*1000)))
         return {"id":rid,"status":"queued"}
 
 def claim():
@@ -155,11 +163,11 @@ def run_once(registry=None):
         step=row["step"]+1
         status="succeeded" if step==len(body["steps"]) else "queued"
         with connection() as db:
-            db.execute("UPDATE execution_queue SET status=?,step=?,results=?,attempts=0,available_at=?,lease_until=NULL,lease_token=NULL,error=NULL WHERE id=? AND lease_token=? AND status='running'",(status,step,encoded,time.time(),row["id"],row["lease_token"]))
+            db.execute("UPDATE execution_queue SET status=?,step=?,results=?,attempts=0,available_at=?,lease_until=NULL,lease_token=NULL,error=NULL,finished_at=? WHERE id=? AND lease_token=? AND status='running'",(status,step,encoded,time.time(),int(time.time()*1000) if status=="succeeded" else None,row["id"],row["lease_token"]))
     except Exception:
         status="failed" if row["attempts"]>=3 else "queued"
         with connection() as db:
-            db.execute("UPDATE execution_queue SET status=?,available_at=?,lease_until=NULL,lease_token=NULL,error='Capability execution failed' WHERE id=? AND lease_token=?",(status,time.time()+min(60,2**row["attempts"]),row["id"],row["lease_token"]))
+            db.execute("UPDATE execution_queue SET status=?,available_at=?,lease_until=NULL,lease_token=NULL,error='Capability execution failed',finished_at=? WHERE id=? AND lease_token=?",(status,time.time()+min(60,2**row["attempts"]),int(time.time()*1000) if status=="failed" else None,row["id"],row["lease_token"]))
     return True
 
 def list_runs(uid,tenant,*,status=None):

@@ -82,7 +82,7 @@ export function AppBuilder() {
     setBusy('plan'); setError('');
     try {
       const description = `Build a web application named "${name.trim()}". ${requirement.trim()}`;
-      const job = await session().api(base + '/jobs', 'POST', {description});
+      const job = await session().api(base + '/jobs', 'POST', {description, source: 'builder'});
       const created = await session().api(`${base}/jobs/${job.id}/plans`, 'POST', {agent_id: '4'});
       setPlan({...created, description}); setVersions([]); setCurrent(null); setChecks(null); setPreview('');
       setSlug(slugify(name));

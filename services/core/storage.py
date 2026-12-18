@@ -22,6 +22,11 @@ def connection(path=None):
     finally:
         db.close()
 
+def _tables(db):
+    if os.environ.get("AADHI_DATABASE_URL"):
+        return {row["table_name"] for row in db.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='public'")}
+    return {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
 def initialize(path=None):
     with connection(path) as db:
         db.executescript("""
@@ -81,3 +86,12 @@ def initialize(path=None):
         );
         CREATE INDEX IF NOT EXISTS jobs_tenant ON jobs(tenant_id,created_at);
         """)
+        # Jobs created by product agents (ERP Agent, App Builder, ...) are kept out of the task list.
+        columns={row[1] for row in db.execute("PRAGMA table_info(jobs)")} if not os.environ.get("AADHI_DATABASE_URL") else {
+            row["column_name"] for row in db.execute("SELECT column_name FROM information_schema.columns WHERE table_name='jobs'")}
+        if "source" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN source TEXT NOT NULL DEFAULT 'tasks'")
+            if "plans" in _tables(db):
+                db.execute("""UPDATE jobs SET source='erp' WHERE id IN (SELECT job_id FROM plans
+                    WHERE body LIKE '[{"agent_id": "27", "task": "{\\"dataset_id\\"%')""")
+                db.execute("""UPDATE jobs SET source='builder' WHERE description LIKE 'Build a web application named %'""")

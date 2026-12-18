@@ -17,7 +17,9 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from . import connector_catalogue as catalogue
-from . import connector_http, identity, sample_erp, storage
+from . import connector_http, identity, sample_erp, storage, webapp_connector
+
+WEBAPP = "webapp_forms"
 
 PROTOCOL_VERSION = "2025-06-18"
 SUPPORTED_PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
@@ -182,7 +184,7 @@ def _template_tools(template):
 
 def _tools(row):
     template = catalogue.BY_ID.get(row["template"])
-    if row["kind"] == "mcp":
+    if row["kind"] == "mcp" or row["template"] == WEBAPP:
         return json.loads(row["tools"] or "[]")
     return _template_tools(template) if template else []
 
@@ -257,7 +259,7 @@ def get(uid, tenant, cid):
         _role(db, uid, tenant)
         row = _row(db, tenant, cid)
         policy = json.loads(row["tool_policy"] or "{}")
-        tools = [{**t, "enabled": _enabled(policy, t)} for t in _tools(row)]
+        tools = [{**{k: v for k, v in t.items() if k != "form"}, "enabled": _enabled(policy, t)} for t in _tools(row)]
         return {**_public(row), "tools": tools}
 
 
@@ -615,6 +617,12 @@ def test(uid, tenant, cid):
         secret = _decrypt(row["secret"])
         if row["kind"] == "builtin":
             status, message = "ok", "Sandbox ERP is available"
+        elif row["template"] == WEBAPP:
+            username, _, password = secret.partition(":") if row["auth_type"] == "basic" else ("", "", "")
+            tools, server_info = webapp_connector.discover(row["base_url"], username, password)
+            forms = [t["title"] for t in tools if t["access"] == "write"]
+            status, message = "ok", (f"Signed in. Found {len(forms)} data-entry forms: " + ", ".join(forms[:8]) if forms
+                                     else "Signed in, but no data-entry forms were found from the menu.")
         elif row["kind"] == "mcp":
             with MCPClient(row["base_url"], _auth_headers(row, secret)) as client:
                 tools = client.list_tools()
@@ -632,6 +640,8 @@ def test(uid, tenant, cid):
                 status, message = "ok", f"Reachable (HTTP {code})"
     except ConnectorError as exc:
         status, message = ("auth_failed" if "credential" in str(exc) else "error"), str(exc)
+    except webapp_connector.WebAppError as exc:
+        status, message = ("auth_failed" if "Sign-in" in str(exc) else "error"), str(exc)
     except connector_http.EgressError as exc:
         status, message = "error", str(exc)
     except ConnectionError:
@@ -660,7 +670,8 @@ def available_tools(uid, tenant):
         policy = json.loads(row["tool_policy"] or "{}")
         for tool in _tools(row):
             if _enabled(policy, tool) and (tool["access"] == "read" or role in ("owner", "admin")):
-                result.append({"connector_id": row["id"], "connector": row["name"], "kind": row["kind"], **tool})
+                result.append({"connector_id": row["id"], "connector": row["name"], "kind": row["kind"],
+                               **{k: v for k, v in tool.items() if k != "form"}})
     return result
 
 
@@ -696,6 +707,14 @@ def call_tool(uid, tenant, cid, tool_name, arguments, *, channel="workspace"):
         if row["kind"] == "builtin":
             with storage.connection() as db:
                 result = _json_result(sample_erp.call(db, tenant, cid, uid, tool_name, arguments))
+        elif row["template"] == WEBAPP:
+            secret = _decrypt(row["secret"])
+            username, _, password = secret.partition(":") if row["auth_type"] == "basic" else ("", "", "")
+            try:
+                data, is_error = webapp_connector.call(row["base_url"], username, password, tool, arguments)
+            except webapp_connector.WebAppError as exc:
+                raise ConnectorError(str(exc))
+            result = _json_result(data, is_error=is_error)
         elif row["kind"] == "mcp":
             with MCPClient(row["base_url"], _auth_headers(row, _decrypt(row["secret"]))) as client:
                 result = _normalize_mcp_result(client.call_tool(tool_name, arguments))

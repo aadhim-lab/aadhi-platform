@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from typing import Any
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,6 +28,8 @@ async def lifespan(app):
     connectors.initialize()
     mcp_server.initialize()
     agent_builder.initialize()
+    notifications.initialize()
+    agent_actions.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -91,6 +93,7 @@ class Registration(Credentials):
 
 class Draft(BaseModel):
     description: str = Field(min_length=1, max_length=10000)
+    source: str = Field(default="tasks", pattern=r"^(tasks|erp|builder|agent)$")
 
 def current_user(auth: HTTPAuthorizationCredentials = Depends(bearer)):
     uid = identity.authenticate(auth.credentials) if auth else None
@@ -227,16 +230,18 @@ def redeem_invitation(body:RedeemInvitation,uid=Depends(current_user)):
         raise HTTPException(404,"Invitation is invalid or expired")
 
 @app.get("/api/tenants/{tenant_id}/jobs")
-def list_jobs(tenant_id:str,uid=Depends(current_user)):
+def list_jobs(tenant_id:str,source:str="tasks",uid=Depends(current_user)):
+    if source not in ("all",)+jobs.SOURCES:
+        raise HTTPException(422,"Unknown source")
     try:
-        return jobs.list_jobs(uid,tenant_id)
+        return jobs.list_jobs(uid,tenant_id,source=source)
     except PermissionError:
         raise HTTPException(403,"Tenant access denied")
 
 @app.post("/api/tenants/{tenant_id}/jobs",status_code=201)
 def create_job(tenant_id:str,body:Draft,uid=Depends(current_user)):
     try:
-        return {"id":jobs.create_draft(uid,tenant_id,body.description),"status":"draft"}
+        return {"id":jobs.create_draft(uid,tenant_id,body.description,source=body.source),"status":"draft"}
     except PermissionError:
         raise HTTPException(403,"Tenant access denied")
     except ValueError as exc:
@@ -635,6 +640,97 @@ class AccessRequest(BaseModel):
     interest: str = Field(default="", max_length=80)
     message: str = Field(default="", max_length=2000)
     website: str = Field(default="", max_length=200)
+
+def _agent_names():
+    return {str(a["id"]): a["name"] for a in agents()}
+
+
+def _views_call(fn, *args):
+    try:
+        return fn(*args)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc) or "Access denied")
+    except LookupError as exc:
+        raise HTTPException(404, str(exc) or "Not found")
+    except OverflowError as exc:
+        raise HTTPException(429, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc) or "Invalid request")
+
+
+@app.get("/api/tenants/{tenant_id}/activity")
+def tenant_activity(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(platform_views.activity, uid, tenant_id, _agent_names())
+
+
+@app.get("/api/tenants/{tenant_id}/approvals")
+def tenant_approvals(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(platform_views.approvals, uid, tenant_id, _agent_names())
+
+
+class ApprovalDecision(BaseModel):
+    approve: bool
+
+
+@app.post("/api/tenants/{tenant_id}/approvals/{kind}/{item_id}")
+def decide_approval(tenant_id: str, kind: str, item_id: str, body: ApprovalDecision, uid=Depends(current_user)):
+    if kind not in ("plan", "agent_run", "action"):
+        raise HTTPException(404, "Unknown approval type")
+    return _views_call(platform_views.decide, uid, tenant_id, kind, item_id, body.approve)
+
+
+@app.get("/api/tenants/{tenant_id}/notifications")
+def list_notifications(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(notifications.list_for, uid, tenant_id)
+
+
+@app.post("/api/tenants/{tenant_id}/notifications/read")
+def read_notifications(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(notifications.mark_read, uid, tenant_id)
+
+
+@app.get("/api/agent-actions/agents")
+def action_agents():
+    return agent_actions.catalogue()
+
+
+@app.get("/api/tenants/{tenant_id}/agent-actions/targets")
+def action_targets(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(agent_actions.targets, uid, tenant_id, False)
+
+
+class AgentActionRequest(BaseModel):
+    agent: str = Field(default="erp", max_length=40)
+    instruction: str = Field(min_length=3, max_length=2000)
+    connector_id: str = Field(min_length=1, max_length=64)
+    tool: str = Field(min_length=1, max_length=128)
+    count: int | None = Field(default=None, ge=1, le=25)
+    records: list[dict] | None = Field(default=None, max_length=25)
+
+
+@app.post("/api/tenants/{tenant_id}/agent-actions", status_code=201)
+def create_agent_action(tenant_id: str, body: AgentActionRequest, uid=Depends(current_user)):
+    return _views_call(agent_actions.create, uid, tenant_id, body.model_dump())
+
+
+@app.get("/api/tenants/{tenant_id}/agent-actions")
+def list_agent_actions(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(agent_actions.list_actions, uid, tenant_id)
+
+
+@app.get("/api/tenants/{tenant_id}/agent-actions/{action_id}")
+def get_agent_action(tenant_id: str, action_id: str, uid=Depends(current_user)):
+    return _views_call(agent_actions.get, uid, tenant_id, action_id)
+
+
+class AgentActionRecords(BaseModel):
+    records: list[dict] = Field(min_length=1, max_length=25)
+
+
+@app.put("/api/tenants/{tenant_id}/agent-actions/{action_id}/records")
+def update_agent_action(tenant_id: str, action_id: str, body: AgentActionRecords, uid=Depends(current_user)):
+    return _views_call(agent_actions.update_records, uid, tenant_id, action_id, body.records)
+
 
 @app.get("/api/tenants/{tenant_id}/agent-tower")
 def agent_tower_overview(tenant_id:str,uid=Depends(current_user)):

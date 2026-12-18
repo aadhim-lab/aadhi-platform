@@ -327,7 +327,7 @@ export function ErpAgent() {
     setBusy('plan'); setError(''); setRun(null);
     try {
       const task = JSON.stringify({dataset_id: dataset.id, digest: dataset.digest, question: question.trim()});
-      const job = await session().api(base + '/jobs', 'POST', {description: task});
+      const job = await session().api(base + '/jobs', 'POST', {description: task, source: 'erp'});
       const created = await session().api(`${base}/jobs/${job.id}/plans`, 'POST', {agent_id: '27'});
       setPlan({...created, dataset});
       document.dispatchEvent(new Event('aadhi-data-changed'));
