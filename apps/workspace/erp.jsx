@@ -1,4 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {AgentActions} from './actions.jsx';
 
 const session = () => window.aadhiSession;
 const inr = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0});
@@ -267,6 +268,7 @@ function Results({review, run, canManage, requisitions, onRequisitions}) {
 
 export function ErpAgent() {
   const [ready, setReady] = useState(false);
+  const [mode, setMode] = useState(new URLSearchParams(location.search).get('mode') === 'review' ? 'review' : 'act');
   const [tenant, setTenant] = useState('');
   const [datasets, setDatasets] = useState(null);
   const [datasetId, setDatasetId] = useState('');
@@ -366,14 +368,20 @@ export function ErpAgent() {
       <div>
         <p className="erp-eyebrow">Agent · Finance & Operations</p>
         <h1>ERP Operations Agent</h1>
-        <p>Ask about purchasing, payables and inventory. The agent plans a read-only review of your ERP data, waits for approval, then reconciles every purchase order, receipt, invoice and stock line.</p>
+        <p>Review purchasing, payables and inventory, or let the agent create customers, suppliers, products and orders directly in your own ERP. Every run waits for approval and is logged.</p>
       </div>
       <ul className="erp-trust">
-        <li><Badge tone="good">Read-only</Badge>No changes to your ERP</li>
+        <li><Badge tone="good">Your ERP</Badge>Works with any web ERP, API or not</li>
         <li><Badge tone="info">Approval gate</Badge>Owner or admin approves each run</li>
-        <li><Badge tone="info">Audit trail</Badge>Plan, data fingerprint and results are kept</li>
+        <li><Badge tone="info">Audit trail</Badge>Every run is logged</li>
       </ul>
     </div>
+    <div className="erp-tabs erp-mode" role="tablist" aria-label="What the ERP Agent does">
+      <button type="button" role="tab" aria-selected={mode === 'review'} onClick={() => setMode('review')}>Review ERP data<span>read-only</span></button>
+      <button type="button" role="tab" aria-selected={mode === 'act'} onClick={() => setMode('act')}>Work in your own ERP<span>post records</span></button>
+    </div>
+    {mode === 'act' && <AgentActions fixedAgent="erp" embedded />}
+    {mode === 'review' && <>
     {error && <p role="alert" className="erp-error">{error}</p>}
 
     <ol className="erp-steps">
@@ -451,5 +459,6 @@ export function ErpAgent() {
       <DataTable caption="Purchase requisitions" fileName="purchase-requisitions.csv" empty="None" rows={requisitions}
         columns={[['id', 'Requisition'], ['sku', 'SKU'], ['vendor_id', 'Vendor'], ['quantity', 'Quantity', 'number'], ['estimated_value', 'Est. value', 'money'], ['status', 'Status', 'status'], ['approved_by', 'Approved by'], ['created_at', 'Created']]} />
     </section>}
+    </>}
   </div>;
 }

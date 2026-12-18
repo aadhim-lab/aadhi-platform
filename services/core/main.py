@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from typing import Any
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -29,6 +29,7 @@ async def lifespan(app):
     mcp_server.initialize()
     agent_builder.initialize()
     notifications.initialize()
+    ai_plans.initialize()
     agent_actions.initialize()
     yield
 
@@ -526,6 +527,26 @@ def browser_reports(tenant_id:str,session_id:str,uid=Depends(current_user)):
 class AssistantRequest(BaseModel):
     prompt: str = Field(min_length=1,max_length=4000)
     model: str | None = Field(default=None,max_length=200)
+
+class PlanRequest(BaseModel):
+    plan: str = Field(pattern="^(pro|enterprise)$")
+    note: str = Field(default="", max_length=1000)
+
+@app.get("/api/tenants/{tenant_id}/ai-plan")
+def ai_plan(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return ai_plans.overview(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Access denied")
+
+@app.post("/api/tenants/{tenant_id}/ai-plan/requests",status_code=201)
+def ai_plan_request(tenant_id:str,body:PlanRequest,uid=Depends(current_user)):
+    try:
+        return ai_plans.request_upgrade(uid,tenant_id,body.plan,body.note)
+    except PermissionError:
+        raise HTTPException(403,"Only an owner or admin can change the plan")
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
 
 @app.get("/api/tenants/{tenant_id}/assistant")
 def assistant_status(tenant_id:str,uid=Depends(current_user)):

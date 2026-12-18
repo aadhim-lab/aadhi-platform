@@ -1142,3 +1142,14 @@ body[data-signed-in=true] .tenant-toolbar{padding:10px 14px}
  #workspace-sidebar .nav-group-title{display:none}
  #workspace-sidebar a{white-space:nowrap;flex:none;padding:8px 12px;border:1px solid var(--line);border-radius:999px;overflow-wrap:normal}
 }
+.erp .erp-mode{margin:4px 0 18px}.erp .erp-mode button{font-weight:650;font-size:1rem}.erp .erp-mode button span{font-size:.75rem;color:var(--muted);font-weight:500}.ax-embedded{display:grid;gap:18px}
+.ax-error{margin:0;padding:10px 14px;border-radius:10px;border:1px solid #c2414b;color:#ffb4b9;background:color-mix(in srgb,#c2414b 12%,var(--panel))}
+.ax-meter{height:10px;border-radius:999px;background:var(--bg);border:1px solid var(--line);overflow:hidden}.ax-meter span{display:block;height:100%;background:var(--gold)}
+.ax-plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.ax-plan-card{display:grid;gap:10px;align-content:start;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--panel)}
+.ax-plan-card[data-current=true]{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.ax-plan-card .ax-plan-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.ax-plan-card h3{margin:0;font-size:1.15rem}
+.ax-plan-card p{margin:0;color:var(--muted)}.ax-plan-card .ax-plan-engine{color:var(--gold);font-weight:650}
+.ax-plan-card ul{margin:0;padding-left:18px;display:grid;gap:4px}.ax-plan-card button{justify-self:start}
+.ax-plan-current{justify-self:start;font-weight:700;color:var(--gold)}
+.ax-history>div{display:grid;gap:2px;flex:1 1 240px;min-width:0}.ax-history small{color:var(--muted)}

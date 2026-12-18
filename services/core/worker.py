@@ -11,6 +11,7 @@ def main():
     erp_agent.initialize()
     agent_builder.initialize()
     notifications.initialize()
+    from . import ai_plans; ai_plans.initialize()
     agent_actions.initialize()
     while True:
         try:

@@ -47,7 +47,7 @@ function RecordsTable({records, editable, onChange}) {
 
 export function AgentActions({fixedAgent, embedded}) {
   const path = useRoute();
-  const active = embedded || path === '/actions';
+  const active = embedded ? path.startsWith('/erp') : path === '/actions';
   const {ready, tenant, role} = useSession();
   const targets = useTenantData('/agent-actions/targets', {active});
   const history = useTenantData('/agent-actions', {active, every: active ? 4000 : 0});

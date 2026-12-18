@@ -171,7 +171,9 @@ def _requested_count(instruction, default=5):
 def _generate(agent, instruction, fields, required, count, model_call=None):
     from .ai_gateway import generate
     from .application_factory import parse_json
-    call = model_call or (lambda messages: generate(messages, timeout=240, json_output=True, max_tokens=8000))
+    from .ai_plans import model_for
+    premium = model_for(None)
+    call = model_call or (lambda messages: generate(messages, premium, timeout=240, json_output=True, max_tokens=8000))
     described = {name: {k: v for k, v in spec.items() if k in ("description", "enum")} for name, spec in fields.items()}
     system = (f"You are {AGENTS.get(agent, {}).get('role', 'a business operations agent')} preparing records to be posted into the "
               "customer's own business system. Return only a JSON object {\"records\": [...]} with exactly the number of records "
@@ -206,6 +208,8 @@ def _clean(records, fields, required):
 
 
 def create(uid, tenant, body, model_call=None):
+    from . import ai_plans
+    ai_plans.use_tenant(tenant)
     agent = body.get("agent") or "erp"
     if agent not in AGENTS:
         raise ValueError("Unknown agent")

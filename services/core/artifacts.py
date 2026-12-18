@@ -80,6 +80,8 @@ def activate_preview(uid, tenant, plan_id, artifact_id):
     return {"plan_id": plan_id, "artifact_id": artifact_id}
 
 def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
+    from . import ai_plans
+    ai_plans.use_tenant(tenant)
     if restore and (base_id is None or change_request is not None):
         raise ValueError("Select one source bundle to restore")
     with connection() as db:
