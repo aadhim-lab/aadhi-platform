@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from unittest.mock import patch
-from services.core import storage, identity, runtime, plans, scheduling, artifacts, browser_sessions, control_tower
+from services.core import storage, identity, runtime, plans, scheduling, artifacts, browser_sessions, control_tower, trading
 
 class ControlTowerTests(unittest.TestCase):
     def setUp(self):
@@ -10,7 +10,7 @@ class ControlTowerTests(unittest.TestCase):
         env=patch.dict("os.environ",{"AADHI_DATABASE_URL":"","AADHI_DB_PATH":directory.name+"/test.db"})
         env.start()
         self.addCleanup(env.stop)
-        for module in (storage,plans,runtime,scheduling,artifacts,browser_sessions):
+        for module in (storage,plans,runtime,scheduling,artifacts,browser_sessions,trading):
             module.initialize()
         self.a=identity.register("a@example.test","long-password-a","A")
         self.b=identity.register("b@example.test","long-password-b","B")

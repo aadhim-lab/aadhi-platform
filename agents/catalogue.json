@@ -1270,5 +1270,17 @@
     "status": "planned",
     "enabled": false,
     "tools": []
+  },
+  {
+    "id": 160,
+    "name": "Crypto & Stock Trading Agent",
+    "category": "Finance and Trading",
+    "status": "preview",
+    "enabled": true,
+    "tools": [
+      "paper_broker",
+      "binance_spot",
+      "kite_connect"
+    ]
   }
 ]

@@ -8,7 +8,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, trading, trading_brokers
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -20,6 +20,7 @@ async def lifespan(app):
     scheduling.initialize()
     artifacts.initialize()
     browser_sessions.initialize()
+    trading.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -469,6 +470,42 @@ def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user))
 def customer_control_summary(tenant_id:str,uid=Depends(current_user)):
     return automation_call(control_tower.summary,uid,tenant_id)
 
+class TradingSettings(BaseModel):
+    settings: dict
+    acknowledge_risk: bool = False
+
+class TradingRun(BaseModel):
+    prices: dict[str, list[float]] | None = None
+
+def trading_call(fn,*args):
+    try:
+        return fn(*args)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc))
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+    except trading_brokers.BrokerError as exc:
+        raise HTTPException(502,str(exc))
+
+@app.get("/api/tenants/{tenant_id}/trading")
+def trading_overview(tenant_id:str,uid=Depends(current_user)):
+    return trading_call(trading.overview,uid,tenant_id)
+
+@app.put("/api/tenants/{tenant_id}/trading/settings")
+def trading_settings(tenant_id:str,body:TradingSettings,uid=Depends(current_user)):
+    return trading_call(trading.update_settings,uid,tenant_id,body.settings,body.acknowledge_risk)
+
+@app.post("/api/tenants/{tenant_id}/trading/run")
+def trading_run(tenant_id:str,body:TradingRun|None=None,uid=Depends(current_user)):
+    return trading_call(trading.run,uid,tenant_id,body.prices if body else None)
+
+@app.post("/api/tenants/{tenant_id}/trading/orders/{order_id}/review")
+def trading_review(tenant_id:str,order_id:str,body:Review,uid=Depends(current_user)):
+    return trading_call(trading.decide,uid,tenant_id,order_id,body.decision)
+
+@app.get("/trading",include_in_schema=False)
 @app.get("/ai-hub",include_in_schema=False)
 @app.get("/app",include_in_schema=False)
 @app.get("/control-tower",include_in_schema=False)
