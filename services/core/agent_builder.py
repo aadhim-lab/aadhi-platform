@@ -193,6 +193,10 @@ TEMPLATES = {
     },
 }
 
+from . import agent_templates_more as _more
+
+TEMPLATES = {**{k: v for k, v in TEMPLATES.items() if k != "custom"}, **_more.TEMPLATES, "custom": TEMPLATES["custom"]}
+
 BILL_CATEGORIES = {
     "power": ["electricity", "power", "energy"],
     "water": ["water"],
@@ -322,6 +326,8 @@ def next_run(schedule, after=None):
 
 
 def _inr(value):
+    if value < 0:
+        return "-" + _inr(-value)
     whole = f"{int(round(value)):d}"
     if len(whole) > 3:
         head, tail = whole[:-3], whole[-3:]
@@ -360,6 +366,9 @@ def design(text):
             guardrails.insert(1, f"Requisitions over {_inr(limit)} are held for a separate decision.")
     elif template == "expense_audit":
         settings = {"unused_after_days": window or 45, "per_item_limit": limit}
+    elif template in _more.TEMPLATES:
+        settings, extra = _more.design_settings(template, limit, window)
+        guardrails[1:1] = extra
     name = spec["name"]
     if template == "bill_pay" and settings["categories"] != sorted(BILL_CATEGORIES):
         name = " & ".join(CATEGORY_LABELS[c] for c in settings["categories"][:2]) + " Bill Agent"
@@ -601,6 +610,7 @@ def _custom_run(blueprint, model_call=None):
 
 
 RUNNERS = {"bill_pay": _bill_run, "collections": _collections_run, "procurement": _procurement_run, "expense_audit": _expense_run}
+RUNNERS.update(_more.RUNNERS)
 
 
 def prepare(blueprint, as_of=None, model_call=None):
@@ -690,7 +700,8 @@ def _validate_schedule(schedule):
 def _merge_settings(template, current, changes):
     allowed = {"bill_pay": {"categories", "due_within_days", "per_item_limit"},
                "collections": {"min_days_overdue", "escalate_after_days"},
-               "procurement": {"per_item_limit"}, "expense_audit": {"unused_after_days", "per_item_limit"}}.get(template, set())
+               "procurement": {"per_item_limit"}, "expense_audit": {"unused_after_days", "per_item_limit"},
+               **_more.SETTINGS_KEYS}.get(template, set())
     merged = dict(current)
     for key, value in (changes or {}).items():
         if key not in allowed:
@@ -699,7 +710,7 @@ def _merge_settings(template, current, changes):
             if not isinstance(value, list) or not value or any(v not in BILL_CATEGORIES for v in value):
                 raise ValueError("Unknown bill category")
             value = sorted(set(value))
-        elif key == "per_item_limit":
+        elif key in ("per_item_limit", "min_balance", "refund_limit"):
             if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not 100 <= value <= 1e10):
                 raise ValueError("Per-item limit must be between 100 and 10,000,000,000")
         elif isinstance(value, bool) or type(value) is not int or not 1 <= value <= 365:
@@ -962,3 +973,4 @@ EXAMPLES = [
     {"title": "Cut wasted spend", "template": "expense_audit",
      "text": "Every month on the 1st, audit card expenses and software subscriptions for duplicate charges, unused seats and out-of-policy spend, and propose what to cancel or recover."},
 ]
+EXAMPLES += _more.EXAMPLES

@@ -4,7 +4,7 @@ const session = () => window.aadhiSession;
 const inr = value => value == null ? '' : '₹' + Math.round(value).toLocaleString('en-IN');
 const when = seconds => seconds ? new Date(seconds * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'}) : '—';
 const STEP_ICON = {read: '⇣', check: '✓', plan: '◇', approve: '✋', act: '▶', report: '▤'};
-const TEMPLATE_LABEL = {bill_pay: 'Payments', collections: 'Receivables', procurement: 'Procurement', expense_audit: 'Spend control', custom: 'Custom (preview)'};
+const TEMPLATE_LABEL = {bill_pay: 'Payments', collections: 'Receivables', procurement: 'Procurement', expense_audit: 'Spend control', gst_compliance: 'Tax & compliance', cashflow: 'Treasury', sales_followup: 'Sales', support_triage: 'Customer support', payroll_audit: 'Payroll', custom: 'Custom (preview)'};
 const EVENT_LABEL = {'agent.deployed': 'Deployed', 'agent.updated': 'Settings changed', 'agent.paused': 'Paused', 'agent.resumed': 'Resumed',
   'agent.retired': 'Retired', 'run.started': 'Run started', 'run.approved': 'Approved', 'run.rejected': 'Rejected'};
 const RUN_LABEL = {awaiting_approval: ['Awaiting approval', 'warn'], completed: ['Completed', 'good'], rejected: ['Rejected', 'bad'],
@@ -51,6 +51,29 @@ function Channels({agent}) {
   </ul>;
 }
 
+function ForecastChart({weeks}) {
+  const high = Math.max(...weeks.map(w => w.close), 0);
+  const low = Math.min(...weeks.map(w => w.close), 0);
+  const span = (high - low) || 1;
+  const inr = v => (v < 0 ? '-' : '') + '₹' + (Math.abs(v) / 1e5).toFixed(1) + 'L';
+  return <figure className="agb-forecast">
+    <figcaption>Cash balance, next 13 weeks <span>{inr(high)} high · {inr(low)} low</span></figcaption>
+    <div className="agb-forecast-bars" role="list">
+      {weeks.map(w => <div key={w.week} role="listitem" className="agb-forecast-col" data-negative={w.close < 0}
+        title={`Week of ${w.week}: in ${inr(w.in)}, out ${inr(w.out)}, closing ${inr(w.close)}`}>
+        <div className="agb-forecast-track">
+          <span className="agb-forecast-bar" style={{
+            top: ((high - Math.max(w.close, 0)) / span * 100) + '%',
+            height: Math.max(1.5, Math.abs(w.close) / span * 100) + '%'}} />
+          <span className="agb-forecast-zero" style={{top: (high / span * 100) + '%'}} />
+        </div>
+        <small>{w.week.slice(5)}</small>
+        <span className="visually-hidden">Week of {w.week}: closing {inr(w.close)}</span>
+      </div>)}
+    </div>
+  </figure>;
+}
+
 function RunView({run, canManage, busy, onDecide}) {
   const actionable = run.items.filter(i => i.recommendation === 'act');
   const [picked, setPicked] = useState(() => new Set(actionable.map(i => i.id)));
@@ -63,6 +86,7 @@ function RunView({run, canManage, busy, onDecide}) {
   const [label, tone] = RUN_LABEL[run.status] || [run.status, 'info'];
   return <div className="agb-run">
     <div className="erp-summary-head"><p>{run.summary}</p><Badge tone={tone}>{label}</Badge></div>
+    {Array.isArray(run.totals?.forecast) && <ForecastChart weeks={run.totals.forecast} />}
     <div className="erp-table-scroll"><table className="erp-table agb-items">
       <thead><tr><th scope="col"><span className="visually-hidden">Select</span></th><th scope="col">Item</th><th scope="col">Source</th><th scope="col">When</th><th scope="col" className="num">Amount</th><th scope="col">Checks</th>{!open && <th scope="col">Outcome</th>}</tr></thead>
       <tbody>{run.items.map(item => <tr key={item.id} data-hold={item.recommendation === 'hold'}>
@@ -82,7 +106,7 @@ function RunView({run, canManage, busy, onDecide}) {
     {open && (canManage ? <div className="erp-approve-row agb-approve">
       <p><strong>{chosen.length}</strong> selected · <strong>{inr(total)}</strong>{overrides.size > 0 && <> · {overrides.size} over your limit</>}</p>
       <button type="button" className="erp-primary" disabled={!chosen.length || Boolean(busy)}
-        onClick={() => onDecide({approve: chosen.map(i => i.id), override: [...overrides]})}>{busy === 'decide' ? 'Approving…' : `Approve ${run.action ? run.action.toLowerCase() : ''} (sandbox)`}</button>
+        onClick={() => onDecide({approve: chosen.map(i => i.id), override: [...overrides]})}>{busy === 'decide' ? 'Approving…' : `Approve ${chosen.length} selected · ${run.action || 'act'} (sandbox)`}</button>
       <button type="button" disabled={Boolean(busy)} onClick={() => onDecide({reject: true})}>Reject run</button>
     </div> : <p className="erp-muted">An owner or admin approves this run in the workspace.</p>)}
     {run.status === 'completed' && run.actions?.length > 0 && <p className="erp-muted">{run.actions.length} actions completed in the Aadhi sandbox. No real money moved and no message left the platform.</p>}

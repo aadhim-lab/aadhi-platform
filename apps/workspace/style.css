@@ -1227,3 +1227,14 @@ body[data-signed-in=true] .tenant-toolbar{padding:10px 14px}
  .erp .erp-mode{display:grid!important;grid-template-columns:1fr 1fr;gap:6px;overflow:visible}
  .erp .erp-mode button{white-space:normal;font-size:.9rem;padding:10px 8px;text-align:center;display:grid;justify-items:center;gap:2px}
 }
+.agb-forecast{margin:0 0 16px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+.agb-forecast figcaption{font-size:.85rem;color:var(--muted);margin-bottom:8px}
+.agb-forecast-bars{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px;height:140px;align-items:end}
+.agb-forecast-col{display:grid;grid-template-rows:1fr auto;height:100%;justify-items:center;gap:4px;min-width:0}
+.agb-forecast-track{position:relative;width:100%;height:100%}
+.agb-forecast-bar{position:absolute;left:50%;transform:translateX(-50%);width:100%;max-width:28px;border-radius:5px;background:linear-gradient(180deg,#3ecf8e,#1f9d6a)}
+.agb-forecast-zero{position:absolute;left:-2px;right:-2px;border-top:1px dashed var(--line)}
+.agb-forecast figcaption span{float:right}
+.agb-forecast-col[data-negative=true] .agb-forecast-bar{background:linear-gradient(180deg,#f0646f,#b8323d)}
+.agb-forecast-col small{font-size:10px;color:var(--muted);white-space:nowrap}
+@media(max-width:520px){.agb-forecast-col small{font-size:8px}.agb-forecast-col:nth-child(even) small{visibility:hidden}}

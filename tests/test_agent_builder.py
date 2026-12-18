@@ -35,7 +35,7 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(ab.parse_limit("hold anything above Rs 50,000"), 50000)
         self.assertEqual(ab.parse_schedule("on the 5th of every month")["day"], 5)
         self.assertIsNone(ab.parse_schedule("pay bills"))
-        unknown = ab.design("Summarise customer feedback from the support inbox")
+        unknown = ab.design("Summarise competitor news from industry blogs each week")
         self.assertEqual(unknown["template"], "custom")
         self.assertTrue(unknown["preview"])
         with self.assertRaises(ValueError):
@@ -74,7 +74,7 @@ class RunTests(unittest.TestCase):
     def test_custom_agent_falls_back_without_a_model(self):
         def failing(messages):
             raise RuntimeError("offline")
-        _, items, _ = ab.prepare(ab.design("Summarise customer feedback from the support inbox"), AS_OF, failing)
+        _, items, _ = ab.prepare(ab.design("Summarise competitor news from industry blogs each week"), AS_OF, failing)
         self.assertIn("checklist", items[0]["draft"])
 
 
@@ -99,7 +99,7 @@ class ApiTests(unittest.TestCase):
             tenant, owner = self.account(client, "owner")
             base = f"/api/tenants/{tenant}/custom-agents"
             self.assertEqual(client.get("/agent-builder").status_code, 200)
-            self.assertEqual(len(client.get("/api/agent-builder/examples").json()), 4)
+            self.assertEqual(len(client.get("/api/agent-builder/examples").json()), 9)
             design = client.post("/api/agent-builder/design", json={"purpose": ab.EXAMPLES[0]["text"]}, headers=owner).json()
             self.assertEqual(design["template"], "bill_pay")
 
