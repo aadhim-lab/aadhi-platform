@@ -104,7 +104,9 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
         if restore:
             change_request="Restored this source bundle as a new version"
         else:
-            if len(base["files"].encode("utf-8"))>_revision_limit():
+            from . import app_kit
+            context=json.dumps(app_kit.revision_context(files)) if app_kit.is_kit(files) else base["files"]
+            if len(context.encode("utf-8"))>_revision_limit():
                 raise ValueError("Source bundle exceeds the revision context limit")
             files=revise_source(files,change_request)
     payload=base["files"] if restore else json.dumps(validate_files(files),sort_keys=True)

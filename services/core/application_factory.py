@@ -86,13 +86,46 @@ def validate_files(files):
         raise ValueError("Source bundle too large")
     return files
 
+def _code_mode():
+    return os.environ.get("AADHI_FACTORY_MODE", "kit") == "code"
+
+
+def _from_model_output(text):
+    """Accept an App Kit spec (preferred) or a plain file bundle from the model."""
+    from . import app_kit
+    if len(FILE_MARKER.split(_strip(text))) >= 3:
+        return parse_bundle(text)
+    try:
+        data = parse_json(text)
+    except ValueError:
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("entities"), list):
+        return app_kit.render(app_kit.normalize(data))
+    if isinstance(data, dict) and "index.html" in data:
+        return data
+    return parse_bundle(text)
+
+
 def source(approved_blueprint,model_call=generate):
-    result=parse_bundle(model_call([{"role":"system","content":"You are a senior front-end engineer. Implement the approved blueprint completely. "+DESIGN_RULES+" Output exactly three files, index.html, styles.css and app.js, each introduced by a line of the form === FILE: <name> === followed by the full file content. index.html must reference styles.css and app.js with relative paths. Output nothing else."},{"role":"user","content":json.dumps(approved_blueprint)}]))
-    return {"status":"untrusted_source","files":validate_files(result)}
+    from . import app_kit
+    if _code_mode():
+        prompt="You are a senior front-end engineer. Implement the approved blueprint completely. "+DESIGN_RULES+" Output exactly three files, index.html, styles.css and app.js, each introduced by a line of the form === FILE: <name> === followed by the full file content. index.html must reference styles.css and app.js with relative paths. Output nothing else."
+    else:
+        prompt=app_kit.SPEC_PROMPT
+    files=_from_model_output(model_call([{"role":"system","content":prompt},{"role":"user","content":json.dumps(approved_blueprint)}]))
+    return {"status":"untrusted_source","files":validate_files(files)}
 
 
 def revise_source(files, change_request, model_call=generate):
     """Request a replacement static source bundle using the existing files as context."""
+    from . import app_kit
+    if app_kit.is_kit(files):
+        text = model_call([{"role": "system", "content": app_kit.REVISE_PROMPT},
+                           {"role": "user", "content": json.dumps({"change_request": change_request, "spec": app_kit.revision_context(files)}, ensure_ascii=False)}])
+        revised = parse_json(text)
+        if not isinstance(revised, dict) or not isinstance(revised.get("entities"), list):
+            raise ValueError("The model did not return an updated app")
+        return validate_files(app_kit.render(app_kit.normalize(app_kit.merge_revision(files, revised))))
     return validate_files(parse_bundle(model_call([
         {"role": "system", "content": (
             "You are a senior front-end engineer. Revise the existing application according to the change request "

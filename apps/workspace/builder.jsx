@@ -262,6 +262,7 @@ export function AppBuilder() {
           <a href={siteUrl(live.slug)} target="_blank" rel="noopener">{siteUrl(live.slug)}</a>
           <button type="button" onClick={() => navigator.clipboard?.writeText(siteUrl(live.slug))}>Copy link</button>
         </div>}
+        <p className="erp-muted">Test and share your app on its free address. Every change you publish replaces the live version, and earlier versions stay in history. Want it on your own domain, such as app.yourcompany.com? <a href="https://aadhi.io/#demo" target="_blank" rel="noopener">Contact us</a> and we set it up for you.</p>
       </Step>}
     </ol>
 

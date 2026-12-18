@@ -199,3 +199,5 @@ figure.shot{margin:0}
 .btn svg{width:18px;height:18px;flex:none}
 .menu-toggle svg{width:22px;height:22px}
 .logo sup{align-self:flex-start;margin-top:6px}
+.downloads .card{display:flex;flex-direction:column}.downloads .card p{flex:1}.dl-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:16px}.dl-actions .more{margin-top:0}
+.downloads .card>.tag,.downloads .card>.icon{align-self:flex-start}
