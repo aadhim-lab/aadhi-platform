@@ -22,7 +22,10 @@ def public_destination(url, resolver=socket.getaddrinfo):
         if family not in (socket.AF_INET,socket.AF_INET6):
             raise ValueError("Unsupported address family")
         ip=ipaddress.ip_address(address[0])
-        # IPv6 disabled until the runtime has independently verified IPv6 egress.
+        # IPv6 disabled until the runtime has independently verified IPv6 egress: public IPv6 answers are
+        # skipped (dual-stack sites such as those behind Cloudflare stay reachable over IPv4), others refused.
+        if family==socket.AF_INET6 and ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_link_local or ip.ipv4_mapped or ip.sixtofour or ip.teredo):
+            continue
         if family!=socket.AF_INET or ip.version!=4 or not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
             raise ValueError("Restricted address")
         endpoints.add(str(ip))
