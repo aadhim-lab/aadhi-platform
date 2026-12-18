@@ -1,0 +1,85 @@
+name: Aadhi apps download release
+# Publishes the Windows desktop app and the Android browser to a GitHub
+# release with stable download URLs used by the public website:
+#   https://github.com/aadhim-lab/aadhi-platform/releases/download/apps-preview/Aadhi-Setup.exe
+#   https://github.com/aadhim-lab/aadhi-platform/releases/download/apps-preview/Aadhi-Windows-Portable.zip
+#   https://github.com/aadhim-lab/aadhi-platform/releases/download/apps-preview/Aadhi-Browser-Android.apk
+on:
+  push:
+    branches: [main, 'claude/project-thread-gg4vjj']
+    paths: ['apps/desktop/**', 'apps/browser-mobile/android/**', '.github/workflows/aadhi-apps-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aadhi-apps-release
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm ci
+          sudo apt-get update && sudo apt-get install -y nsis zip unzip
+          npm test
+          npm run package:win
+          mkdir -p ../../release
+          cp build/Aadhi-Setup-*.exe ../../release/Aadhi-Setup.exe
+          cp build/Aadhi-*-portable.zip ../../release/Aadhi-Windows-Portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release/
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - working-directory: apps/browser-mobile/android
+        run: gradle --no-daemon assembleDebug
+      - run: |
+          mkdir -p release
+          cp apps/browser-mobile/android/app/build/outputs/apk/debug/app-debug.apk release/Aadhi-Browser-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: release/
+  publish:
+    needs: [windows, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publish to the apps-preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum * > SHA256SUMS.txt
+          NOTES="Aadhi Desktop for Windows (AI workspace, AI-first browser, agents, MCP connectors) and the Aadhi AI Browser for Android. Built from ${GITHUB_SHA::7}. The Windows installer is unsigned: choose More info, then Run anyway. The Android APK is a preview build: allow installs from your browser when asked. iPhone builds are distributed through TestFlight once Apple signing is configured."
+          if gh release view apps-preview --repo "$REPO" >/dev/null 2>&1; then
+            gh release edit apps-preview --repo "$REPO" --title "Aadhi apps (preview)" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
+          else
+            gh release create apps-preview --repo "$REPO" --title "Aadhi apps (preview)" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
+          fi
+          gh release upload apps-preview --repo "$REPO" --clobber Aadhi-Setup.exe Aadhi-Windows-Portable.zip Aadhi-Browser-Android.apk SHA256SUMS.txt
