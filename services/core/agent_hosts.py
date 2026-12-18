@@ -72,7 +72,10 @@ def _handle(db, tenant):
     if row:
         return row["handle"]
     name = db.execute("SELECT name FROM tenants WHERE id=?", (tenant,)).fetchone()
-    base = slugify(name["name"] if name else "", 20) or "team"
+    base = slugify(name["name"] if name else "", 60) or "team"
+    if len(base) > 20:  # keep whole words: "aadhi-qa-automated-check" -> "aadhi-qa-automated"
+        cut = base[:21].rsplit("-", 1)[0] if "-" in base[:21] else ""
+        base = cut if len(cut) >= 3 else base[:20].strip("-")
     if len(base) < 3:
         base = (base + "-team")[:20]
     candidate, n = base, 1
