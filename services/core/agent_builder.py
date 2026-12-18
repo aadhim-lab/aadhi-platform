@@ -22,6 +22,7 @@ import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+from . import notifications
 from .identity import require_membership
 from .storage import connection
 
@@ -232,7 +233,7 @@ def _amount(match):
     return value * factor
 
 
-def parse_limit(text):
+def parse_limit(text, skip=None):
     """The per-item amount limit, when the request names one ("nothing over 2 lakh")."""
     lowered = text.lower()
     for match in _MONEY.finditer(lowered):
@@ -242,9 +243,21 @@ def parse_limit(text):
         if not has_currency or not any(w in before for w in _LIMIT_WORDS):
             continue
         value = _amount(match)
-        if 100 <= value <= 1e10:
+        if 100 <= value <= 1e10 and value != skip:
             return round(value, 2)
     return None
+
+
+_AUTO = re.compile(r"auto(?:matically|-?pilot)?[- ]?(?:approve|pay|send|release|handle|action)?\b[^.;]*?\b(?:under|below|up to|upto|less than|within)\s+", re.I)
+
+
+def parse_autopilot(text):
+    """An autopilot limit from phrases like "automatically approve anything under ₹25,000"."""
+    m = _AUTO.search(text or "")
+    if not m:
+        return None
+    money = _MONEY.match(text, m.end())
+    return _amount(money) if money and money.group(1) else None
 
 
 def parse_window(text):
@@ -343,7 +356,8 @@ def design(text):
         raise ValueError(f"Describe the agent in 10 to {MAX_PURPOSE} characters")
     template = classify(text)
     spec = TEMPLATES[template]
-    limit = parse_limit(text)
+    autopilot = parse_autopilot(text) if template != "custom" else None
+    limit = parse_limit(text, skip=autopilot)  # the autopilot amount is not a hold limit
     window = parse_window(text)
     schedule = parse_schedule(text)
     guardrails = [
@@ -369,6 +383,9 @@ def design(text):
     elif template in _more.TEMPLATES:
         settings, extra = _more.design_settings(template, limit, window)
         guardrails[1:1] = extra
+    if autopilot:
+        settings["auto_approve_limit"] = autopilot
+        guardrails.insert(1, f"Autopilot: routine items up to {_inr(autopilot)} are actioned by policy and reported; everything else waits for approval.")
     name = spec["name"]
     if template == "bill_pay" and settings["categories"] != sorted(BILL_CATEGORIES):
         name = " & ".join(CATEGORY_LABELS[c] for c in settings["categories"][:2]) + " Bill Agent"
@@ -702,6 +719,8 @@ def _merge_settings(template, current, changes):
                "collections": {"min_days_overdue", "escalate_after_days"},
                "procurement": {"per_item_limit"}, "expense_audit": {"unused_after_days", "per_item_limit"},
                **_more.SETTINGS_KEYS}.get(template, set())
+    if template != "custom":
+        allowed = set(allowed) | {"auto_approve_limit"}
     merged = dict(current)
     for key, value in (changes or {}).items():
         if key not in allowed:
@@ -710,6 +729,10 @@ def _merge_settings(template, current, changes):
             if not isinstance(value, list) or not value or any(v not in BILL_CATEGORIES for v in value):
                 raise ValueError("Unknown bill category")
             value = sorted(set(value))
+        elif key == "auto_approve_limit":
+            if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1e10):
+                raise ValueError("Autopilot limit must be between 0 and 10,000,000,000")
+            value = value or None
         elif key in ("per_item_limit", "min_balance", "refund_limit"):
             if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not 100 <= value <= 1e10):
                 raise ValueError("Per-item limit must be between 100 and 10,000,000,000")
@@ -798,14 +821,48 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
             raise PermissionError("This agent is paused")
         blueprint = json.loads(agent["blueprint"])
     summary, items, totals = prepare(blueprint, as_of, model_call)
-    status = "awaiting_approval" if any(i["recommendation"] == "act" for i in items) else "no_action"
+    limit = (blueprint.get("settings") or {}).get("auto_approve_limit")
+    auto = []
+    if limit and blueprint["template"] != "custom":
+        # Autopilot: routine items within the policy limit are approved by the agent's own policy.
+        for item in items:
+            if (item["recommendation"] == "act" and item.get("amount") is not None and item["amount"] <= limit
+                    and item.get("priority") != "high"):
+                item["recommendation"] = "auto"
+                auto.append(item)
+    if auto:
+        summary += f" {len(auto)} routine item{'s' if len(auto) != 1 else ''} handled on autopilot."
+    waiting = any(i["recommendation"] == "act" for i in items)
+    status = "awaiting_approval" if waiting else "completed" if auto else "no_action"
     run_id = str(uuid.uuid4())
+    now = _now()
+    action = TEMPLATES[blueprint["template"]]["action_done"]
+    for item in auto:
+        item["outcome"] = {"status": action, "confirmation": "SBX-" + uuid.uuid4().hex[:10].upper(), "policy": True}
     with connection() as db:
         db.execute("""INSERT INTO custom_agent_runs(id,tenant_id,agent_id,status,trigger,summary,proposals,started_by,created_at)
                       VALUES (?,?,?,?,?,?,?,?,?)""",
                    (run_id, tenant, agent_id, status, trigger, summary,
-                    json.dumps({"items": items, "totals": totals, "action": blueprint["action"]}), uid, _now()))
+                    json.dumps({"items": items, "totals": totals, "action": blueprint["action"]}), uid, now))
+        if not waiting and auto:
+            db.execute("UPDATE custom_agent_runs SET decided_by=?,decided_at=? WHERE id=?", ("policy:autopilot", now, run_id))
+        for item in auto:
+            db.execute("""INSERT INTO custom_agent_actions(id,tenant_id,agent_id,run_id,item_id,action,target,amount,currency,status,confirmation,approved_by,created_at)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       (str(uuid.uuid4()), tenant, agent_id, run_id, item["id"], action, item["title"][:200], item.get("amount"),
+                        item.get("currency"), "completed_in_sandbox", item["outcome"]["confirmation"], "policy:autopilot", now))
         _event(db, tenant, uid, channel, "run.started", agent=agent_id, run=run_id, detail=f"{trigger}: {len(items)} items")
+        if auto:
+            _event(db, tenant, None, "autopilot", "run.auto_approved", agent=agent_id, run=run_id,
+                   detail=f"{len(auto)} items within the {_inr(limit)} autopilot limit")
+        link = "/agent-builder?agent=" + agent_id
+        if waiting:
+            n = sum(1 for i in items if i["recommendation"] == "act")
+            notifications.notify(db, tenant, "approval", f"{agent['name']} needs approval",
+                                 f"{n} item{'s' if n != 1 else ''} ready" + (f"; {len(auto)} done on autopilot" if auto else "") + ". " + summary[:300], link)
+        elif auto:
+            notifications.notify(db, tenant, "success", f"{agent['name']} finished on autopilot",
+                                 f"{len(auto)} items actioned within your {_inr(limit)} limit. " + summary[:300], link)
         row = db.execute("SELECT * FROM custom_agent_runs WHERE id=?", (run_id,)).fetchone()
         return _run_view(dict(row), agent["name"])
 
@@ -894,6 +951,8 @@ def decide(uid, tenant, run_id, approve_ids, reject=False, channel="workspace", 
         overridden = [i for i in set(approve_ids) if items[i]["recommendation"] != "act"]
         _event(db, tenant, uid, channel, "run.approved", agent=agent["id"], run=run_id,
                detail=f"{len(set(approve_ids))} items" + (f", {len(overridden)} over limit by explicit override" if overridden else ""))
+        notifications.notify(db, tenant, "success", f"{agent['name']}: {len(set(approve_ids))} approved items done",
+                             f"{action} for {len(set(approve_ids))} items.", "/agent-builder?agent=" + agent["id"])
         return get_run_in(db, tenant, run_id, agent["name"])
 
 

@@ -51,3 +51,36 @@ class MoreAgentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutopilotTests(unittest.TestCase):
+    def test_autopilot_actions_routine_items_and_waits_for_the_rest(self):
+        import os, tempfile
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from services.core.main import app
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db"}), TestClient(app) as client:
+            creds = {"email": "owner@acme.test", "password": "a-long-password-1"}
+            tenant = client.post("/api/register", json={**creds, "tenant_name": "Acme"}).json()["tenant_id"]
+            h = {"Authorization": "Bearer " + client.post("/api/login", json=creds).json()["access_token"]}
+            base = f"/api/tenants/{tenant}/custom-agents"
+            agent = client.post(base, headers=h, json={"purpose": "Every Monday chase overdue customers and automatically send reminders under ₹1 lakh"}).json()
+            run = client.post(f"{base}/{agent['id']}/runs", headers=h).json()
+            auto = [i for i in run["items"] if i["recommendation"] == "auto"]
+            waiting = [i for i in run["items"] if i["recommendation"] == "act"]
+            self.assertTrue(auto and waiting)
+            self.assertTrue(all(i["amount"] <= 100000 and i["outcome"]["policy"] for i in auto))
+            self.assertEqual(run["status"], "awaiting_approval")
+            titles = [n["title"] for n in client.get(f"/api/tenants/{tenant}/notifications", headers=h).json()["items"]]
+            self.assertIn("Collections Agent needs approval", titles)
+            # Auto items cannot be approved again; the rest can.
+            self.assertEqual(client.post(f"{base}/runs/{run['id']}/decision", headers=h, json={"approve": [auto[0]["id"]]}).status_code, 422)
+            done = client.post(f"{base}/runs/{run['id']}/decision", headers=h, json={"approve": [i["id"] for i in waiting]}).json()
+            self.assertEqual(done["status"], "completed")
+            self.assertEqual(len(done["actions"]), len(auto) + len(waiting))
+            # Raising the limit makes the next run finish on its own.
+            self.assertEqual(client.patch(f"{base}/{agent['id']}", headers=h, json={"settings": {"auto_approve_limit": 10000000}}).status_code, 200)
+            run2 = client.post(f"{base}/{agent['id']}/runs", headers=h).json()
+            self.assertIn(run2["status"], ("completed", "awaiting_approval"))
+            if not any(i["recommendation"] == "act" for i in run2["items"]):
+                self.assertEqual(run2["status"], "completed")

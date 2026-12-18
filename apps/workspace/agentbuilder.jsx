@@ -37,6 +37,7 @@ function Blueprint({blueprint}) {
         <div><dt>Runs</dt><dd>{blueprint.schedule_label}</dd></div>
         {blueprint.settings.due_within_days != null && <div><dt>Looks ahead</dt><dd>{blueprint.settings.due_within_days} days</dd></div>}
         {blueprint.settings.categories && <div><dt>Bill types</dt><dd>{blueprint.settings.categories.length === 6 ? 'All' : blueprint.settings.categories.join(', ')}</dd></div>}
+        {blueprint.settings.auto_approve_limit && <div><dt>Autopilot</dt><dd>Acts on its own up to {inr(blueprint.settings.auto_approve_limit)} per item</dd></div>}
         {'per_item_limit' in blueprint.settings && <div><dt>Amount limit</dt><dd>{blueprint.settings.per_item_limit ? inr(blueprint.settings.per_item_limit) + ' per item' : 'None set'}</dd></div>}
         {blueprint.settings.escalate_after_days != null && <div><dt>Escalate after</dt><dd>{blueprint.settings.escalate_after_days} days overdue</dd></div>}
         <div><dt>Mode</dt><dd>Sandbox: no real money or messages</dd></div>
@@ -49,6 +50,19 @@ function Channels({agent}) {
   return <ul className="agb-channels" aria-label="Where this agent runs">
     {agent.channels.map(c => <li key={c.channel}><strong>{c.label}</strong><span>{c.detail}</span>{c.path && <code>{c.path}</code>}</li>)}
   </ul>;
+}
+
+function Autopilot({agent, busy, onSave}) {
+  const current = agent.blueprint?.settings?.auto_approve_limit || 0;
+  const [value, setValue] = useState(current ? String(current) : '');
+  useEffect(() => setValue(current ? String(current) : ''), [agent.id, current]);
+  return <form className="agb-autopilot" onSubmit={e => { e.preventDefault(); onSave(Number(value) || null); }}>
+    <div><strong>Autopilot {current ? <Badge tone="good">On</Badge> : <Badge tone="info">Off</Badge>}</strong>
+      <small>The agent runs on its schedule and acts on routine, non-urgent items up to this amount by itself, then reports. Everything else still waits for your approval.</small></div>
+    <label><span>Up to ₹ per item</span><input type="number" min="0" step="1000" inputMode="numeric" value={value} placeholder="Off" onChange={e => setValue(e.target.value)} /></label>
+    <button type="submit" disabled={Boolean(busy)}>{busy === 'autopilot' ? 'Saving…' : 'Save'}</button>
+    {current > 0 && <button type="button" disabled={Boolean(busy)} onClick={() => onSave(null)}>Turn off</button>}
+  </form>;
 }
 
 function ForecastChart({weeks}) {
@@ -90,7 +104,7 @@ function RunView({run, canManage, busy, onDecide}) {
     <div className="erp-table-scroll"><table className="erp-table agb-items">
       <thead><tr><th scope="col"><span className="visually-hidden">Select</span></th><th scope="col">Item</th><th scope="col">Source</th><th scope="col">When</th><th scope="col" className="num">Amount</th><th scope="col">Checks</th>{!open && <th scope="col">Outcome</th>}</tr></thead>
       <tbody>{run.items.map(item => <tr key={item.id} data-hold={item.recommendation === 'hold'}>
-        <td>{open && canManage && (item.recommendation === 'act'
+        <td>{item.recommendation === 'auto' ? <Badge tone="good">Autopilot</Badge> : open && canManage && (item.recommendation === 'act'
           ? <input type="checkbox" aria-label={`Approve ${item.title}`} checked={picked.has(item.id)} onChange={() => toggle(picked, setPicked, item.id)} />
           : item.overridable ? <input type="checkbox" aria-label={`Approve ${item.title} over the limit`} checked={overrides.has(item.id)} onChange={() => toggle(overrides, setOverrides, item.id)} /> : null)}</td>
         <td><strong>{item.title}</strong><small>{item.subtitle}</small>{item.draft && <details><summary>Draft</summary><p className="agb-draft">{item.draft}</p>{item.to && <small>To: {item.to}</small>}</details>}</td>
@@ -232,6 +246,12 @@ export function AgentBuilder() {
     catch (e) { setError(e.message); } finally { setBusy(''); }
   }
 
+  async function saveAutopilot(limit) {
+    setBusy('autopilot'); setError('');
+    try { await session().api(`${base}/custom-agents/${selected}`, 'PATCH', {settings: {auto_approve_limit: limit}}); await refresh(selected); }
+    catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
   async function retireAgent(a) {
     if (!confirm(`Retire ${a.name}? Its pending runs are cancelled. Its history stays in the audit log.`)) return;
     setBusy('retire'); setError('');
@@ -289,6 +309,7 @@ export function AgentBuilder() {
             {runs.map(r => <option key={r.id} value={r.id}>{when(r.created_at)} · {r.trigger} · {(RUN_LABEL[r.status] || [r.status])[0]}</option>)}
           </select></label>}
         </div>
+        {canManage && agent.template !== 'custom' && <Autopilot agent={agent} busy={busy} onSave={saveAutopilot} />}
         {run ? <RunView run={run} canManage={canManage} busy={busy} onDecide={decide} /> : <p className="erp-muted">No runs yet. Run it now, or let the schedule start it.</p>}
       </Step>}
     </ol>
