@@ -73,7 +73,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         page.screenshot(path=f"test-reports/dashboard-{width}.png", full_page=True)
 
         # Team: the owner is listed; on the phone width also invite and change a role.
-        nav.get_by_role("link", name="Team", exact=True).click()
+        self.open_page(page, nav, "Team")
         team = page.locator(".team-panel")
         expect(team).to_contain_text(email)
         expect(team.locator("li strong")).to_have_text("owner")
@@ -81,12 +81,12 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             self.verify_owner_can_change_role(page, team, account["tenant_id"])
 
         # AI models & plan.
-        nav.get_by_role("link", name="AI models & plan", exact=True).click()
+        self.open_page(page, nav, "AI models & plan")
         expect(page.get_by_role("heading", name="AI models & plan")).to_be_visible()
         expect(page.get_by_text("Your plan: Aadhi Free")).to_be_visible()
 
         # Agents in your systems: connect the customer's ERP (no API), enable a form, prepare records.
-        nav.get_by_role("link", name="Agents in your systems", exact=True).click()
+        self.open_page(page, nav, "Agents in your systems")
         actions = page.locator("#actions-page")
         connect = actions.locator("form.ax-connect").first
         connect.get_by_label("System name").fill("Customer ERP")
@@ -107,7 +107,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         page.screenshot(path=f"test-reports/agent-records-{width}.png", full_page=True)
 
         # Approve from Control Tower, then the worker posts the records into the ERP.
-        nav.get_by_role("link", name="Control Tower", exact=True).click()
+        self.open_page(page, nav, "Control Tower")
         approvals = page.locator("#ct-approvals-root")
         item = approvals.locator(".ax-approval").filter(has_text=instruction)
         expect(item).to_be_visible()
@@ -118,7 +118,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertEqual(len(FakeErp.customers), before + 3)
 
         # Execution Monitoring: visual timeline and JSON log.
-        nav.get_by_role("link", name="Execution Monitoring", exact=True).click()
+        self.open_page(page, nav, "Execution Monitoring")
         monitor = page.locator("#monitor-page")
         row = monitor.locator(".ax-run-row").filter(has_text=instruction).first
         expect(row).to_be_visible(timeout=15000)
@@ -136,7 +136,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         page.keyboard.press("Escape")
 
         # Tasks & schedules: run an agent now, then schedule, pause, resume and remove.
-        nav.get_by_role("link", name="Tasks & schedules", exact=True).click()
+        self.open_page(page, nav, "Tasks & schedules")
         tasks = page.locator("#tasks-page")
         tasks.get_by_role("button", name=re.compile("Data Analytics Agent")).first.click()
         tasks.get_by_role("button", name="Prepare plan").click()
@@ -158,7 +158,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertTrue(page.evaluate(NO_OVERFLOW))
 
         # The dashboard reflects the work.
-        nav.get_by_role("link", name="Dashboard", exact=True).click()
+        self.open_page(page, nav, "Dashboard")
         expect(page.locator("#dashboard-page")).to_contain_text("Customer ERP")
 
         # Dark mode keeps the layout.
@@ -166,11 +166,19 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         expect(page.locator("html")).to_have_attribute("data-theme", re.compile("dark|light"))
         self.assertTrue(page.evaluate(NO_OVERFLOW))
 
+        if page.locator("#account-toggle").is_visible():
+            page.locator("#account-toggle").click()
         page.locator("#logout").click()
         expect(page.locator("#tenant-workspace")).to_be_hidden()
         if width == 360:
             self.verify_member_permissions(page, account, email, password)
         self.assertEqual(errors, [])
+
+    def open_page(self, page, nav, name):
+        # Phones show the full navigation in the slide-in menu.
+        if page.locator("#menu-toggle").is_visible():
+            page.locator("#menu-toggle").click()
+        nav.get_by_role("link", name=name, exact=True).click()
 
     def verify_member_permissions(self, page, account, email, password):
         tenant, user = account["tenant_id"], account["user_id"]
@@ -198,6 +206,9 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             login.locator("[name=email]").fill(email)
             login.locator("[name=password]").fill("browser-test-password")
             login.get_by_role("button", name="Sign in").click()
+            expect(recipient.locator("body")).to_have_attribute("data-signed-in", "true")
+            if recipient.locator("#account-toggle").is_visible():
+                recipient.locator("#account-toggle").click()
             recipient.get_by_text("Join an organization", exact=True).click()
             recipient.locator("#join-team").get_by_label("Invitation code").fill(code_field.input_value())
             recipient.get_by_role("button", name="Join organization").click()

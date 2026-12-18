@@ -27,7 +27,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
                             self.assertTrue(page.url.endswith("/app"))
                             expect(page.locator("#login")).to_be_visible()
                             page.goto(BASE+"/control-tower", wait_until="domcontentloaded")
-                            expect(page.get_by_role("link", name="Control Tower")).to_have_attribute("aria-current", "page")
+                            expect(page.locator("#workspace-sidebar a[href=\"/control-tower\"]")).to_have_attribute("aria-current", "page")
                             page.goto(BASE+"/agents", wait_until="domcontentloaded")
                             logo = page.get_by_role("link", name="AADHI Workspace home").locator("img")
                             expect(logo).to_be_visible()
