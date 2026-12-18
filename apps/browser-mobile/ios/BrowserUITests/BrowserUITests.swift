@@ -1,12 +1,24 @@
 import XCTest
 
 final class BrowserUITests: XCTestCase {
+    /// Taps a text field and waits until it has keyboard focus, so typeText
+    /// doesn't race the simulator's keyboard coming up.
+    private func focus(_ field: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        for _ in 0..<3 {
+            field.tap()
+            let wait = XCTNSPredicateExpectation(predicate: focused, object: field)
+            if XCTWaiter.wait(for: [wait], timeout: 5) == .completed { return }
+        }
+        XCTFail("Text field never received keyboard focus", file: file, line: line)
+    }
+
     func testChildModeRejectsExternalAddress() {
         let app = XCUIApplication()
         app.launch()
         let address = app.textFields["Website address"]
         XCTAssertTrue(address.waitForExistence(timeout: 10))
-        address.tap()
+        focus(address, in: app)
         address.typeText("https://example.com/")
         app.buttons["browser-go"].tap()
         let status = app.staticTexts["browser-status"]
