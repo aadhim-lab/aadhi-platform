@@ -1,4 +1,5 @@
 import React, {useCallback, useEffect, useState} from 'react';
+import {AgentAddresses} from './agenthost.jsx';
 
 const session = () => window.aadhiSession;
 const HEALTH = {
@@ -119,6 +120,7 @@ export function AgentTower() {
           </table>
         </div>
       </section>
+      <AgentAddresses tenant={tenant} canManage={['owner', 'admin'].includes(session()?.role())} />
     </>}
   </div>;
 }

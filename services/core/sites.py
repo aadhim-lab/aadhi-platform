@@ -93,6 +93,9 @@ def publish(uid, tenant, artifact_id, slug):
     slug = (slug or "").strip().lower()
     if not SLUG.match(slug) or slug in RESERVED:
         raise ValueError("Use 3 to 40 lowercase letters, numbers and hyphens for the site address")
+    from .agent_hosts import label_in_use
+    if label_in_use(slug):
+        raise FileExistsError("That address belongs to one of your agents. Choose another name for the app")
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         if require_membership(db, uid, tenant) not in ("owner", "admin"):

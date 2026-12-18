@@ -14,6 +14,7 @@ import {ControlTowerApprovals} from './approvals.jsx';
 import {NotificationBell} from './bell.jsx';
 import {Icon, navigationGroups} from './nav.jsx';
 import {MobileShell} from './mobile.jsx';
+import {AgentHostBanner} from './agenthost.jsx';
 
 function Navigation() {
   const [route, setRoute] = useState({path: location.pathname, signedIn: false});
@@ -243,3 +244,4 @@ createRoot(document.getElementById('ct-approvals-root')).render(<ControlTowerApp
 createRoot(document.getElementById('bell-root')).render(<NotificationBell />);
 createRoot(document.getElementById('plans-root')).render(<ModelPlans />);
 createRoot(document.getElementById('mobile-root')).render(<MobileShell />);
+createRoot(document.getElementById('agent-host-root')).render(<AgentHostBanner />);

@@ -1,0 +1,200 @@
+"""Give every agent in a workspace its own address: <workspace>-<agent>.<sites domain>.
+
+Each organization gets a short workspace handle (for example "acme"). Every built-in
+agent and every agent made in Agent Builder then has a stable address such as
+acme-erp.aadhi.online. The address opens the workspace scoped to that agent, so a
+team can bookmark, share, monitor and support each agent separately.
+
+Addresses use a single DNS label, so the existing *.aadhi.online wildcard
+certificate and DNS record cover them with no per-agent setup. Agent addresses and
+published app addresses share one namespace and are checked against each other,
+so neither can take the other's name.
+"""
+import os
+import re
+import time
+
+from .identity import require_membership
+from .storage import connection
+
+BUILTIN = {
+    # key: (title, workspace path)
+    "erp": ("ERP Operations Agent", "/erp"),
+    "apps": ("App Builder", "/builder"),
+    "agents": ("Agent Builder", "/agent-builder"),
+    "systems": ("Agents in your systems", "/actions"),
+    "tasks": ("Tasks & schedules", "/tasks"),
+    "tower": ("Agent Tower", "/agent-tower"),
+}
+RESERVED = {"www", "api", "app", "admin", "aadhi", "workspace", "static", "assets", "preview", "sites", "mail"}
+LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+HANDLE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])$")
+
+
+def initialize():
+    with connection() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS workspace_handles (
+            tenant_id TEXT PRIMARY KEY REFERENCES tenants(id), handle TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS agent_hosts (
+            label TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), kind TEXT NOT NULL,
+            agent_key TEXT NOT NULL, created_at BIGINT NOT NULL)""")
+        db.execute("CREATE INDEX IF NOT EXISTS agent_hosts_tenant ON agent_hosts(tenant_id)")
+
+
+def domain():
+    return os.environ.get("AADHI_SITES_DOMAIN", "").strip().lower()
+
+
+def slugify(text, limit):
+    slug = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
+    return slug[:limit].strip("-")
+
+
+def _taken(db, label):
+    if label in RESERVED:
+        return True
+    if db.execute("SELECT 1 FROM agent_hosts WHERE label=?", (label,)).fetchone():
+        return True
+    try:
+        return bool(db.execute("SELECT 1 FROM published_sites WHERE slug=?", (label,)).fetchone())
+    except Exception:
+        return False
+
+
+def label_in_use(label):
+    """True when an agent address already uses this label (checked before an app is published)."""
+    with connection() as db:
+        return bool(db.execute("SELECT 1 FROM agent_hosts WHERE label=?", (label,)).fetchone())
+
+
+def _handle(db, tenant):
+    row = db.execute("SELECT handle FROM workspace_handles WHERE tenant_id=?", (tenant,)).fetchone()
+    if row:
+        return row["handle"]
+    name = db.execute("SELECT name FROM tenants WHERE id=?", (tenant,)).fetchone()
+    base = slugify(name["name"] if name else "", 20) or "team"
+    if len(base) < 3:
+        base = (base + "-team")[:20]
+    candidate, n = base, 1
+    while (db.execute("SELECT 1 FROM workspace_handles WHERE handle=?", (candidate,)).fetchone()
+           or any(_taken(db, f"{candidate}-{key}") for key in BUILTIN)):
+        n += 1
+        candidate = f"{base[:20 - len(str(n)) - 1]}-{n}"
+    db.execute("INSERT INTO workspace_handles VALUES (?,?,?)", (tenant, candidate, int(time.time())))
+    return candidate
+
+
+def _custom_key(name, used):
+    base = slugify(name, 18) or "agent"
+    key, n = base, 1
+    while key in used or key in BUILTIN:
+        n += 1
+        key = f"{base[:18 - len(str(n)) - 1]}-{n}"
+    return key
+
+
+def _sync(db, tenant):
+    """Make sure the workspace handle and an address for every live agent exist."""
+    handle = _handle(db, tenant)
+    rows = {r["agent_key"]: r for r in db.execute("SELECT * FROM agent_hosts WHERE tenant_id=?", (tenant,)).fetchall()}
+    now = int(time.time())
+    for key in BUILTIN:
+        if key not in rows:
+            label = f"{handle}-{key}"
+            if not _taken(db, label):
+                db.execute("INSERT INTO agent_hosts VALUES (?,?,?,?,?)", (label, tenant, "builtin", key, now))
+    try:
+        custom = db.execute("SELECT id,name FROM custom_agents WHERE tenant_id=? AND status!='retired' ORDER BY created_at",
+                            (tenant,)).fetchall()
+    except Exception:
+        custom = []
+    have = {r["agent_key"] for r in rows.values() if r["kind"] == "custom"}
+    used = {r["label"][len(handle) + 1:] for r in rows.values() if r["label"].startswith(handle + "-")}
+    for agent in custom:
+        ref = "custom:" + agent["id"]
+        if ref in have:
+            continue
+        key = _custom_key(agent["name"], used)
+        label = f"{handle}-{key}"
+        if len(label) > 63 or _taken(db, label):
+            continue
+        used.add(key)
+        db.execute("INSERT INTO agent_hosts VALUES (?,?,?,?,?)", (label, tenant, "custom", ref, now))
+    return handle
+
+
+def _view(db, row, handle):
+    if row["kind"] == "builtin":
+        title, path = BUILTIN.get(row["agent_key"], (row["agent_key"], "/app"))
+        status = "active"
+    else:
+        agent_id = row["agent_key"].split(":", 1)[1]
+        found = db.execute("SELECT name,status FROM custom_agents WHERE id=?", (agent_id,)).fetchone()
+        if not found:
+            return None
+        title, path, status = found["name"], "/agent-builder?agent=" + agent_id, found["status"]
+    host = row["label"] + ("." + domain() if domain() else "")
+    return {"label": row["label"], "host": host, "url": "https://" + host if domain() else None,
+            "kind": row["kind"], "agent": row["agent_key"], "title": title, "path": path, "status": status,
+            "workspace": handle}
+
+
+def list_hosts(uid, tenant):
+    with connection() as db:
+        require_membership(db, uid, tenant)
+        db.execute("BEGIN IMMEDIATE")
+        handle = _sync(db, tenant)
+        rows = db.execute("SELECT * FROM agent_hosts WHERE tenant_id=? ORDER BY kind, created_at", (tenant,)).fetchall()
+        hosts = [v for v in (_view(db, r, handle) for r in rows) if v and v["status"] != "retired"]
+    return {"workspace": handle, "domain": domain() or None, "hosts": hosts}
+
+
+def set_handle(uid, tenant, handle):
+    handle = (handle or "").strip().lower()
+    if not HANDLE.match(handle) or handle in RESERVED:
+        raise ValueError("Use 3 to 24 lowercase letters, numbers and hyphens for the workspace name")
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if require_membership(db, uid, tenant) not in ("owner", "admin"):
+            raise PermissionError("Only owners and admins can rename the workspace address")
+        current = _sync(db, tenant)
+        if handle == current:
+            return list_hosts(uid, tenant)
+        if db.execute("SELECT 1 FROM workspace_handles WHERE handle=?", (handle,)).fetchone():
+            raise FileExistsError("That workspace name is already taken")
+        rows = db.execute("SELECT * FROM agent_hosts WHERE tenant_id=?", (tenant,)).fetchall()
+        renamed = []
+        for r in rows:
+            suffix = r["label"][len(current) + 1:]
+            label = f"{handle}-{suffix}"
+            if len(label) > 63 or (_taken(db, label) and not label.startswith(current + "-")):
+                raise FileExistsError(f"{label} is already in use")
+            renamed.append((label, r["label"]))
+        db.execute("UPDATE workspace_handles SET handle=? WHERE tenant_id=?", (handle, tenant))
+        for new, old in renamed:
+            db.execute("UPDATE agent_hosts SET label=? WHERE label=?", (new, old))
+    return list_hosts(uid, tenant)
+
+
+def resolve(label, uid=None):
+    """Public lookup for an agent address. The organization id is returned only to its members."""
+    label = (label or "").strip().lower()
+    if not LABEL.match(label):
+        return None
+    with connection() as db:
+        row = db.execute("SELECT * FROM agent_hosts WHERE label=?", (label,)).fetchone()
+        if not row:
+            return None
+        handle = db.execute("SELECT handle FROM workspace_handles WHERE tenant_id=?", (row["tenant_id"],)).fetchone()
+        view = _view(db, row, handle["handle"] if handle else "")
+        if not view or view["status"] == "retired":
+            return None
+        view["member"] = False
+        if uid:
+            try:
+                require_membership(db, uid, row["tenant_id"])
+                view["member"] = True
+                view["tenant_id"] = row["tenant_id"]
+            except Exception:
+                pass
+    return view

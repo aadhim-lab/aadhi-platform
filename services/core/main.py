@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from typing import Any
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -31,6 +31,7 @@ async def lifespan(app):
     notifications.initialize()
     ai_plans.initialize()
     agent_actions.initialize()
+    agent_hosts.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -42,6 +43,16 @@ def _site_host(request):
     if domain and host.endswith("." + domain):
         label = host[:-len(domain) - 1]
         if "." not in label and label not in sites.RESERVED:
+            return label
+    return None
+
+def _agent_host(request):
+    """The agent address label (e.g. acme-erp) when the request is for one, else None."""
+    domain = os.environ.get("AADHI_SITES_DOMAIN", "").strip().lower()
+    host = request.headers.get("host", "").split(":")[0].lower()
+    if domain and host.endswith("." + domain):
+        label = host[:-len(domain) - 1]
+        if "." not in label and agent_hosts.label_in_use(label):
             return label
     return None
 
@@ -64,6 +75,8 @@ def _site_response(loader, shim=True):
 @app.middleware("http")
 async def security_headers(request, call_next):
     slug = _site_host(request)
+    if slug and agent_hosts.label_in_use(slug):
+        slug = None  # an agent address: served by the workspace itself
     if slug:
         path = request.url.path.lstrip("/")
         response = _site_response(lambda: sites.site_file(slug, path), shim=False)
@@ -548,6 +561,36 @@ def ai_plan_request(tenant_id:str,body:PlanRequest,uid=Depends(current_user)):
     except ValueError as exc:
         raise HTTPException(422,str(exc))
 
+class WorkspaceHandle(BaseModel):
+    handle: str = Field(min_length=3, max_length=24)
+
+@app.get("/api/agent-host")
+def agent_host_lookup(request:Request, auth: HTTPAuthorizationCredentials = Depends(bearer)):
+    label = _agent_host(request) or request.query_params.get("label")
+    uid = identity.authenticate(auth.credentials) if auth else None
+    found = agent_hosts.resolve(label, uid) if label else None
+    if not found:
+        raise HTTPException(404, "No agent at this address")
+    return found
+
+@app.get("/api/tenants/{tenant_id}/agent-hosts")
+def agent_host_list(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return agent_hosts.list_hosts(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Access denied")
+
+@app.put("/api/tenants/{tenant_id}/agent-hosts/workspace")
+def agent_host_rename(tenant_id:str,body:WorkspaceHandle,uid=Depends(current_user)):
+    try:
+        return agent_hosts.set_handle(uid,tenant_id,body.handle)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc) or "Access denied")
+    except FileExistsError as exc:
+        raise HTTPException(409,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+
 @app.get("/api/tenants/{tenant_id}/assistant")
 def assistant_status(tenant_id:str,uid=Depends(current_user)):
     automation_call(assistant.authorize,uid,tenant_id)
@@ -795,6 +838,8 @@ def create_access_request(body:AccessRequest,request:Request):
 
 @app.get("/",include_in_schema=False)
 def public_home(request:Request):
+    if _agent_host(request):
+        return FileResponse(ROOT / "apps/workspace/index.html")
     if _is_shop_host(request):
         return FileResponse(ROOT / "apps/workspace/public/marketplace.html")
     return FileResponse(ROOT / "apps/workspace/public/home.html")
