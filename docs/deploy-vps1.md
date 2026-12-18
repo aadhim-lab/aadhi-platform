@@ -4,9 +4,11 @@ VPS1 (`69.62.81.165`, Ubuntu) runs nginx with TLS in front of the platform
 containers. The platform API listens only on `127.0.0.1:18100`.
 
 ```
-Internet ── nginx :443 ──┬─ aadhi.online, aadhi.shop, www.aadhi.shop ─► 127.0.0.1:18100 (platform API)
+Internet ── nginx :443 ──┬─ aadhi.io, www.aadhi.io, aadhi.online,
+                         │  aadhi.shop, www.aadhi.shop ───────────────► 127.0.0.1:18100 (platform API)
                          ├─ legacy.aadhi.online ──────────────────────► previous Next.js app :3000 / API :8000
-                         └─ *.aadhi.online (customer sites) ──────────► Traefik :8080
+                         └─ *.aadhi.online ─► platform first (App Builder apps, AADHI_SITES_DOMAIN=aadhi.online);
+                                              a 404 falls back to Traefik :8080 (existing customer sites)
 platform API + worker (docker, host network) ── shared volume aadhi-platform_platform_data (SQLite)
                                              └─ Ollama on VPS2 via the SSH tunnel 127.0.0.1:11435
 ```
@@ -45,9 +47,24 @@ server {
     location / { include snippets/aadhi-proxy-platform.inc; }
     # certbot --nginx adds listen 443 ssl + the redirect
 }
+
+# aadhi.io (main site, same platform; "/" serves the public site with downloads)
+server {
+    server_name aadhi.io www.aadhi.io;
+    location / { include snippets/aadhi-proxy-platform.inc; }
+}
+
+# *.aadhi.online wildcard block (keeps its aadhi.online, *.aadhi.online certificate)
+location / {
+    proxy_intercept_errors on;
+    error_page 404 = @aadhi_traefik;      # unknown names keep going to the existing customer sites
+    include snippets/aadhi-proxy-platform.inc;
+}
+location @aadhi_traefik { proxy_pass http://127.0.0.1:8080; ... }
 ```
 
-Certificates: `sudo certbot --nginx -d aadhi.shop -d www.aadhi.shop --redirect`.
+Certificates: `sudo certbot --nginx -d aadhi.shop -d www.aadhi.shop --redirect` and
+`sudo certbot --nginx -d aadhi.io -d www.aadhi.io --redirect`.
 Renewal runs from certbot's systemd timer. Caution: when certbot is run for a
 single `*.aadhi.online` subdomain it may attach that certificate to the wildcard
 server block; the wildcard block must keep the `aadhi.online, *.aadhi.online`
@@ -60,13 +77,25 @@ App builds run in the background: the browser starts a build and polls
 `GET /api/tenants/{tenant}/builds/{id}`, so no proxy timeout applies. On the CPU-only
 VPS2, qwen3:8b writes about 16 tokens a second, so a whole app takes several minutes.
 Set `AADHI_OLLAMA_NUM_CTX=16384` (Ollama's default 4096-token window truncates apps) and
-`AADHI_FACTORY_TIMEOUT=1200`. With Claude enabled (below), builds take one to three minutes.
+`AADHI_FACTORY_TIMEOUT=1200`. Apps are generated as an App Kit spec (JSON) rendered by a built-in runtime,
+so the local model produces complete apps; with Claude enabled (below), builds are faster.
+
+Publishing: `AADHI_SITES_DOMAIN=aadhi.online` serves each published app at `https://<name>.aadhi.online/`.
+
+## AI plans
+
+Organizations start on Aadhi Free. A Pro/Enterprise request appears as a notification for the organization and
+in the `ai_plan_requests` table. After billing is agreed, switch it on:
+`docker compose -f deploy/vps1/docker-compose.yml exec api python -c "from services.core import ai_plans; ai_plans.set_plan('<tenant-id>','pro')"`.
+Paid organizations use `AADHI_PREMIUM_MODEL` (a route alias from `AADHI_AI_ROUTES`, e.g. a Claude route) for builds and agents.
 
 ## Enabling Claude
 
 1. `sudoedit /etc/aadhi/platform.env`
 2. Set `ANTHROPIC_API_KEY=...` and uncomment the three Claude lines
-   (`AADHI_AI_ROUTES`, `AADHI_AI_ALLOWED_MODELS`, `AADHI_FACTORY_MODEL`).
+   (`AADHI_AI_ROUTES`, `AADHI_AI_ALLOWED_MODELS`, `AADHI_FACTORY_MODEL`). To keep Free organizations on the local
+   model and give Claude only to paid plans, set `AADHI_PREMIUM_MODEL` to the Claude route alias instead of
+   `AADHI_FACTORY_MODEL`.
 3. `cd /opt/aadhi-platform && docker compose -f deploy/vps1/docker-compose.yml up -d`
 
 The key is read from the environment only; it is never logged or shown in the UI.
