@@ -105,6 +105,7 @@ def overview(uid, tenant, catalogue, ready_ids):
             "last_run_id": s["last_run_id"], "last_error": s["last_error"],
         })
     agents.extend(_built_agents(uid, tenant))
+    agents.extend(_action_agents(uid, tenant))
     order = {"attention": 0, "needs_approval": 1, "active": 2, "ready": 3, "paused": 4, "planned": 5}
     agents.sort(key=lambda a: (order[a["health"]], -(a["last_activity"] or 0), int(a["id"]) if a["id"].isdigit() else 10**6))
     totals = {"agents": len(agents), "executable": sum(a["executable"] for a in agents),
@@ -137,3 +138,42 @@ def _built_agents(uid, tenant):
             "last_run_id": None, "last_error": None,
         })
     return rows
+
+
+def _action_agents(uid, tenant):
+    """Agents working inside connected customer systems (ERP, CRM, ...), one row per agent."""
+    from . import agent_actions
+    try:
+        actions = agent_actions.list_actions(uid, tenant, limit=200)
+    except Exception:
+        return []
+    rows = {}
+    for a in actions:
+        row = rows.setdefault(a["agent"], {
+            "id": "systems:" + a["agent"], "name": a["agent_name"] + " · in your systems", "category": "Connected systems",
+            "executable": True, "health": "ready", "built": True,
+            "package": {"id": "agent-actions", "name": "Agents in your systems", "route": "/actions", "installed": True},
+            "plans": 0, "awaiting_approval": 0, "rejected": 0,
+            "runs": {"queued": 0, "running": 0, "succeeded": 0, "failed": 0, "cancelled": 0},
+            "success_rate": None, "last_activity": None, "last_task": None, "last_run_id": None, "last_error": None})
+        row["plans"] += 1
+        status = a["status"]
+        if status == "awaiting_approval":
+            row["awaiting_approval"] += 1
+        elif status == "rejected":
+            row["rejected"] += 1
+        elif status in ("queued", "running", "succeeded", "failed"):
+            row["runs"][status] += 1
+        elif status == "partial":
+            row["runs"]["failed"] += 1
+        seconds = (a["created_at"] or 0) / 1000
+        if row["last_activity"] is None or seconds > row["last_activity"]:
+            row["last_activity"], row["last_task"] = seconds, a["instruction"][:120]
+            row["last_error"] = a["error"] if status in ("failed", "partial") else None
+    for row in rows.values():
+        runs = row["runs"]
+        decided = runs["succeeded"] + runs["failed"]
+        row["success_rate"] = round(100 * runs["succeeded"] / decided) if decided else None
+        row["health"] = ("active" if runs["running"] or runs["queued"] else "needs_approval" if row["awaiting_approval"]
+                         else "attention" if row["last_error"] else "ready")
+    return list(rows.values())

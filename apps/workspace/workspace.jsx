@@ -5,6 +5,12 @@ import {AppBuilder} from './builder.jsx';
 import {Marketplace} from './marketplace.jsx';
 import {AgentTower} from './agent-tower.jsx';
 import {AgentBuilder} from './agentbuilder.jsx';
+import {Dashboard} from './dashboard.jsx';
+import {Monitor} from './monitor.jsx';
+import {Tasks} from './tasks.jsx';
+import {AgentActions} from './actions.jsx';
+import {ControlTowerApprovals} from './approvals.jsx';
+import {NotificationBell} from './bell.jsx';
 
 const iconPaths = {
   "home": "M3 10l9-7 9 7M5 9v11h5v-6h4v6h5V9",
@@ -31,20 +37,23 @@ function Icon({name, className}) {
 }
 
 const navigationGroups = [
-  ['Workspace', [
-    ['/overview', 'Overview', 'home'], ['/app', 'Workspace', 'workspace', '/app', true],
-    ['/browser', 'AI Browser', 'browser'], ['/ai-hub', 'AI Hub', 'hub', '/ai-hub', true],
+  ['Home', [
+    ['/app', 'Dashboard', 'home', '/app', true],
+    ['/overview', 'Welcome', 'workspace', '/overview', false, true],
   ]],
   ['Agents', [
+    ['/actions', 'Agents in your systems', 'plug', '/actions', true],
     ['/erp', 'ERP Agent', 'erp', '/erp', true],
     ['/builder', 'App Builder', 'factory', '/builder', true],
     ['/agent-builder', 'Agent Builder', 'agent', '/agent-builder', true],
+    ['/agents', 'Agent library', 'agents'],
     ['/marketplace', 'Marketplace', 'shop', '/marketplace', true],
   ]],
-  ['Build', [
-    ['/agents', 'Agent Studio', 'agents'], ['/automation', 'Tasks & schedules', 'schedule', '/tasks', true],
+  ['Automate', [
+    ['/tasks', 'Tasks & schedules', 'schedule', '/tasks', true],
     ['/factory', 'Application Factory', 'factory', '/applications', true],
     ['/integrations', 'Integrations & MCP', 'plug', '/integrations', true],
+    ['/ai-hub', 'AI models & plan', 'hub', '/ai-hub', true],
   ]],
   ['Operate', [
     ['/control-tower', 'Control Tower', 'tower', '/workspace'],
@@ -62,11 +71,17 @@ function Navigation() {
     showProduct();
     return () => document.removeEventListener('aadhi-route', onRoute);
   }, []);
+  useEffect(() => {
+    if (!matchMedia('(max-width:760px)').matches) return;
+    const nav = document.querySelector('#workspace-sidebar nav');
+    const current = nav?.querySelector('a[aria-current=page]');
+    if (nav && current) nav.scrollLeft = current.offsetLeft - 12;
+  }, [route.path]);
   return <nav aria-label="Workspace">
     {navigationGroups.map(([group, links]) => (
       <div className="nav-group" key={group} role="group" aria-label={group}>
         <span className="nav-group-title" aria-hidden="true">{group}</span>
-        {links.filter(link => !link[4] || route.signedIn).map(([path, name, icon, routePath = path]) => {
+        {links.filter(link => (!link[4] || route.signedIn) && !(link[5] && route.signedIn)).map(([path, name, icon, routePath = path]) => {
           const active = routePath === route.path ||
             (routePath === '/agents' && route.path.startsWith('/agents/'));
           return <a key={path} data-page href={path} aria-current={active ? 'page' : undefined}>
@@ -108,7 +123,7 @@ function Studio() {
   const [catalogue, setCatalogue] = useState(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
-  const [availability, setAvailability] = useState('');
+  const [availability, setAvailability] = useState('ready');
   const [sort, setSort] = useState('catalogue');
   const [view, setView] = useState('grid');
   const [attempt, setAttempt] = useState(0);
@@ -264,3 +279,9 @@ createRoot(document.getElementById('builder-root')).render(<AppBuilder />);
 createRoot(document.getElementById('marketplace-root')).render(<Marketplace />);
 createRoot(document.getElementById('agent-tower-root')).render(<AgentTower />);
 createRoot(document.getElementById('agent-builder-root')).render(<AgentBuilder />);
+createRoot(document.getElementById('dashboard-root')).render(<Dashboard />);
+createRoot(document.getElementById('monitor-root')).render(<Monitor />);
+createRoot(document.getElementById('tasks-root')).render(<Tasks />);
+createRoot(document.getElementById('actions-root')).render(<AgentActions />);
+createRoot(document.getElementById('ct-approvals-root')).render(<ControlTowerApprovals />);
+createRoot(document.getElementById('bell-root')).render(<NotificationBell />);

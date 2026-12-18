@@ -115,9 +115,9 @@ CITIES = [("Chennai", "Tamil Nadu", "600032"), ("Coimbatore", "Tamil Nadu", "641
           ("Pune", "Maharashtra", "411026"), ("Ahmedabad", "Gujarat", "380015"), ("Hyderabad", "Telangana", "500032")]
 
 
-def _fallback_value(name, spec, index, rnd):
+def _fallback_value(name, spec, index, rnd, place=None):
     key = name.lower().strip("[]")
-    city, state, zip_code = CITIES[index % len(CITIES)]
+    city, state, zip_code = place or CITIES[index % len(CITIES)]
     company = COMPANY[(index * 3) % len(COMPANY)]
     person = f"{FIRST[index % len(FIRST)]} {LAST[(index * 7) % len(LAST)]}"
     if "enum" in spec:
@@ -154,9 +154,11 @@ def _fallback_value(name, spec, index, rnd):
 
 def _fallback(fields, count, seed):
     rnd = random.Random(seed)
+    text = str(seed).lower()
+    place = next((c for c in CITIES if c[0].lower() in text), None) or next((c for c in CITIES if c[1].lower() in text), None)
     rows = []
     for i in range(count):
-        row = {name: _fallback_value(name, spec, i, rnd) for name, spec in fields.items()}
+        row = {name: _fallback_value(name, spec, i, rnd, place) for name, spec in fields.items()}
         rows.append({k: v for k, v in row.items() if v != ""})
     return rows
 

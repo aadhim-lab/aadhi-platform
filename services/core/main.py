@@ -1017,6 +1017,8 @@ def retire_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
 def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
     return connector_call(agent_builder.start_run,uid,tenant_id,agent_id,"manual","workspace")
 
+@app.get("/actions",include_in_schema=False)
+@app.get("/dashboard",include_in_schema=False)
 @app.get("/overview",include_in_schema=False)
 @app.get("/marketplace",include_in_schema=False)
 @app.get("/agent-tower",include_in_schema=False)

@@ -13,9 +13,9 @@ theme.addEventListener('click',()=>{
  applyTheme(value);
  try{localStorage.setItem(themeKey,value);}catch{}
 });
-const pages={'/':'overview','/overview':'overview','/marketplace':'marketplace-page','/agent-tower':'agent-tower-page','/app':'workspace-home','/ai-hub':'ai-hub','/workspace':'account','/agents':'catalogue','/browser':'ai-browser','/tasks':'task-page','/runs':'run-page','/applications':'application-page','/team':'team-page','/erp':'erp-page','/builder':'builder-page','/agent-builder':'agent-builder-page','/integrations':'integrations-page'};
-const productRoutes={'/connectors':'/integrations','/control-tower':'/workspace','/automation':'/tasks','/factory':'/applications','/settings':'/team'};
-const privatePages=new Set(['/erp','/builder','/agent-builder','/marketplace','/agent-tower','/app','/ai-hub','/tasks','/runs','/applications','/team','/integrations']);
+const pages={'/':'overview','/overview':'overview','/marketplace':'marketplace-page','/agent-tower':'agent-tower-page','/app':'dashboard-page','/actions':'actions-page','/home-legacy':'workspace-home','/tasks-legacy':'task-page','/runs-legacy':'run-page','/ai-hub':'ai-hub','/workspace':'account','/agents':'catalogue','/browser-legacy':'ai-browser','/tasks':'tasks-page','/runs':'monitor-page','/applications':'application-page','/team':'team-page','/erp':'erp-page','/builder':'builder-page','/agent-builder':'agent-builder-page','/integrations':'integrations-page'};
+const productRoutes={'/browser':'/app','/dashboard':'/app','/connectors':'/integrations','/control-tower':'/workspace','/automation':'/tasks','/factory':'/applications','/settings':'/team'};
+const privatePages=new Set(['/actions','/erp','/builder','/agent-builder','/marketplace','/agent-tower','/app','/ai-hub','/tasks','/runs','/applications','/team','/integrations']);
 const legacy={'#overview':'/','#account':'/workspace','#catalogue':'/agents','#ai-browser':'/browser'};
 function showProduct(){
  const requested=legacy[location.hash]||productRoutes[location.pathname]||location.pathname;
@@ -26,6 +26,7 @@ function showProduct(){
  for(const id of Object.values(pages))document.getElementById(id).hidden=id!==visible;
  document.dispatchEvent(new CustomEvent('aadhi-route',{detail:{path,signedIn}}));
 }
+window.aadhiNavigate=path=>navigate(path);
 function navigate(path){
  if(location.pathname!==path||location.hash)history.pushState(null,'',path);
  showProduct();

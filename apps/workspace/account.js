@@ -21,7 +21,7 @@ async function apiResponse(path,method='GET',body){
  if(token)headers.Authorization='Bearer '+token;
  if(body!==undefined)headers['Content-Type']='application/json';
  const r=await fetch('/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
- if(r.status===422||r.status===502){
+ if([400,404,409,422,429,502].includes(r.status)){
   const error=await r.json().catch(()=>null);
   if(typeof error?.detail==='string')throw Error(error.detail);
  }
@@ -33,7 +33,7 @@ async function api(path,method='GET',body){
  return response.status===204?null:response.json();
 }
 window.aadhiSession={api:(path,method,body)=>api(path,method,body),tenant:()=>$('tenant').value,role:()=>$('tenant').selectedOptions[0]?.dataset.role||'',signedIn:()=>Boolean(token)};
-function reset(){try{sessionStorage.removeItem('aadhi-session-token');}catch{}document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:null}));generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+function reset(){try{sessionStorage.removeItem('aadhi-session-token');}catch{}document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:null}));generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to your organization’s workspace.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
  document.dispatchEvent(new Event('aadhi-tenant'));
@@ -1131,7 +1131,7 @@ function controlPanel(tenant,g){
    const breakdown=document.createElement('div');breakdown.className='tower-breakdown';breakdown.append(chart,runGrid);
    distribution.append(distributionTitle,breakdown);
    const grid=document.createElement('div');grid.className='control-metrics';
-   for(const [key,label] of Object.entries({jobs:'Requests',plans:'Plans',schedules:'Schedules',artifacts:'Applications',browser_sessions:'Browser sessions (all)'})){
+   for(const [key,label] of Object.entries({jobs:'Requests',plans:'Plans',schedules:'Schedules',artifacts:'Applications'})){
     const metric=document.createElement('article');const number=document.createElement('strong');number.textContent=String(data.counts[key]);const caption=document.createElement('p');caption.textContent=label;metric.append(number,caption);grid.append(metric);
    }
    const execution=document.createElement('div');execution.className='tower-execution';execution.append(distribution,performance);
@@ -1432,10 +1432,18 @@ document.addEventListener('aadhi-agent-draft',event=>{
 });
 form('register',async body=>{
  await api('register','POST',body);
- const login=$('login');
- login.elements.email.value=body.email;
- login.elements.password.focus();
- status.textContent='Account created. Sign in to continue.';
+ // Sign the new owner straight in instead of asking for the password again.
+ try{
+  const result=await api('login','POST',{email:body.email,password:body.password});token=result.access_token;
+  try{sessionStorage.setItem(sessionKey,token);}catch{}
+  await openSession(false);
+  if(location.pathname==='/workspace'&&!location.search.includes('install'))window.aadhiNavigate?.('/app');
+ }catch{
+  const login=$('login');
+  login.elements.email.value=body.email;
+  login.elements.password.focus();
+  status.textContent='Account created. Sign in to continue.';
+ }
 });
 async function loadOrganizations(selected){
  const me=await api('me');
@@ -1465,6 +1473,7 @@ form('login',async body=>{
  const result=await api('login','POST',body);token=result.access_token;
  try{sessionStorage.setItem(sessionKey,token);}catch{}
  try{await openSession(true);}catch(err){reset();throw err;}
+ if(location.pathname==='/workspace'&&!location.search.includes('install'))window.aadhiNavigate?.('/app');
 });
 // Keep the sign-in for this browser tab across reloads and direct links (cleared on sign-out or expiry).
 (async()=>{
