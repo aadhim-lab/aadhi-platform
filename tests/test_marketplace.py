@@ -25,7 +25,7 @@ class MarketplaceTests(unittest.TestCase):
             base = f"/api/tenants/{tenant}/marketplace/installs"
             self.assertEqual(client.get(base).status_code, 401)
             self.assertEqual(client.get(base, headers=auth).json(), [])
-            self.assertEqual(client.post(base + "/crm-pipeline", headers=auth).status_code, 422)  # preview
+            self.assertEqual(client.post(base + "/storefront", headers=auth).status_code, 422)  # preview
             self.assertEqual(client.post(base + "/erp-operations", headers=auth).status_code, 201)
             self.assertEqual(client.post(base + "/erp-operations", headers=auth).status_code, 201)  # idempotent
             self.assertEqual([i["package_id"] for i in client.get(base, headers=auth).json()], ["erp-operations"])

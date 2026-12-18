@@ -94,6 +94,38 @@ reliable JSON, so quality no longer depends on a large model. Change requests ed
 kept). `AADHI_FACTORY_MODE=code` restores free-form HTML/CSS/JS generation. Static checks, signed previews,
 versions and publishing to `https://<name>.aadhi.online/` are unchanged.
 
+## Agent addresses (`services/core/agent_hosts.py`)
+
+Every agent in a workspace has its own address: `<workspace>-<agent>.aadhi.online`, for example
+`acme-erp.aadhi.online`, `acme-apps.aadhi.online` or `acme-collections-agent.aadhi.online` for an agent made in
+Agent Builder. The address opens the workspace scoped to that agent: after sign-in it selects the organization
+and goes straight to the agent, with a banner naming the agent and workspace. Teams can bookmark, share,
+monitor and support each agent separately.
+
+- **Why one label (`acme-erp`) and not two (`erp.acme`)**: the existing `*.aadhi.online` DNS record and wildcard
+  certificate cover it, so a new agent or workspace needs no DNS or certificate work. A two-level name would
+  need a wildcard certificate per workspace.
+- **Workspace name**: made from the organization name and unique across Aadhi. Owners and admins can rename it in
+  Agent Tower → Agent addresses; every agent address moves with it.
+- **No clashes**: agent addresses and published app addresses share one namespace and are checked against each other.
+- **Privacy**: the public lookup (`GET /api/agent-host`) returns the agent and workspace names only; the
+  organization id is returned only to signed-in members.
+- **Routing**: nginx sends `*.aadhi.online` to the platform first; the platform serves agent addresses and published
+  apps, and anything else falls back to the existing customer sites.
+
+## Autonomous agents and autopilot (`services/core/agent_builder.py`, `agent_templates_more.py`)
+
+Agents built in Agent Builder run on their own schedule end to end: read their sources, check, plan, then stop only
+for approval before acting, and report back with a notification. **Autopilot** (optional, per agent) lets the agent
+act on routine, non-urgent items up to a limit by itself; urgent or held items and anything above the limit still
+wait for an owner or admin. Set it in plain language ("automatically send reminders under ₹1 lakh") or on the agent.
+Every autopilot action is recorded as approved by `policy:autopilot` in the audit log.
+
+Ready-made agents: Bill Payment, Collections, Reorder, Spend Audit, **GST & Compliance** (statutory calendar,
+GSTR-2B reconciliation), **Cash Flow** (13-week forecast with shortfall warning), **Sales Follow-up**,
+**Customer Support** (triage, response-time tracking, reply drafts) and **Payroll Check**. They run on the Aadhi
+sandbox data until the organization's systems are connected.
+
 ## Marketplace (`services/core/marketplace.py`)
 Aadhi-managed packages only. `available` packages install to the organization
 (owner/admin, idempotent) and open the matching workspace page. `preview`
@@ -120,6 +152,9 @@ that route and its key are configured; otherwise they stay on the default model.
 free API tier, which is why premium models come with a paid package.
 
 ## Key API endpoints
+
+- `GET /api/agent-host` · `GET /api/tenants/{t}/agent-hosts` · `PUT /api/tenants/{t}/agent-hosts/workspace` (agent addresses)
+
 
 | Area | Endpoints |
 |---|---|

@@ -186,8 +186,17 @@ export function AgentBuilder() {
     sync();
     document.addEventListener('aadhi-session', sync);
     document.addEventListener('aadhi-tenant', sync);
-    fetch('/api/agent-builder/examples').then(r => r.json()).then(list => { setExamples(list); setPurpose(p => p || list[0]?.text || ''); }).catch(() => {});
-    return () => { document.removeEventListener('aadhi-session', sync); document.removeEventListener('aadhi-tenant', sync); };
+    let list = [];
+    const pickExample = () => {
+      const wanted = new URLSearchParams(location.search).get('example');
+      const found = wanted && list.find(e => e.template === wanted);
+      if (found && location.pathname === '/agent-builder') { setPurpose(found.text); setBlueprint(null); }
+    };
+    fetch('/api/agent-builder/examples').then(r => r.json()).then(data => {
+      list = data; setExamples(data); setPurpose(p => p || data[0]?.text || ''); pickExample();
+    }).catch(() => {});
+    document.addEventListener('aadhi-route', pickExample);
+    return () => { document.removeEventListener('aadhi-session', sync); document.removeEventListener('aadhi-tenant', sync); document.removeEventListener('aadhi-route', pickExample); };
   }, []);
 
   const refresh = useCallback(async (keep) => {
