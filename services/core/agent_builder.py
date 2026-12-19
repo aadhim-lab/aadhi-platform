@@ -492,11 +492,11 @@ def _erp_bills(as_of):
     return bills
 
 
-def _bill_run(settings, as_of):
+def _bill_run(settings, as_of, live_bills=None):
     window = settings.get("due_within_days", 10)
     limit = settings.get("per_item_limit")
     categories = set(settings.get("categories") or BILL_CATEGORIES)
-    bills = [b for b in sample_bills(as_of) + _erp_bills(as_of) if b["category"] in categories]
+    bills = live_bills if live_bills is not None else [b for b in sample_bills(as_of) + _erp_bills(as_of) if b["category"] in categories]
     items = []
     for bill in bills:
         due = date.fromisoformat(bill["due_date"])
@@ -514,8 +514,12 @@ def _bill_run(settings, as_of):
             checks.append("Amount in line with last cycle")
         if not bill["payee_verified"]:
             holds.append(bill.get("bank_change") or "Payee not verified")
-        else:
+        elif live_bills is None:
             checks.append("Payee verified")
+        elif bill.get("fund_account_id"):
+            checks.append("Payout account on file")
+        else:
+            checks.append("No payout account: will be approved for manual payment")
         if bill.get("match_issues"):
             holds.extend(bill["match_issues"])
         elif bill["category"] == "vendor":
@@ -531,7 +535,7 @@ def _bill_run(settings, as_of):
             "due_date": bill["due_date"], "due_label": ("Overdue by %d days" % -days) if overdue else ("Due today" if days == 0 else f"Due in {days} days"),
             "late_fee": bill["late_fee"], "recommendation": "hold" if holds else "act",
             "reasons": holds, "checks": checks, "priority": "high" if days <= 3 else "normal",
-            "overridable": over_limit,
+            "overridable": over_limit, "fund_account_id": bill.get("fund_account_id"),
         })
     items.sort(key=lambda i: (i["recommendation"] != "act", i["due_date"], -i["amount"]))
     ready = [i for i in items if i["recommendation"] == "act"]
@@ -556,11 +560,11 @@ def sample_receivables(as_of):
     ]
 
 
-def _collections_run(settings, as_of):
+def _collections_run(settings, as_of, live_rows=None, source=None):
     minimum = settings.get("min_days_overdue", 1)
     escalate = settings.get("escalate_after_days", 60)
     items = []
-    for number, customer, contact, amount, due, dispute in sample_receivables(as_of):
+    for number, customer, contact, amount, due, dispute in (live_rows if live_rows is not None else sample_receivables(as_of)):
         days = (as_of - date.fromisoformat(due)).days
         if days < minimum:
             continue
@@ -575,9 +579,9 @@ def _collections_run(settings, as_of):
         draft = (f"Dear {customer} team, invoice {number} for {_inr(amount)} was due on {due} and is now {days} days overdue. "
                  + ("Please arrange payment this week to avoid escalation." if days > 30 else "Could you let us know when we can expect payment?"))
         items.append({"id": number, "title": customer, "subtitle": f"Invoice {number} · {tone}", "category": "Receivable",
-                      "source": "Accounts receivable", "amount": amount, "currency": "INR", "due_date": due,
+                      "source": source or "Accounts receivable", "amount": amount, "currency": "INR", "due_date": due,
                       "due_label": f"{days} days overdue", "recommendation": rec, "reasons": reasons,
-                      "checks": ["Contact on file"] + (["No dispute"] if not dispute else []), "draft": draft, "to": contact,
+                      "checks": (["Contact on file"] if contact else ["No email on file"]) + (["No dispute"] if not dispute else []), "draft": draft, "to": contact,
                       "priority": "high" if days > 30 else "normal"})
     items.sort(key=lambda i: (i["recommendation"] != "act", -i["amount"]))
     ready = [i for i in items if i["recommendation"] == "act"]
@@ -659,6 +663,22 @@ RUNNERS = {"bill_pay": _bill_run, "collections": _collections_run, "procurement"
 RUNNERS.update(_more.RUNNERS)
 
 
+def _live_prepare(blueprint, uid, tenant, source, as_of=None):
+    from . import agent_sources
+    as_of = as_of or datetime.now(IST).date()
+    try:
+        records = agent_sources.read(uid, tenant, source)
+    except Exception as error:  # noqa: BLE001 - reported on the run, retried on the next schedule
+        return f"Could not read {source['connector']} ({source['tool_title']}): {str(error)[:200]}. Nothing was prepared.", [], {"error": str(error)[:200]}
+    settings = blueprint.get("settings") or {}
+    label = f"{source['connector']} · {source['tool_title']}"
+    if blueprint["template"] == "bill_pay":
+        summary, items, totals = _bill_run(settings, as_of, agent_sources.bills_from(records, as_of, label))
+    else:
+        summary, items, totals = _collections_run(settings, as_of, agent_sources.receivables_from(records, as_of), label)
+    return f"Read {len(records)} rows from {label}. " + summary, items, {**totals, "source_rows": len(records)}
+
+
 def prepare(blueprint, as_of=None, model_call=None):
     as_of = as_of or datetime.now(IST).date()
     if blueprint["template"] == "custom":
@@ -716,7 +736,9 @@ def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channe
         blueprint["schedule"] = _validate_schedule(schedule)
         blueprint["schedule_label"] = describe_schedule(blueprint["schedule"])
     if settings:
+        settings, live = _split_live(uid, tenant, blueprint["template"], settings)
         blueprint["settings"] = _merge_settings(blueprint["template"], blueprint["settings"], settings)
+        _apply_live(blueprint, live)
     now = _now()
     agent_id = str(uuid.uuid4())
     with connection() as db:
@@ -757,6 +779,36 @@ def _validate_schedule(schedule):
     return clean
 
 
+LIVE_KEYS = {"bill_pay": ("data_source", "payout"), "collections": ("data_source", "email")}
+
+
+def _split_live(uid, tenant, template, changes):
+    """Validate connection settings (data source, payout, email) against the organization's connections."""
+    changes = dict(changes or {})
+    live = {}
+    for key in ("data_source", "payout", "email"):
+        if key in changes:
+            if key not in LIVE_KEYS.get(template, ()):
+                raise ValueError(f"This agent does not use a {key.replace('_', ' ')} setting")
+            from . import agent_sources
+            live[key] = agent_sources.validate(uid, tenant, key, changes.pop(key))
+    return changes, live
+
+
+def _apply_live(blueprint, live):
+    settings = blueprint.setdefault("settings", {})
+    for key, value in live.items():
+        if value is None:
+            settings.pop(key, None)
+        else:
+            settings[key] = value
+    if settings.get("data_source"):
+        blueprint["mode"] = "live"
+        settings.pop("auto_approve_limit", None)  # live money and messages always wait for a person
+    elif blueprint.get("template") in ("bill_pay", "collections"):
+        blueprint["mode"] = MODE
+
+
 def _merge_settings(template, current, changes):
     allowed = {"bill_pay": {"categories", "due_within_days", "per_item_limit"},
                "collections": {"min_days_overdue", "escalate_after_days"},
@@ -789,6 +841,13 @@ def _merge_settings(template, current, changes):
 
 
 def update(uid, tenant, agent_id, changes, channel="workspace"):
+    live = {}
+    if changes.get("settings"):
+        with connection() as db:
+            _admin(db, uid, tenant)
+            template = _load_agent(db, tenant, agent_id)["template"]
+        settings, live = _split_live(uid, tenant, template, changes["settings"])
+        changes = {**changes, "settings": settings}
     with connection() as db:
         _admin(db, uid, tenant)
         agent = _load_agent(db, tenant, agent_id)
@@ -808,6 +867,13 @@ def update(uid, tenant, agent_id, changes, channel="workspace"):
             blueprint["schedule_label"] = describe_schedule(blueprint["schedule"])
         if changes.get("settings"):
             blueprint["settings"] = _merge_settings(blueprint["template"], blueprint.get("settings") or {}, changes["settings"])
+        if live:
+            if (blueprint.get("settings") or {}).get("auto_approve_limit") and "auto_approve_limit" in (changes.get("settings") or {}) and \
+                    (blueprint["settings"].get("data_source") or live.get("data_source")):
+                raise ValueError("Autopilot is off for agents that work on your own systems; every item waits for approval")
+            _apply_live(blueprint, live)
+        elif (blueprint.get("settings") or {}).get("data_source") and (changes.get("settings") or {}).get("auto_approve_limit"):
+            raise ValueError("Autopilot is off for agents that work on your own systems; every item waits for approval")
         next_at = next_run(blueprint.get("schedule")) if status == "active" else None
         db.execute("""UPDATE custom_agents SET name=?,blueprint=?,status=?,version=version+1,next_run_at=?,updated_at=?
                       WHERE tenant_id=? AND id=?""",
@@ -870,8 +936,12 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
             last = db.execute("SELECT proposals FROM custom_agent_runs WHERE tenant_id=? AND agent_id=? ORDER BY created_at DESC LIMIT 1",
                               (tenant, agent_id)).fetchone()
             blueprint["_previous"] = (json.loads(last["proposals"]).get("totals") or {}).get("fingerprints") if last else None
-    summary, items, totals = prepare(blueprint, as_of, model_call)
-    limit = (blueprint.get("settings") or {}).get("auto_approve_limit")
+    source = (blueprint.get("settings") or {}).get("data_source")
+    if source and blueprint["template"] in LIVE_KEYS:
+        summary, items, totals = _live_prepare(blueprint, uid or agent["created_by"], tenant, source, as_of)
+    else:
+        summary, items, totals = prepare(blueprint, as_of, model_call)
+    limit = (blueprint.get("settings") or {}).get("auto_approve_limit") if not source else None
     auto = []
     if limit and blueprint["template"] != "custom":
         # Autopilot: routine items within the policy limit are approved by the agent's own policy.
@@ -1005,8 +1075,43 @@ def decide(uid, tenant, run_id, approve_ids, reject=False, channel="workspace", 
         overridden = [i for i in set(approve_ids) if items[i]["recommendation"] != "act"]
         _event(db, tenant, uid, channel, "run.approved", agent=agent["id"], run=run_id,
                detail=f"{len(set(approve_ids))} items" + (f", {len(overridden)} over limit by explicit override" if overridden else ""))
-        notifications.notify(db, tenant, "success", f"{agent['name']}: {len(set(approve_ids))} approved items done",
-                             f"{action} for {len(set(approve_ids))} items.", "/agent-builder?agent=" + agent["id"])
+        settings = (json.loads(agent["blueprint"]).get("settings") or {})
+        live_channel = settings.get("payout") if agent["template"] == "bill_pay" else settings.get("email") if agent["template"] == "collections" else None
+        if settings.get("data_source") and live_channel:
+            approved = [items[i] for i in dict.fromkeys(approve_ids)]
+        else:
+            approved = None
+            notifications.notify(db, tenant, "success", f"{agent['name']}: {len(set(approve_ids))} approved items done",
+                                 f"{action} for {len(set(approve_ids))} items.", "/agent-builder?agent=" + agent["id"])
+            return get_run_in(db, tenant, run_id, agent["name"])
+    return _act_live(uid, tenant, agent, run_id, approved, live_channel)
+
+
+def _act_live(uid, tenant, agent, run_id, approved, channel):
+    """Carry out approved items on the organization's own systems (after the approval is committed)."""
+    from . import agent_sources
+    results = {}
+    for item in approved:
+        try:
+            if agent["template"] == "bill_pay":
+                results[item["id"]] = agent_sources.pay(uid, tenant, channel, item)
+            else:
+                results[item["id"]] = agent_sources.send_reminder(uid, tenant, channel, item)
+        except Exception as error:  # noqa: BLE001 - each item reports its own outcome
+            results[item["id"]] = ("Failed", str(error)[:200])
+    with connection() as db:
+        row = db.execute("SELECT proposals FROM custom_agent_runs WHERE id=?", (run_id,)).fetchone()
+        proposals = json.loads(row["proposals"])
+        for item in proposals["items"]:
+            if item["id"] in results:
+                status, detail = results[item["id"]]
+                item["outcome"] = {**item.get("outcome", {}), "status": status, "confirmation": detail, "live": True}
+                db.execute("UPDATE custom_agent_actions SET status=?,confirmation=? WHERE run_id=? AND item_id=?",
+                           ("failed" if "fail" in status.lower() else "completed", detail[:200], run_id, item["id"]))
+        db.execute("UPDATE custom_agent_runs SET proposals=? WHERE id=?", (json.dumps(proposals), run_id))
+        failed = sum(1 for s, _ in results.values() if "fail" in s.lower())
+        notifications.notify(db, tenant, "failure" if failed else "success", f"{agent['name']}: {len(results) - failed} of {len(results)} done",
+                             "; ".join(f"{s}" for s, _ in list(results.values())[:5])[:500], "/agent-builder?agent=" + agent["id"])
         return get_run_in(db, tenant, run_id, agent["name"])
 
 

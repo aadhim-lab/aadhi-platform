@@ -169,7 +169,15 @@ Schedules can be every N minutes or hours, daily, on weekdays, weekly or monthly
 and a RazorpayX payout account, with email for remittance advice optional), shows which are connected and links
 straight to the connector setup (`/integrations?connect=<template>`). A responsibility note explains that the
 organization is responsible for actions on accounts it connects, that agents act only on approved items, and that
-everything is audited. Finance agents still run on sandbox data until their live execution is switched on.
+everything is audited.
+
+**Own data for finance agents** (`services/core/agent_sources.py`). Bill Payment and Collections can read the
+organization's own list (any connected read tool: a web app list page, Google Sheet, REST/OData endpoint, MCP tool).
+Rows are matched by column names (payee/vendor, amount, due date, bill or invoice number, email, `fund_account_id`).
+Approved bills are paid through the connected RazorpayX account (IMPS up to ₹5 lakh, NEFT above) when the row has a
+fund account; otherwise they are approved for manual payment. Approved reminders are emailed through the chosen email
+connection. Autopilot is off for agents on their own data, so every payment and message waits for a person. The other
+finance agents (GST, cash flow, payroll, reorder, spend audit) still use sample data.
 
 ## Marketplace (`services/core/marketplace.py`)
 Aadhi-managed packages only. `available` packages install to the organization

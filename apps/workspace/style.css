@@ -1348,3 +1348,8 @@ body:not([data-signed-in=true]) .signed-in-only{display:none!important}
 .int-card[data-connected=true]{border-color:color-mix(in srgb,#1f9d55 60%,var(--line))}
 .int-health{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
 .int-attention{color:#d97706;font-weight:600;margin:0}
+.agb-own{margin:12px 0;padding:12px 14px;border:1px solid var(--line);border-radius:12px}
+.agb-own summary{cursor:pointer;font-weight:600}
+.agb-own-form{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end;margin-top:12px}
+.agb-own-form label{display:grid;gap:4px}
+.agb-own-form .erp-row,.agb-own-form p{grid-column:1/-1}

@@ -9,14 +9,14 @@ const CONNECT_NAMES = {rest_razorpayx: 'RazorpayX', sample_erp: 'an ERP', smtp_e
   rest_slack: 'Slack', rest_whatsapp: 'WhatsApp', rest_google_sheets: 'Google Sheets'};
 
 // What the agent needs connected to work on the organization's own systems, with what is connected now.
-function Connections({needs, live}) {
+function Connections({needs, live, own}) {
   if (!needs?.length) return null;
   const missing = needs.filter(n => n.required && !n.ready);
   return <section className="agb-connections" aria-label="Systems this agent needs">
     <h3>{live ? 'Optional connections' : 'Connect your systems'}</h3>
-    <p className="erp-muted">{live ? 'This agent already works on live public data.' : missing.length
+    <p className="erp-muted">{own ? `Works on your data from ${own.connector} (${own.tool_title}). Every item still waits for your approval.` : live ? 'This agent already works on live public data.' : missing.length
       ? `Runs on sample data in the sandbox now. To run on your own systems, connect the ${missing.length === 1 ? 'one item' : missing.length + ' items'} marked Required.`
-      : 'Every required system is connected. Runs keep the same approval step before anything is done.'}</p>
+      : 'Every required system is connected. Every item still waits for your approval before anything is done.'}</p>
     <ul>{needs.map(n => <li key={n.key} data-ready={n.ready}>
       <span className="agb-conn-icon" aria-hidden="true">{n.ready ? '✓' : n.required ? '!' : '○'}</span>
       <div><strong>{n.label}</strong>{n.required ? <Badge tone={n.ready ? 'good' : 'warn'}>{n.ready ? 'Connected' : 'Required'}</Badge> : <Badge tone="info">{n.ready ? 'Connected' : 'Optional'}</Badge>}
@@ -25,6 +25,68 @@ function Connections({needs, live}) {
     </li>)}</ul>
     <p className="agb-responsibility">You stay in control and responsible for actions on accounts you connect: agents act only on items you approve (or within an autopilot limit you set), and every step is in the audit log. Credentials are encrypted and only used for this organization. See the <a href="/privacy" target="_blank" rel="noopener">privacy and data policy</a>.</p>
   </section>;
+}
+
+const EMAIL_TEMPLATES = ['smtp_email', 'rest_resend', 'rest_brevo', 'rest_sendgrid', 'rest_microsoft_graph'];
+
+// Point a finance agent at the organization's own data and payout/email account.
+function OwnData({agent, connectors, base, onSaved}) {
+  const settings = agent.blueprint?.settings || {};
+  const active = (connectors || []).filter(c => c.status === 'active');
+  const [source, setSource] = useState(settings.data_source?.connector_id || '');
+  const [tools, setTools] = useState([]);
+  const [tool, setTool] = useState(settings.data_source?.tool || '');
+  const [payout, setPayout] = useState(settings.payout?.connector_id || '');
+  const [account, setAccount] = useState(settings.payout?.account_number || '');
+  const [email, setEmail] = useState(settings.email?.connector_id || '');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!source) { setTools([]); return; }
+    session().api(`${base}/connectors/${source}`).then(c => setTools(c.tools.filter(t => t.access === 'read' && t.enabled))).catch(() => setTools([]));
+  }, [source]);
+  const isBills = agent.template === 'bill_pay';
+  async function save(change) {
+    setBusy(true); setMessage('');
+    try { await session().api(`${base}/custom-agents/${agent.id}`, 'PATCH', {settings: change}); setMessage('Saved.'); onSaved(); }
+    catch (e) { setMessage(e.message); } finally { setBusy(false); }
+  }
+  function submit(event) {
+    event.preventDefault();
+    const change = {data_source: {connector_id: source, tool}};
+    if (isBills && payout) change.payout = {connector_id: payout, account_number: account.trim()};
+    if (!isBills && email) change.email = {connector_id: email};
+    save(change);
+  }
+  return <details className="agb-own" open={!settings.data_source}>
+    <summary>{settings.data_source ? <>Working on your data: <strong>{settings.data_source.connector} · {settings.data_source.tool_title}</strong></> : 'Use your own data instead of the sample data'}</summary>
+    <form onSubmit={submit} className="agb-own-form">
+      <label>{isBills ? 'Where your bills are' : 'Where your customer invoices are'}
+        <select required value={source} onChange={e => { setSource(e.target.value); setTool(''); }}>
+          <option value="">Choose a connected system</option>
+          {active.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+      <label>List to read
+        <select required value={tool} onChange={e => setTool(e.target.value)} disabled={!tools.length}>
+          <option value="">{source && !tools.length ? 'No enabled read tools' : 'Choose a list'}</option>
+          {tools.map(t => <option key={t.name} value={t.name}>{t.title || t.name}</option>)}</select></label>
+      {isBills ? <>
+        <label>Pay from (RazorpayX)
+          <select value={payout} onChange={e => setPayout(e.target.value)}>
+            <option value="">Approve only, we pay manually</option>
+            {active.filter(c => c.template === 'rest_razorpayx').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        {payout && <label>RazorpayX account number<input inputMode="numeric" pattern="[0-9]{6,20}" required value={account} onChange={e => setAccount(e.target.value)} /></label>}
+      </> : <label>Send reminders from
+        <select value={email} onChange={e => setEmail(e.target.value)}>
+          <option value="">Approve only, we send them ourselves</option>
+          {active.filter(c => EMAIL_TEMPLATES.includes(c.template)).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+      <div className="erp-row">
+        <button type="submit" className="erp-primary" disabled={busy || !source || !tool}>{busy ? 'Saving…' : 'Use this data'}</button>
+        {settings.data_source && <button type="button" disabled={busy} onClick={() => save({data_source: null, ...(isBills ? {payout: null} : {email: null})})}>Back to sample data</button>}
+      </div>
+      <p className="erp-muted">Rows are matched by their column names ({isBills ? 'vendor or payee, amount, due date, bill number, and a fund_account_id column for payouts' : 'customer, amount, due date, invoice number and email'}). Every item waits for your approval; autopilot is off when an agent works on your own systems.{isBills ? ' Bills without a fund account are approved for manual payment.' : ''}</p>
+      {message && <p className="erp-muted" role="status">{message}</p>}
+    </form>
+  </details>;
 }
 
 function needsFor(requirements, connectors) {
@@ -347,7 +409,8 @@ export function AgentBuilder() {
       </Step>}
 
       {agent && <Step number={blueprint ? '3' : '2'} title={`${agent.name}: run and approve`} badge={<Badge tone={agent.status === 'active' ? 'good' : 'warn'}>{agent.status === 'active' ? 'Deployed' : 'Paused'}</Badge>}>
-        <Connections needs={agent.connections} live={agent.blueprint?.mode === 'live'} />
+        <Connections needs={agent.connections} live={agent.blueprint?.mode === 'live' && !agent.blueprint?.settings?.data_source} own={agent.blueprint?.settings?.data_source} />
+        {canManage && ['bill_pay', 'collections'].includes(agent.template) && <OwnData key={agent.id + agent.version} agent={agent} connectors={connectors} base={base} onSaved={() => refresh(agent.id)} />}
         <details className="agb-details"><summary>What this agent does and where it runs</summary><Blueprint blueprint={agent.blueprint} /><h3>Available on</h3><Channels agent={agent} /></details>
         <div className="erp-row">
           <button type="button" className="erp-primary" onClick={runNow} disabled={Boolean(busy) || agent.status !== 'active'}>{busy === 'run' ? 'Running…' : 'Run now'}</button>
