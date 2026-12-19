@@ -100,7 +100,6 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             enable.first.click()
         instruction = "Create 3 new customers from this week's trade-show contacts in Chennai"
         actions.get_by_label(re.compile("What should the")).fill(instruction)
-        actions.get_by_label("Records").fill("3")
         actions.get_by_role("button", name="Prepare records").click()
         expect(actions.get_by_role("button", name="Approve and post 3 records")).to_be_visible(timeout=60000)
         self.assertTrue(page.evaluate(NO_OVERFLOW))
@@ -138,23 +137,27 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         # Tasks & schedules: run an agent now, then schedule, pause, resume and remove.
         self.open_page(page, nav, "Tasks & schedules")
         tasks = page.locator("#tasks-page")
-        tasks.get_by_role("button", name=re.compile("Data Analytics Agent")).first.click()
+        detail = tasks.locator(".tk-detail")
+        self.choose_task_agent(tasks, "Data Analytics Agent")
         tasks.get_by_role("button", name="Prepare plan").click()
         tasks.get_by_role("button", name="Approve and run now").click()
-        expect(tasks.locator(".ax-result")).to_be_visible(timeout=15000)
+        expect(detail).to_be_visible(timeout=15000)
         self.assertTrue(runtime.run_once())
-        expect(tasks.locator(".ax-result .at-status[data-tone=good]")).to_be_visible(timeout=30000)
-        tasks.get_by_role("button", name=re.compile("Data Analytics Agent")).first.click()
+        expect(detail.locator(".tk-run .at-status[data-tone=good]").first).to_be_visible(timeout=30000)
+        detail.get_by_role("button", name="Close").click()
+        self.choose_task_agent(tasks, "Data Analytics Agent")
         tasks.get_by_role("button", name="Prepare plan").click()
-        tasks.get_by_role("button", name="Approve and schedule").click()
-        schedules = tasks.locator("section").filter(has=page.get_by_role("heading", name="Schedules"))
-        expect(schedules.get_by_role("button", name="Pause")).to_be_visible(timeout=15000)
-        schedules.get_by_role("button", name="Pause").click()
-        expect(schedules.get_by_role("button", name="Resume")).to_be_visible()
-        schedules.get_by_role("button", name="Resume").click()
-        page.once("dialog", lambda dialog: dialog.accept())
-        schedules.get_by_role("button", name="Remove").first.click()
-        expect(schedules.get_by_text("No schedules")).to_be_visible()
+        tasks.get_by_role("button", name="Approve and schedule…").click()
+        tasks.get_by_role("button", name="Approve and schedule", exact=True).click()
+        expect(detail.get_by_role("button", name="Pause")).to_be_visible(timeout=15000)
+        detail.get_by_role("button", name="Pause").click()
+        expect(detail.get_by_role("button", name="Resume")).to_be_visible()
+        detail.get_by_role("button", name="Resume").click()
+        expect(detail.get_by_role("button", name="Pause")).to_be_visible()
+        detail.get_by_role("button", name="Remove").first.click()
+        expect(detail.get_by_role("button", name="Pause")).to_have_count(0)
+        schedules = tasks.locator("section").filter(has=page.get_by_role("heading", name="Schedules", exact=True))
+        expect(schedules.get_by_text("No schedules")).to_be_visible(timeout=20000)
         self.assertTrue(page.evaluate(NO_OVERFLOW))
 
         # The dashboard reflects the work.
@@ -173,6 +176,13 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         if width == 360:
             self.verify_member_permissions(page, account, email, password)
         self.assertEqual(errors, [])
+
+    def choose_task_agent(self, tasks, name):
+        picker = tasks.locator("details.tk-agents")
+        if not picker.evaluate("el => el.open"):
+            picker.locator("summary").click()
+        picker.get_by_placeholder("Search agents").fill(name)
+        picker.get_by_role("button", name=re.compile(name)).first.click()
 
     def open_page(self, page, nav, name):
         # Phones show the full navigation in the slide-in menu.
