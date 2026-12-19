@@ -6,9 +6,10 @@ import sqlite3
 from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower
+from .ai_providers import ProviderError
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -445,29 +446,121 @@ def close_browser_session(tenant_id:str,session_id:str,uid=Depends(current_user)
 def browser_reports(tenant_id:str,session_id:str,uid=Depends(current_user)):
     return automation_call(browser_sessions.list_reports,uid,tenant_id,session_id)
 
+class ChatTurn(BaseModel):
+    role: Literal["user","assistant"]
+    content: str = Field(max_length=32000)
+
 class AssistantRequest(BaseModel):
-    prompt: str = Field(min_length=1,max_length=4000)
+    prompt: str = Field(min_length=1,max_length=32000)
     model: str | None = Field(default=None,max_length=200)
+    messages: list[ChatTurn] | None = Field(default=None,max_length=200)
+    file_ids: list[str] | None = Field(default=None,max_length=10)
+    urls: list[str] | None = Field(default=None,max_length=5)
+    web: Literal["auto","on","off"] = "auto"
+    safe: Literal["strict","moderate"] = "strict"
+    deep: bool = False
+
+class UploadRequest(BaseModel):
+    name: str = Field(min_length=1,max_length=200)
+    data_base64: str = Field(min_length=1,max_length=21_000_000)
+
+class FetchRequest(BaseModel):
+    url: str = Field(min_length=8,max_length=4096)
+
+def _chat_kwargs(body):
+    return {"prompt":body.prompt,"messages":[m.model_dump() for m in body.messages or []],"mode":body.model or "auto",
+            "file_ids":body.file_ids,"urls":body.urls,"web":body.web,"safe":body.safe,"deep":body.deep}
+
+def _legacy_model(body):
+    """Requests from older clients that name one local model keep the original single-turn path."""
+    plain=not (body.messages or body.file_ids or body.urls or body.deep or body.web!="auto")
+    return plain and body.model is not None and body.model in ai_gateway.available_models() and body.model not in ai_gateway.ROUTER_MODES
+
+def _assistant_error(exc):
+    if isinstance(exc,PermissionError):
+        return HTTPException(403,"Assistant access denied")
+    if isinstance(exc,(ai_sources.SourceError,ai_search.SearchError)):
+        return HTTPException(422,str(exc))
+    if isinstance(exc,ValueError):
+        return HTTPException(422,str(exc) or "Invalid assistant request")
+    if isinstance(exc,RuntimeError):
+        message=str(exc)
+        if "quota" in message:
+            return HTTPException(429,"Daily AI quota reached. It resets at midnight UTC.")
+        if "busy" in message:
+            return HTTPException(503,"Aadhi AI is handling many requests. Try again in a few seconds.",headers={"Retry-After":"5"})
+        return HTTPException(503,"AI assistant is disabled by the administrator" if "disabled" in message else "AI assistant unavailable")
+    if isinstance(exc,ProviderError):
+        return HTTPException(503,"All AI models are unavailable right now. Try again in a moment.",headers={"Retry-After":"10"})
+    return HTTPException(502,"Model request failed")
 
 @app.get("/api/tenants/{tenant_id}/assistant")
 def assistant_status(tenant_id:str,uid=Depends(current_user)):
     automation_call(assistant.authorize,uid,tenant_id)
-    return {"enabled":assistant.enabled(),"scope":"text_only","models":ai_gateway.available_models() if assistant.enabled() else []}
+    if not assistant.enabled():
+        return {"enabled":False,"scope":"text_only","models":[]}
+    info=assistant.status()
+    modes=[m["id"] for m in info["modes"]]
+    return {"enabled":True,"scope":"text_only","models":list(dict.fromkeys(modes+ai_gateway.available_models())),"default_model":"auto",**info}
 
 @app.post("/api/tenants/{tenant_id}/assistant")
 def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user)):
     try:
-        return assistant.ask(uid,tenant_id,body.prompt,body.model)
-    except PermissionError:
-        raise HTTPException(403,"Assistant access denied")
-    except RuntimeError:
-        raise HTTPException(503,"Assistant unavailable")
-    except Exception:
-        raise HTTPException(502,"Model request failed")
+        if _legacy_model(body):
+            return assistant.ask(uid,tenant_id,body.prompt,body.model)
+        return assistant.chat(uid,tenant_id,**_chat_kwargs(body))
+    except Exception as exc:
+        raise _assistant_error(exc)
+
+@app.post("/api/tenants/{tenant_id}/assistant/stream")
+def assistant_stream(tenant_id:str,body:AssistantRequest,uid=Depends(current_user)):
+    """Server-sent events: sources, route (which model answers), text deltas, done or error."""
+    try:
+        events=assistant.chat_events(uid,tenant_id,**_chat_kwargs(body))
+    except Exception as exc:
+        raise _assistant_error(exc)
+    def sse():
+        try:
+            for event in events:
+                yield "data: "+json.dumps(event,ensure_ascii=False)+"\n\n"
+        except Exception as exc:
+            error=_assistant_error(exc)
+            yield "data: "+json.dumps({"type":"error","status":error.status_code,"message":error.detail})+"\n\n"
+    return StreamingResponse(sse(),media_type="text/event-stream",headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
+
+@app.post("/api/tenants/{tenant_id}/assistant/files")
+def assistant_upload(tenant_id:str,body:UploadRequest,uid=Depends(current_user)):
+    try:
+        assistant.authorize(uid,tenant_id)
+        return ai_sources.save_upload(uid,tenant_id,body.name,body.data_base64)
+    except Exception as exc:
+        raise _assistant_error(exc)
+
+@app.post("/api/tenants/{tenant_id}/assistant/fetch")
+def assistant_fetch(tenant_id:str,body:FetchRequest,uid=Depends(current_user)):
+    try:
+        assistant.authorize(uid,tenant_id)
+        page=ai_sources.fetch_url(body.url)
+        return {"url":page["url"],"title":page["title"],"chars":len(page["text"]),"preview":page["text"][:600],"truncated":page["truncated"]}
+    except Exception as exc:
+        raise _assistant_error(exc)
+
+@app.get("/api/tenants/{tenant_id}/search")
+def tenant_search(tenant_id:str,q:str,safe:Literal["strict","moderate"]="strict",limit:int=10,uid=Depends(current_user)):
+    try:
+        assistant.authorize(uid,tenant_id)
+        return {"query":q,"backend":ai_search.backend(),"safe":safe,"results":ai_search.search(q,safe=safe,limit=limit)}
+    except Exception as exc:
+        raise _assistant_error(exc)
 
 @app.get("/api/tenants/{tenant_id}/control-summary")
 def customer_control_summary(tenant_id:str,uid=Depends(current_user)):
     return automation_call(control_tower.summary,uid,tenant_id)
+
+@app.get("/chat",include_in_schema=False)
+@app.get("/search",include_in_schema=False)
+def chat_page():
+    return FileResponse(ROOT / "apps/workspace/public/chat.html")
 
 @app.get("/ai-hub",include_in_schema=False)
 @app.get("/app",include_in_schema=False)

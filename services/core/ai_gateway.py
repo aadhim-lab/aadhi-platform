@@ -30,7 +30,26 @@ def routes():
 def available_models():
     return _default_models()+list(routes())
 
-def generate(messages,model=None,*,timeout=90):
+ROUTER_MODES=("auto","aadhi","claude","openai","deepseek","local")
+
+def _router_mode(model):
+    if model is None:
+        from . import ai_router
+        return os.environ.get("AADHI_AI_DEFAULT_MODE","auto") if ai_router.cloud_configured() else None
+    if model in ROUTER_MODES or (":" in model and model.split(":",1)[0] in ROUTER_MODES[2:]):
+        return model
+    return None
+
+def generate(messages,model=None,*,timeout=None):
+    """Return one model answer. With cloud providers configured, requests without an explicit
+    model go through the multi-model router (fast, with fallback across providers)."""
+    mode=_router_mode(model)
+    if mode:
+        from . import ai_router
+        answer,_=ai_router.complete(messages,mode=mode)
+        if not answer.strip():
+            raise ValueError("Invalid model response")
+        return answer
     provider=os.environ.get("AADHI_AI_PROVIDER","ollama")
     base=os.environ.get("AADHI_AI_BASE_URL","http://127.0.0.1:11434").rstrip("/")
     model=model if model is not None else available_models()[0]
@@ -56,6 +75,10 @@ def generate(messages,model=None,*,timeout=90):
     endpoint=base+("/api/chat" if provider=="ollama" else "/chat/completions")
     payload={"model":model,"messages":messages,"stream":False}
     if provider=="ollama":
+        # Keep the model loaded between requests; Ollama unloads idle models after 5 minutes
+        # by default, and the cold reload made the next request time out (the "502 after a pause").
+        from .ai_providers import ollama_keep_alive
+        payload["keep_alive"]=ollama_keep_alive()
         if route:
             if "think" in route:
                 payload["think"]=route["think"]
@@ -65,6 +88,8 @@ def generate(messages,model=None,*,timeout=90):
                 if think not in ("true","false"):
                     raise ValueError("AADHI_OLLAMA_THINK must be true or false")
                 payload["think"]=think=="true"
+    if timeout is None:
+        timeout=float(os.environ.get("AADHI_LOCAL_TIMEOUT_SECONDS","180")) if provider=="ollama" else 90
     request=Request(endpoint,data=json.dumps(payload).encode(),headers=headers,method="POST")
     with build_opener(NoRedirect()).open(request,timeout=timeout) as response:
         raw=response.read(2_000_001)

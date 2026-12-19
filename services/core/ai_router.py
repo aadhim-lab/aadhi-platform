@@ -1,0 +1,368 @@
+"""Aadhi multi-model router.
+
+Modes a user can pick everywhere (web app, desktop, mobile, agents):
+
+* ``auto``      Fastest healthy model that is good enough for the question.
+* ``aadhi``     "Aadhi LLM": classify the question, send it to the expert model for that
+                kind of work (e.g. writing/formatting, code, deep reasoning, analysis),
+                fall back across providers, and for deep questions optionally blend two
+                experts and merge their answers.
+* ``claude`` / ``openai`` / ``deepseek`` / ``local``  Stay on one provider; the router
+                still picks that provider's fast or deep model for the question.
+* ``<provider>:<model-id>``  One exact model.
+
+Failures before the first token fall through to the next candidate, and a provider
+that keeps failing is skipped for a short cool-down, so one slow or broken provider
+no longer surfaces as "502 Model request failed".
+"""
+import os
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from . import ai_providers
+from .ai_providers import ProviderError
+
+# --------------------------------------------------------------- catalogue --
+
+# Tier defaults; each can be overridden with AADHI_<PROVIDER>_<TIER>_MODEL.
+DEFAULT_MODELS = {
+    "claude": {"fast": "claude-haiku-5-5", "balanced": "claude-sonnet-5-5", "deep": "claude-opus-5-5"},
+    "openai": {"fast": "gpt-6-luna", "balanced": "gpt-6.2-sol", "deep": "gpt-6.3-astra"},
+    "deepseek": {"fast": "deepseek-flash", "balanced": "deepseek-flash", "deep": "deepseek-v4-pro"},
+    "local": {"fast": None, "balanced": None, "deep": None},  # AADHI_AI_MODEL
+}
+PROVIDERS = ("claude", "openai", "deepseek", "local")
+VISION = {"claude", "openai"}
+
+TASKS = {
+    "quick": "Quick answer",
+    "writing": "Writing & formatting",
+    "code": "Coding",
+    "reasoning": "Deep reasoning",
+    "analysis": "Document & data analysis",
+    "research": "Web research",
+    "translation": "Translation",
+}
+
+# Expert table for Aadhi LLM: (provider, tier) in preference order per task.
+EXPERTS = {
+    "quick": [("deepseek", "fast"), ("openai", "fast"), ("claude", "fast"), ("local", "fast")],
+    "writing": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("local", "fast")],
+    "code": [("claude", "deep"), ("openai", "deep"), ("deepseek", "deep"), ("local", "fast")],
+    "reasoning": [("openai", "deep"), ("claude", "deep"), ("deepseek", "deep"), ("local", "fast")],
+    "analysis": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("local", "fast")],
+    "research": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("local", "fast")],
+    "translation": [("openai", "balanced"), ("claude", "balanced"), ("deepseek", "fast"), ("local", "fast")],
+}
+# Auto mode: speed first, but keep a stronger tier for hard work.
+AUTO_TIER = {"quick": "fast", "writing": "fast", "translation": "fast", "research": "fast",
+             "analysis": "balanced", "code": "balanced", "reasoning": "balanced"}
+EFFORT = {"quick": "low", "writing": "low", "translation": "low", "research": "low",
+          "analysis": "medium", "code": "medium", "reasoning": "high"}
+
+STYLE = {
+    "quick": "Answer directly in a few sentences unless more detail is requested.",
+    "writing": "You are an expert editor. Produce clean, well-structured Markdown: clear headings, short paragraphs, "
+               "bullets and tables where they help. When asked to format or rewrite, return the finished document only.",
+    "code": "You are a senior software engineer. Give working, complete code in fenced blocks with the language named, "
+            "then a short explanation. Point out edge cases and security issues.",
+    "reasoning": "Think the problem through carefully. Show the key steps, check your result, then state the final answer clearly.",
+    "analysis": "Analyse the supplied material. Lead with the key findings, support them with specific figures or quotes "
+                "from the sources, and use tables where they make comparisons clearer. Say when the material does not cover something.",
+    "research": "Use the supplied web results. Cite sources inline as [1], [2] matching their numbers, and say when results disagree or are missing.",
+    "translation": "Translate faithfully, keep formatting, and note any phrase with no direct equivalent.",
+}
+
+
+def _env_name(provider):
+    return "ANTHROPIC" if provider == "claude" else provider.upper()
+
+
+def model_for(provider, tier):
+    if provider == "local":
+        return os.environ.get("AADHI_AI_MODEL", "qwen3:8b")
+    override = os.environ.get(f"AADHI_{_env_name(provider)}_{tier.upper()}_MODEL", "").strip()
+    return override or DEFAULT_MODELS[provider][tier]
+
+
+def configured_providers():
+    return [p for p in PROVIDERS if ai_providers.provider_config(p)]
+
+
+def cloud_configured():
+    return any(p != "local" for p in configured_providers())
+
+
+# ------------------------------------------------------------ classifier ----
+
+_CODE = re.compile(r"```|\b(code|function|bug|error|stack ?trace|exception|compile|python|javascript|typescript|java\b|golang|rust|sql|regex|"
+                   r"api|html|css|react|flutter|dart|kotlin|swift|docker|kubernetes|refactor|unit test|debug|script|algorithm)\b", re.I)
+_WRITE = re.compile(r"\b(format|reformat|rewrite|proofread|polish|draft|write (an?|the|me)|email|letter|essay|blog|resume|cv|cover letter|"
+                    r"document|documentation|report|summar(y|ise|ize)|bullet|table|memo|proposal|tone|grammar|copy ?write)\b", re.I)
+_REASON = re.compile(r"\b(prove|proof|derive|calculate|solve|equation|integral|probability|optimi[sz]e|strategy|step by step|"
+                     r"trade-?offs?|architect(ure)?|design a|plan for|why does|compare .* and|pros and cons|root cause|complex|in depth|deep dive)\b", re.I)
+_RESEARCH = re.compile(r"\b(latest|today|current|news|price of|stock price|weather|this week|recent|2025|2026|2027|who won|release date|search)\b", re.I)
+_TRANSLATE = re.compile(r"\b(translate|translation|in (hindi|tamil|telugu|kannada|malayalam|marathi|bengali|french|spanish|german|arabic|chinese|japanese))\b", re.I)
+
+
+def classify(prompt, *, has_sources=False):
+    """Cheap, instant task classifier; no model call on the hot path."""
+    text = prompt or ""
+    if _TRANSLATE.search(text):
+        return "translation"
+    if _CODE.search(text):
+        return "code"
+    if has_sources:
+        return "analysis"
+    if _REASON.search(text) or len(text) > 2500:
+        return "reasoning"
+    if _WRITE.search(text):
+        return "writing"
+    if _RESEARCH.search(text):
+        return "research"
+    return "quick"
+
+
+# ---------------------------------------------------------------- health ----
+
+class _Health:
+    """Per-provider circuit breaker plus latency average used by Auto mode."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.state = {}
+
+    def _get(self, provider):
+        return self.state.setdefault(provider, {"failures": 0, "open_until": 0.0, "latency": None, "ok": 0, "errors": 0, "last_error": None})
+
+    def available(self, provider):
+        with self.lock:
+            return self._get(provider)["open_until"] <= time.monotonic()
+
+    def success(self, provider, first_token_seconds):
+        with self.lock:
+            s = self._get(provider)
+            s["failures"] = 0
+            s["open_until"] = 0.0
+            s["ok"] += 1
+            s["latency"] = first_token_seconds if s["latency"] is None else 0.7 * s["latency"] + 0.3 * first_token_seconds
+
+    def failure(self, provider, error):
+        with self.lock:
+            s = self._get(provider)
+            s["failures"] += 1
+            s["errors"] += 1
+            s["last_error"] = str(error)[:200]
+            if s["failures"] >= 3:
+                s["open_until"] = time.monotonic() + min(300, 30 * s["failures"])
+
+    def latency(self, provider):
+        with self.lock:
+            return self._get(provider)["latency"]
+
+    def snapshot(self):
+        with self.lock:
+            now = time.monotonic()
+            return {p: {"healthy": s["open_until"] <= now, "avg_first_token_ms": None if s["latency"] is None else round(s["latency"] * 1000),
+                        "ok": s["ok"], "errors": s["errors"]} for p, s in self.state.items()}
+
+
+health = _Health()
+
+
+# ------------------------------------------------------------- selection ----
+
+def modes():
+    providers = configured_providers()
+    options = [
+        {"id": "auto", "label": "Auto", "description": "Fastest model that fits each question."},
+        {"id": "aadhi", "label": "Aadhi LLM", "description": "Expert model per task with cross-provider fallback; blends experts for deep questions."},
+    ]
+    for p in providers:
+        options.append({"id": p, "label": ai_providers.PROVIDER_LABELS[p],
+                        "description": "Fast: " + model_for(p, "fast") + (" · Deep: " + model_for(p, "deep") if p != "local" else "")})
+    return options
+
+
+def candidates(mode, task, *, need_vision=False):
+    """Ordered (provider, model, effort) list for a request."""
+    available = [p for p in configured_providers() if not need_vision or p in VISION or p == "local"]
+    if mode and ":" in mode:
+        provider, model = mode.split(":", 1)
+        if provider not in available:
+            raise ValueError("Model provider is not available")
+        if not re.fullmatch(r"[A-Za-z0-9._:\-/]{1,120}", model):
+            raise ValueError("Invalid model id")
+        allowed = {model_for(provider, t) for t in ("fast", "balanced", "deep")}
+        allowed |= {m.strip() for m in os.environ.get(f"AADHI_{_env_name(provider)}_EXTRA_MODELS", "").split(",") if m.strip()}
+        if model not in allowed:
+            raise ValueError("Model not allowed")
+        primary = [(provider, model, EFFORT[task])]
+        return primary + [c for c in candidates("aadhi", task, need_vision=need_vision) if c[:2] != primary[0][:2]]
+    effort = EFFORT[task]
+    if mode in PROVIDERS:
+        if mode not in available:
+            raise ValueError("Model provider is not available")
+        tier = "deep" if task in ("code", "reasoning") else AUTO_TIER[task]
+        first = [(mode, model_for(mode, tier), effort)]
+        if tier != "fast":
+            first.append((mode, model_for(mode, "fast"), "low"))
+        rest = [c for c in candidates("auto", task, need_vision=need_vision) if c[0] != mode]
+        return _dedupe(first + rest)
+    if mode in (None, "", "auto"):
+        tier = AUTO_TIER[task]
+        ranked = sorted(available, key=lambda p: (p == "local", health.latency(p) if health.latency(p) is not None else _prior_latency(p, tier)))
+        return _dedupe([(p, model_for(p, tier), effort) for p in ranked])
+    if mode == "aadhi":
+        ordered = [(p, model_for(p, tier), effort) for p, tier in EXPERTS[task] if p in available]
+        return _dedupe(ordered + [(p, model_for(p, "fast"), "low") for p in available])
+    raise ValueError("Unknown model mode")
+
+
+def _prior_latency(provider, tier):
+    # Rough first-token priors (seconds) before we have measurements.
+    base = {"deepseek": 0.8, "openai": 0.9, "claude": 1.0, "local": 30.0}[provider]
+    return base * {"fast": 1, "balanced": 1.6, "deep": 3}[tier]
+
+
+def _dedupe(items):
+    seen, out = set(), []
+    for item in items:
+        if item[:2] not in seen:
+            seen.add(item[:2])
+            out.append(item)
+    return out
+
+
+# --------------------------------------------------------------- running ----
+
+def _timeouts(provider):
+    if provider == "local":
+        return float(os.environ.get("AADHI_LOCAL_TIMEOUT_SECONDS", "180"))
+    return float(os.environ.get("AADHI_CLOUD_TIMEOUT_SECONDS", "60"))
+
+
+def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, deep=False):
+    """Yield events: {"type":"route",...}, {"type":"text","text":...}, {"type":"done",...}.
+
+    Tries each candidate until one produces output. Raises ProviderError if all fail.
+    """
+    prompt = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+    task = task or classify(prompt)
+    if task not in TASKS:
+        task = "quick"
+    style = {"role": "system", "content": STYLE[task]}
+    full = [m for m in messages if m["role"] == "system"] + [style] + [m for m in messages if m["role"] != "system"]
+    plan = candidates(mode, task, need_vision=bool(images))
+    if not plan:
+        raise ProviderError("No AI model is configured on the server", retryable=False)
+    if mode == "aadhi" and deep and task in ("reasoning", "code", "analysis"):
+        experts = [c for c in plan if health.available(c[0])]
+        distinct = []
+        for c in experts:
+            if c[0] not in {d[0] for d in distinct} and c[0] != "local":
+                distinct.append(c)
+        if len(distinct) >= 2:
+            yield from _blend(full, distinct[:2], plan, task, images, max_tokens)
+            return
+    errors = []
+    # Healthy providers first; ones in cool-down are still tried last rather than failing outright.
+    plan = [c for c in plan if health.available(c[0])] + [c for c in plan if not health.available(c[0])]
+    for provider, model, effort in plan:
+        started = time.monotonic()
+        produced = False
+        try:
+            for text in ai_providers.stream(provider, model, full, images=images if provider in VISION or provider == "local" else None,
+                                            max_tokens=max_tokens, effort=effort, timeout=_timeouts(provider)):
+                if not produced:
+                    produced = True
+                    health.success(provider, time.monotonic() - started)
+                    yield {"type": "route", "provider": provider, "model": model, "task": task, "task_label": TASKS[task],
+                           "mode": mode or "auto", "fallbacks": len(errors)}
+                yield {"type": "text", "text": text}
+            if not produced:
+                raise ProviderError("Empty model response")
+            yield {"type": "done", "provider": provider, "model": model, "task": task, "ms": round((time.monotonic() - started) * 1000)}
+            return
+        except ProviderError as exc:
+            if produced:
+                # Mid-answer failure: keep what the user already has and say so.
+                health.failure(provider, exc)
+                yield {"type": "text", "text": "\n\n_The answer was cut off by a model error. Ask again to continue._"}
+                yield {"type": "done", "provider": provider, "model": model, "task": task, "partial": True,
+                       "ms": round((time.monotonic() - started) * 1000)}
+                return
+            health.failure(provider, exc)
+            errors.append(f"{provider}/{model}: {exc}")
+            if not exc.retryable:
+                continue
+    raise ProviderError("All AI models failed: " + " | ".join(errors)[:900])
+
+
+def _collect(provider, model, effort, messages, images, max_tokens):
+    started = time.monotonic()
+    text = "".join(ai_providers.stream(provider, model, messages, images=images if provider in VISION else None,
+                                       max_tokens=max_tokens, effort=effort, timeout=_timeouts(provider)))
+    if not text.strip():
+        raise ProviderError("Empty model response")
+    health.success(provider, time.monotonic() - started)
+    return text
+
+
+def _blend(messages, experts, plan, task, images, max_tokens):
+    """Aadhi LLM deep mode: two experts answer in parallel, a third pass merges them."""
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [(c, pool.submit(_collect, c[0], c[1], c[2], messages, images, max_tokens)) for c in experts]
+        drafts = []
+        for (provider, model, _), future in futures:
+            try:
+                drafts.append((provider, model, future.result()))
+            except ProviderError as exc:
+                health.failure(provider, exc)
+    if not drafts:
+        yield from stream(messages, mode="auto", task=task, images=images, max_tokens=max_tokens)
+        return
+    if len(drafts) == 1:
+        provider, model, text = drafts[0]
+        yield {"type": "route", "provider": provider, "model": model, "task": task, "task_label": TASKS[task], "mode": "aadhi", "blend": [model]}
+        yield {"type": "text", "text": text}
+        yield {"type": "done", "provider": provider, "model": model, "task": task, "ms": round((time.monotonic() - started) * 1000)}
+        return
+    question = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+    merge = [
+        {"role": "system", "content": "You are Aadhi LLM's final editor. Two expert models answered the same question. "
+                                      "Write one best answer: keep what is correct in either, fix mistakes, resolve disagreements explicitly, "
+                                      "and do not mention the drafts or the models."},
+        {"role": "user", "content": f"Question:\n{question[:20000]}\n\nDraft A:\n{drafts[0][2][:30000]}\n\nDraft B:\n{drafts[1][2][:30000]}"},
+    ]
+    names = [d[1] for d in drafts]
+    merger = experts[0]
+    try:
+        produced = False
+        for text in ai_providers.stream(merger[0], merger[1], merge, max_tokens=max_tokens, effort="medium", timeout=_timeouts(merger[0])):
+            if not produced:
+                produced = True
+                yield {"type": "route", "provider": "aadhi", "model": "aadhi-llm", "task": task, "task_label": TASKS[task], "mode": "aadhi", "blend": names}
+            yield {"type": "text", "text": text}
+        if produced:
+            yield {"type": "done", "provider": "aadhi", "model": "aadhi-llm", "task": task, "blend": names, "ms": round((time.monotonic() - started) * 1000)}
+            return
+    except ProviderError as exc:
+        health.failure(merger[0], exc)
+    provider, model, text = drafts[0]
+    yield {"type": "route", "provider": provider, "model": model, "task": task, "task_label": TASKS[task], "mode": "aadhi", "blend": [model]}
+    yield {"type": "text", "text": text}
+    yield {"type": "done", "provider": provider, "model": model, "task": task, "ms": round((time.monotonic() - started) * 1000)}
+
+
+def complete(messages, *, mode="auto", task=None, images=None, max_tokens=8000, deep=False):
+    """Non-streaming helper: returns (answer, route)."""
+    parts, route = [], {}
+    for event in stream(messages, mode=mode, task=task, images=images, max_tokens=max_tokens, deep=deep):
+        if event["type"] == "text":
+            parts.append(event["text"])
+        elif event["type"] in ("route", "done"):
+            route.update({k: v for k, v in event.items() if k != "type"})
+    return "".join(parts), route
