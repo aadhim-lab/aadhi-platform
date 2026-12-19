@@ -171,16 +171,19 @@ export function Billing() {
             <ul>{plan.features.map(f => <li key={f}>{f}</li>)}</ul>
             {!data.can_manage ? <p className="ax-note">Ask an owner, admin or billing contact to change the plan.</p>
               : <div className="acct-pay">
-                {price != null && data.gateway && <button type="button" className="ax-primary" disabled={!!busy} onClick={() => order(id, 'gateway')}>
-                  {busy === id + 'gateway' ? 'Opening payment…' : current ? 'Renew online' : 'Pay online'}</button>}
-                {price != null && data.upi && <button type="button" className={data.gateway ? '' : 'ax-primary'} disabled={!!busy} onClick={() => order(id, 'upi')}>
-                  {busy === id + 'upi' ? 'Preparing…' : 'Pay by UPI'}</button>}
+                {price != null && <button type="button" className={data.gateway ? 'ax-primary' : ''} disabled={!!busy || !data.gateway}
+                  title={data.gateway ? undefined : 'Online payment opens soon'} onClick={() => order(id, 'gateway')}>
+                  {busy === id + 'gateway' ? 'Opening payment…' : !data.gateway ? 'Pay online · soon' : current ? 'Renew online' : 'Pay online'}</button>}
+                {price != null && <button type="button" className={!data.gateway && data.upi ? 'ax-primary' : ''} disabled={!!busy || !data.upi}
+                  title={data.upi ? undefined : 'UPI QR payment opens soon'} onClick={() => order(id, 'upi')}>
+                  {busy === id + 'upi' ? 'Preparing…' : data.upi ? 'Pay by UPI' : 'UPI QR · soon'}</button>}
                 <button type="button" disabled={!!busy} onClick={() => setInvoiceFor(id)}>{id === 'enterprise' ? 'Contact us for a quote' : 'Request an invoice'}</button>
               </div>}
           </article>;
         })}
       </div>
-      {!data.gateway && !data.upi && <p className="ax-note">Online payment is being set up. Request an invoice and our team will send payment details.</p>}
+      {data.gateway_mode === 'test' && <p className="acct-notice" role="status"><strong>Test mode.</strong> Payments go through Razorpay's test environment; no real money moves. Use Razorpay's test UPI ID or test cards.</p>}
+      {(!data.gateway || !data.upi) && <p className="ax-note">{!data.gateway && !data.upi ? 'Online and UPI payments open soon.' : !data.upi ? 'UPI QR payment opens soon.' : 'Online payment opens soon.'} Meanwhile, request an invoice and we will send payment details from {data.contact}.</p>}
 
       {invoiceFor && <InvoiceRequest plan={data.plans[invoiceFor]} busy={!!busy} onCancel={() => setInvoiceFor('')}
         onSubmit={fields => order(invoiceFor, 'invoice', fields)} contact={data.contact} />}
@@ -384,7 +387,11 @@ export function OperatorAdmin() {
   }, [active, ready, me]);
   useEffect(() => { load(); }, [load]);
   if (!active || !ready) return null;
-  if (me && !me.platform_admin) return <div className="ax-page"><Empty title="Operator access only">This page is for Aadhi operators.</Empty></div>;
+  if (me && !me.platform_admin) return <div className="ax-page"><Empty title="Operator access only">{me.operator_pending
+    ? 'Your address is on the operator list. Confirm your mailbox with the link we email you to turn operator access on.'
+    : 'This page is for Aadhi operators.'}</Empty>
+    {me.operator_pending && <button type="button" onClick={() => session().api('verify-email/resend', 'POST').then(r => setMessage(r.sent ? 'Link sent to ' + me.email + '.' : 'Email delivery is not set up yet; the link is recorded but cannot be sent.')).catch(e => setMessage(e.message))}>Email me the link</button>}
+    {message && <p role="status" className="acct-notice">{message}</p>}</div>;
   async function act(fn) { setMessage(''); try { const r = await fn(); setMessage(r?.invoice_no ? 'Marked paid. Invoice ' + r.invoice_no : 'Saved.'); await load(); } catch (e) { setMessage(e.message); } }
   const pending = orders?.filter(o => ['verifying', 'invoice_requested', 'pending'].includes(o.status)).length || 0;
   return <div className="ax-page">

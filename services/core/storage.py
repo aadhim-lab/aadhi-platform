@@ -117,6 +117,9 @@ def _migrate_accounts(path=None):
             db.execute("ALTER TABLE users ADD COLUMN email_verified_at BIGINT")
             # Accounts created before verification existed keep working.
             db.execute("UPDATE users SET email_verified_at=?", (int(time.time()),))
+        if "email_verified_method" not in users:
+            db.execute("ALTER TABLE users ADD COLUMN email_verified_method TEXT")
+            db.execute("UPDATE users SET email_verified_method='legacy' WHERE email_verified_at IS NOT NULL")
         if "terms_version" not in users:
             db.execute("ALTER TABLE users ADD COLUMN terms_version TEXT")
             db.execute("ALTER TABLE users ADD COLUMN terms_accepted_at BIGINT")

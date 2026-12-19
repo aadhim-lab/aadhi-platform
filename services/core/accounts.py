@@ -65,8 +65,24 @@ def verification_required():
     return mailer.configured()
 
 
+DEFAULT_PLATFORM_ADMINS = "admin@aadhi.io,ops@aadhi.io,finance@aadhi.io"
+
+
 def platform_admins():
-    return {e.strip().lower() for e in os.environ.get("AADHI_PLATFORM_ADMINS", "").split(",") if e.strip()}
+    """Aadhi operators. Defaults to the company mailboxes until named people are configured."""
+    raw = os.environ.get("AADHI_PLATFORM_ADMINS", "").strip() or DEFAULT_PLATFORM_ADMINS
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+
+
+def is_platform_admin(email):
+    """An operator address counts only once its owner has proven the mailbox (link from email), or for an
+    account that existed before verification; an account self-registered while email was off never does."""
+    email = (email or "").strip().lower()
+    if email not in platform_admins():
+        return False
+    with connection() as db:
+        row = db.execute("SELECT email_verified_method FROM users WHERE email=?", (email,)).fetchone()
+    return bool(row and row["email_verified_method"] in ("link", "legacy"))
 
 
 def initialize():
@@ -133,7 +149,7 @@ def on_registered(user_id, tenant_id, email):
         if needs:
             db.execute("UPDATE users SET email_verified_at=NULL WHERE id=?", (user_id,))
         else:
-            db.execute("UPDATE users SET email_verified_at=? WHERE id=? AND email_verified_at IS NULL", (now, user_id))
+            db.execute("UPDATE users SET email_verified_at=?,email_verified_method='auto' WHERE id=? AND email_verified_at IS NULL", (now, user_id))
         if tenant_id:
             if needs:
                 db.execute("INSERT INTO subscriptions(tenant_id,plan,status,updated_at) VALUES (?,?,?,?)",
@@ -150,8 +166,9 @@ def on_registered(user_id, tenant_id, email):
 
 def send_verification(user_id):
     with connection() as db:
-        user = db.execute("SELECT email,email_verified_at FROM users WHERE id=?", (user_id,)).fetchone()
-        if not user or user["email_verified_at"]:
+        user = db.execute("SELECT email,email_verified_at,email_verified_method FROM users WHERE id=?", (user_id,)).fetchone()
+        # Accounts accepted without a check (email delivery was off) can still prove their mailbox later.
+        if not user or (user["email_verified_at"] and user["email_verified_method"] != "auto"):
             return {"sent": False, "verified": True}
         recent = db.execute("SELECT COUNT(*) AS n FROM email_verifications WHERE user_id=? AND created_at>?",
                             (user_id, _now() - 3600)).fetchone()["n"]
@@ -176,7 +193,7 @@ def verify_email(token):
         if not row:
             raise LookupError("This verification link is invalid or has expired. Sign in to send a new one.")
         uid = row["user_id"]
-        db.execute("UPDATE users SET email_verified_at=? WHERE id=? AND email_verified_at IS NULL", (now, uid))
+        db.execute("UPDATE users SET email_verified_at=?,email_verified_method='link' WHERE id=? AND (email_verified_at IS NULL OR email_verified_method='auto')", (now, uid))
         db.execute("DELETE FROM email_verifications WHERE user_id=?", (uid,))
         owned = [r["tenant_id"] for r in db.execute(
             "SELECT tenant_id FROM memberships WHERE user_id=? AND role='owner'", (uid,))]
@@ -203,7 +220,8 @@ def profile(user_id):
     return {"email": row["email"], "email_verified": bool(row["email_verified_at"]),
             "verification_required": verification_required(),
             "terms_version": row["terms_version"], "current_terms_version": TERMS_VERSION,
-            "platform_admin": row["email"] in platform_admins()}
+            "platform_admin": is_platform_admin(row["email"]),
+            "operator_pending": row["email"] in platform_admins() and not is_platform_admin(row["email"])}
 
 
 def accept_terms(user_id):
@@ -265,7 +283,7 @@ def activate_paid(db, tenant, plan, cycle, by=None):
 
 
 def admin_set_subscription(admin_email, tenant, status=None, extend_days=None, plan=None):
-    if admin_email not in platform_admins():
+    if not is_platform_admin(admin_email):
         raise PermissionError("Platform administrator required")
     now = _now()
     with connection() as db:
@@ -288,7 +306,7 @@ def admin_set_subscription(admin_email, tenant, status=None, extend_days=None, p
 
 
 def list_organizations(admin_email):
-    if admin_email not in platform_admins():
+    if not is_platform_admin(admin_email):
         raise PermissionError("Platform administrator required")
     with connection() as db:
         rows = db.execute("""SELECT t.id,t.name,t.created_at,s.plan,s.status,s.ends_at,s.reset_at,

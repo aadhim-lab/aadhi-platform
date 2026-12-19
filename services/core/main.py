@@ -1148,13 +1148,13 @@ def admin_order_paid(order_id:str,body:ManualPayment,uid=Depends(current_user)):
 
 @app.get("/api/admin/emails")
 def admin_emails(uid=Depends(current_user)):
-    if _email_of(uid) not in accounts.platform_admins():
+    if not accounts.is_platform_admin(_email_of(uid)):
         raise HTTPException(403,"Platform administrator required")
     return {"smtp_configured":mailer.configured(),"emails":mailer.recent()}
 
 @app.post("/api/admin/lifecycle/run")
 def admin_lifecycle(uid=Depends(current_user)):
-    if _email_of(uid) not in accounts.platform_admins():
+    if not accounts.is_platform_admin(_email_of(uid)):
         raise HTTPException(403,"Platform administrator required")
     return accounts.sweep()
 

@@ -66,6 +66,13 @@ def gateway_configured():
     return bool(os.environ.get("RAZORPAY_KEY_ID") and os.environ.get("RAZORPAY_KEY_SECRET"))
 
 
+def gateway_mode():
+    """'test' for rzp_test_ keys (no real money moves), 'live' otherwise, None when not configured."""
+    if not gateway_configured():
+        return None
+    return "test" if os.environ["RAZORPAY_KEY_ID"].startswith("rzp_test_") else "live"
+
+
 def upi_details():
     vpa = os.environ.get("AADHI_UPI_VPA", "").strip()
     return {"vpa": vpa, "name": os.environ.get("AADHI_UPI_NAME", "Aadhi").strip()} if vpa else None
@@ -116,9 +123,9 @@ def overview(uid, tenant):
         if order["status"] != "pending" or order["method"] != "gateway":
             order["payment_url"] = None
     return {"subscription": accounts.describe(tenant), "plans": catalogue(), "gst_percent": gst_percent(),
-            "gateway": "razorpay" if gateway_configured() else None, "upi": bool(upi_details()),
+            "gateway": "razorpay" if gateway_configured() else None, "gateway_mode": gateway_mode(), "upi": bool(upi_details()),
             "can_manage": identity.can(role, "billing"), "orders": orders,
-            "contact": os.environ.get("AADHI_BILLING_CONTACT", "billing@aadhi.online")}
+            "contact": os.environ.get("AADHI_BILLING_CONTACT", "admin@aadhi.io")}
 
 
 def _amounts(plan, cycle):
@@ -167,7 +174,7 @@ def create_order(uid, tenant, plan, cycle, method, billing=None):
     elif method == "upi":
         result["upi"] = upi_payload(order_id, total)
     else:
-        contact = os.environ.get("AADHI_BILLING_CONTACT", "")
+        contact = os.environ.get("AADHI_BILLING_CONTACT", "admin@aadhi.io")
         if contact:
             mailer.send(contact, f"Invoice requested: {org} ({plan}, {cycle})", "Invoice requested", [
                 f"<b>{org}</b> ({email}) asked for an invoice for <b>{plan}</b>, billed {cycle}.",
@@ -205,7 +212,7 @@ def submit_upi_reference(uid, tenant, order_id, reference):
         if not changed:
             raise LookupError("Order not found")
         accounts.record(db, tenant, uid, "upi_reference_submitted", f"{order_id} {reference}")
-    contact = os.environ.get("AADHI_BILLING_CONTACT", "")
+    contact = os.environ.get("AADHI_BILLING_CONTACT", "admin@aadhi.io")
     if contact:
         mailer.send(contact, f"Confirm UPI payment {order_id}", "UPI payment to confirm", [
             f"Order <b>{order_id}</b> reports a UPI payment with reference <b>{reference}</b>.",
@@ -315,14 +322,14 @@ def invoice(uid, tenant, order_id):
     plans = catalogue()
     return {**dict(order), "organization": org, "plan_name": plans.get(order["plan"], {}).get("name", order["plan"]),
             "gst_percent": gst_percent(),
-            "seller": {"name": os.environ.get("AADHI_BILLING_LEGAL_NAME", "Aadhi"),
+            "seller": {"name": os.environ.get("AADHI_BILLING_LEGAL_NAME", "Aadhi Universe"),
                        "address": os.environ.get("AADHI_BILLING_ADDRESS", ""),
                        "gstin": os.environ.get("AADHI_BILLING_GSTIN", ""),
-                       "email": os.environ.get("AADHI_BILLING_CONTACT", "billing@aadhi.online")}}
+                       "email": os.environ.get("AADHI_BILLING_CONTACT", "admin@aadhi.io")}}
 
 
 def admin_orders(admin_email):
-    if admin_email not in accounts.platform_admins():
+    if not accounts.is_platform_admin(admin_email):
         raise PermissionError("Platform administrator required")
     with connection() as db:
         rows = db.execute("""SELECT o.id,o.tenant_id,t.name AS organization,o.plan,o.cycle,o.total,o.method,o.status,
@@ -334,7 +341,7 @@ def admin_orders(admin_email):
 
 
 def admin_mark_paid(admin_email, order_id, reference, amount=None):
-    if admin_email not in accounts.platform_admins():
+    if not accounts.is_platform_admin(admin_email):
         raise PermissionError("Platform administrator required")
     if amount is not None:
         with connection() as db:

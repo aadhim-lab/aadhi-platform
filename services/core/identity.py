@@ -252,7 +252,7 @@ def accept_invitation(user_id, code):
             (tenant_id,user_id,role),
         )
         # The code reached this mailbox, so the address is proven.
-        db.execute("UPDATE users SET email_verified_at=? WHERE id=? AND email_verified_at IS NULL",(int(time.time()),user_id))
+        db.execute("UPDATE users SET email_verified_at=?,email_verified_method='invite' WHERE id=? AND email_verified_at IS NULL",(int(time.time()),user_id))
         db.execute("DELETE FROM team_invitations WHERE token_hash=?",(token_hash,))
         _record_team_event(db,tenant_id,user_id,invitation["email"],"invitation_accepted",None,role)
     return {"tenant_id":tenant_id}

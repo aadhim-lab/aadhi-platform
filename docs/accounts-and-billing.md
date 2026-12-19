@@ -58,7 +58,18 @@ Paid plans get the same reminder and read-only state when a period lapses, but a
 The worker runs `accounts.sweep()` every 5 minutes; operators can run it from `/admin`.
 Organizations that existed before this release are `complimentary` (no end date).
 
+## Operators
+
+`AADHI_PLATFORM_ADMINS` (default `admin@aadhi.io,ops@aadhi.io,finance@aadhi.io`) lists the Aadhi staff who
+use `/admin`. An address only gets operator rights after its owner confirms the mailbox with the emailed link
+(or for an account that existed before this release), so nobody can claim operator access by registering one of
+these addresses while email delivery is off.
+
 ## Payments
+
+Seller details default to Aadhi Universe and `admin@aadhi.io`; set `AADHI_BILLING_ADDRESS` and
+`AADHI_BILLING_GSTIN` when available. Razorpay `rzp_test_` keys put the billing page in test mode.
+Online and UPI buttons are always shown and read "soon" until their settings are present.
 
 Plans and prices come from the environment (see `deploy/vps1/platform.env.example`); GST is added at
 `AADHI_BILLING_GST_PERCENT`. Three ways to pay, shown when configured:

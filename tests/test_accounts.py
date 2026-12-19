@@ -147,6 +147,7 @@ class AccountTests(unittest.TestCase):
         plans = self.client.get(f"/api/tenants/{tenant}/billing", headers=headers).json()
         self.assertTrue(plans["upi"])
         self.assertIsNone(plans["gateway"])
+        self.assertEqual(plans["contact"], "admin@aadhi.io")
         self.assertEqual(self.client.post(f"/api/tenants/{tenant}/billing/orders", json={"plan": "pro", "method": "gateway"}, headers=headers).status_code, 404)
         order = self.client.post(f"/api/tenants/{tenant}/billing/orders", json={"plan": "pro", "cycle": "monthly", "method": "upi"}, headers=headers).json()
         self.assertEqual((order["amount"], order["tax"], order["total"]), (249900, 44982, 294882))
@@ -154,6 +155,14 @@ class AccountTests(unittest.TestCase):
         self.assertTrue(order["upi"]["qr"].startswith("data:image/svg+xml"))
         self.assertEqual(self.client.post(f"/api/tenants/{tenant}/billing/orders/{order['id']}/upi-reference", json={"reference": "412345678901"}, headers=headers).json()["status"], "verifying")
         _, ops = self.signup("ops")
+        # An operator address registered while email was off has not proven its mailbox yet.
+        self.assertEqual(self.client.get("/api/admin/orders", headers=ops).status_code, 403)
+        self.assertTrue(self.client.get("/api/me", headers=ops).json()["operator_pending"])
+        self.client.post("/api/verify-email/resend", headers=ops)
+        with connection() as db:
+            db.execute("UPDATE email_verifications SET token_hash=?", (identity.digest("operator-link-token-0123456789"),))
+        self.client.post("/api/verify-email", json={"token": "operator-link-token-0123456789"})
+        self.assertTrue(self.client.get("/api/me", headers=ops).json()["platform_admin"])
         self.assertEqual(self.client.get("/api/admin/orders", headers=headers).status_code, 403)
         queue = self.client.get("/api/admin/orders", headers=ops).json()
         self.assertEqual(queue[0]["status"], "verifying")
@@ -175,6 +184,7 @@ class AccountTests(unittest.TestCase):
              patch.object(billing, "_gateway_request", return_value={"id": "plink_1", "short_url": "https://rzp.io/i/x"}) as gateway:
             order = self.client.post(f"/api/tenants/{tenant}/billing/orders", json={"plan": "business", "cycle": "yearly", "method": "gateway"}, headers=headers).json()
             self.assertEqual(order["payment_url"], "https://rzp.io/i/x")
+            self.assertEqual(self.client.get(f"/api/tenants/{tenant}/billing", headers=headers).json()["gateway_mode"], "live")
             self.assertEqual(gateway.call_args[0][1]["reference_id"], order["id"])
             params = {"razorpay_payment_link_id": "plink_1", "razorpay_payment_link_reference_id": order["id"],
                       "razorpay_payment_link_status": "paid", "razorpay_payment_id": "pay_1"}

@@ -98,13 +98,13 @@ def _deliver(recipient, subject, text, markup):
     port = int(os.environ.get("AADHI_SMTP_PORT", "465"))
     user = os.environ.get("AADHI_SMTP_USER", "")
     password = os.environ.get("AADHI_SMTP_PASSWORD", "")
-    sender = os.environ.get("AADHI_MAIL_FROM", user or "no-reply@aadhi.online")
+    sender = os.environ.get("AADHI_MAIL_FROM", user or "admin@aadhi.io")
     message = EmailMessage()
     message["From"] = formataddr((os.environ.get("AADHI_MAIL_FROM_NAME", "Aadhi"), sender))
     message["To"] = recipient
     message["Subject"] = subject
     message["Message-ID"] = make_msgid(domain=sender.split("@")[-1])
-    reply_to = os.environ.get("AADHI_MAIL_REPLY_TO")
+    reply_to = os.environ.get("AADHI_MAIL_REPLY_TO", "admin@aadhi.io")
     if reply_to:
         message["Reply-To"] = reply_to
     message.set_content(text)
