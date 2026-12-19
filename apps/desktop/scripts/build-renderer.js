@@ -15,5 +15,5 @@ esbuild.buildSync({
   outfile: path.join(dist, 'app.js'), legalComments: 'none',
 });
 for (const file of ['index.html', 'styles.css']) fs.copyFileSync(path.join(root, 'src/renderer', file), path.join(dist, file));
-for (const file of ['aadhi-wordmark.png', 'mark.png', 'InterVariable.woff2']) fs.copyFileSync(path.join(root, 'assets', file), path.join(dist, 'assets', file));
+for (const file of ['aadhi-wordmark.png', 'mark.png', 'mark-simple.png', 'InterVariable.woff2']) fs.copyFileSync(path.join(root, 'assets', file), path.join(dist, 'assets', file));
 console.log('Renderer built to dist/');
