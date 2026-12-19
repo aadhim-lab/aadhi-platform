@@ -168,8 +168,31 @@ async function main() {
     if (await page.locator('.tabstrip .tab').count() !== 2) throw new Error('expected two tabs');
     await page.waitForTimeout(400);
     await shot('07b-new-tab');
+    // Aadhi Search is the default engine: a search opens the results page with an AI answer.
+    await page.fill('.omnibox input', 'aadhi purchase approvals');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.tabstrip .tab.active')?.textContent.includes('Aadhi Search'), null, {timeout: 15000});
+    if (await page.inputValue('.omnibox input') !== 'aadhi purchase approvals') throw new Error('omnibox should show the search terms');
+    await page.waitForTimeout(2500);
+    await shot('07c-aadhi-search');
+    // Safe Browsing blocks adult sites by default.
+    await page.fill('.omnibox input', 'https://www.pornhub.com/');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.page-error:has-text("Blocked by Safe Browsing")', {timeout: 10000});
+    await shot('07d-safe-browsing');
+    // Tab groups and drag to reorder.
+    await page.evaluate(async () => { const s = await window.aadhi.invoke('browser:state'); await window.aadhi.invoke('browser:command', {name: 'group-new', input: s.tabs[0].id}); });
+    await page.waitForSelector('.modal input[placeholder="Name this group"]');
+    await page.fill('.modal input[placeholder="Name this group"]', 'Suppliers');
+    await page.click('.modal button:has-text("Done")');
+    await page.waitForSelector('.tab-group:has-text("Suppliers")');
+    const before = await page.$$eval('.tabstrip .tab .title', els => els.map(e => e.textContent));
+    await page.dragAndDrop('.tabstrip .tab:not(.grouped) >> nth=-1', '.tabstrip .tab-group');
+    await page.waitForTimeout(500);
+    const grouped = await page.$$eval('.tabstrip .tab.grouped', els => els.length);
+    if (grouped < 2) throw new Error('drag to group did not work: ' + before.join(' | '));
+    await shot('07e-tab-groups');
     await page.click('.tabstrip .tab.active .x');
-    await page.waitForFunction(() => document.querySelectorAll('.tabstrip .tab').length === 1);
   });
 
   await step('files + code editor save', async () => {

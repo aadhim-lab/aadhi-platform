@@ -11,6 +11,9 @@ const {AadhiMcpServer} = require('./mcp-server');
 const {ModelRouter} = require('./llm');
 const {AiBrowser} = require('./browser');
 const attachments = require('./attachments');
+const {SafeBrowsing} = require('./safe-browsing');
+const {AadhiSearch, registerScheme} = require('./search');
+registerScheme();
 
 const ROOT = path.join(__dirname, '..', '..');
 const ASSETS = path.join(ROOT, 'assets');
@@ -51,7 +54,9 @@ app.whenReady().then(async () => {
   window.webContents.on('will-navigate', event => event.preventDefault());
   const send = (channel, payload) => { if (!window.isDestroyed()) window.webContents.send(channel, payload); };
 
-  const browser = new AiBrowser({window, store, publish: state => send('browser:state', state), onDownload: item => trackDownload(item)});
+  const safe = new SafeBrowsing(store);
+  safe.apply().catch(() => {});
+  const browser = new AiBrowser({window, store, safe, publish: state => send('browser:state', state), onDownload: item => trackDownload(item)});
   const hub = new McpHub(store, {appVersion: VERSION, onChange: () => send('connectors:state', hub.state())});
 
   async function approve(request) {
@@ -85,6 +90,7 @@ app.whenReady().then(async () => {
     send('activity', activity.slice(0, 50));
   }});
   const mcpServer = new AadhiMcpServer({store, registry, version: VERSION, log: console.warn});
+  new AadhiSearch({registry, models, safe}).register(browser.session);
 
   function trackDownload(item) {
     const id = ++nextDownload;
@@ -314,10 +320,17 @@ app.whenReady().then(async () => {
       ]).popup({window, x: Math.round(x), y: Math.round(y)});
       return true;
     },
+    'browser:safe-mode': options => safe.setMode(options || {}).then(status => { browser.publish(); return status; }),
     'browser:tab-menu': ({id, x, y}) => {
       const cmd = (name, input) => () => { try { browser.command(name, input); } catch {} };
+      const st = browser.tabsState();
+      const tab = st.tabs.find(t => t.id === id);
+      const others = st.groups.filter(g => g.id !== tab?.group);
       Menu.buildFromTemplate([
         {label: 'New tab to the right', click: cmd('new')},
+        {label: 'Add tab to new group', click: cmd('group-new', id)},
+        ...(others.length ? [{label: 'Add tab to group', submenu: others.map(g => ({label: g.name || 'Unnamed group', click: cmd('group-add', {tab: id, group: g.id})}))}] : []),
+        ...(tab?.group ? [{label: 'Remove from group', click: cmd('group-remove', id)}] : []),
         {type: 'separator'},
         {label: 'Reload', click: cmd('reload-tab', id)},
         {label: 'Duplicate', click: cmd('duplicate', id)},

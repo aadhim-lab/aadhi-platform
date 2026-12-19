@@ -192,8 +192,8 @@ class ToolRegistry {
     return {url: response.url, status: response.status, contentType: type, title: (raw.match(/<title[^>]*>([^<]*)/i) || [])[1]?.trim() || '', text: text.slice(0, 40_000)};
   }
 
-  async webSearch(query) {
-    const response = await fetch('https://html.duckduckgo.com/html/?' + new URLSearchParams({q: query}), {
+  async webSearch(query, {safe = this.store.get('browser')?.safeMode !== false} = {}) {
+    const response = await fetch('https://html.duckduckgo.com/html/?' + new URLSearchParams({q: query, kp: safe ? '1' : '-2'}), {
       headers: {'User-Agent': 'Mozilla/5.0 AadhiDesktop/1.0'}, signal: AbortSignal.timeout(15000)});
     const html = await response.text();
     const results = [];

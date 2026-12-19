@@ -12,7 +12,7 @@ function h(tag, attrs, ...children) {
   for (const [key, value] of Object.entries(attrs || {})) {
     if (value === undefined || value === null || value === false) continue;
     if (key === 'class') el.className = value;
-    else if (key === 'style' && typeof value === 'object') Object.assign(el.style, value);
+    else if (key === 'style' && typeof value === 'object') for (const [k, v] of Object.entries(value)) k.startsWith('--') ? el.style.setProperty(k, v) : (el.style[k] = v);
     else if (key.startsWith('on')) el.addEventListener(key.slice(2).toLowerCase(), value);
     else if (key === 'html') el.innerHTML = value;
     else if (value === true) el.setAttribute(key, '');
@@ -537,20 +537,49 @@ async function viewBrowser(main) {
 
   function render(s) {
     state.browser = s;
-    const tabs = s.tabs.map(t => {
-      const el = h('div', {class: 'tab' + (t.id === s.selected ? ' active' : ''), role: 'tab', 'aria-selected': String(t.id === s.selected), title: t.title + (t.url ? '\n' + hostOf(t.url) : ''), tabindex: '0',
+    const groups = new Map((s.groups || []).map(g => [g.id, g]));
+    const strip = [];
+    let lastGroup = null;
+    s.tabs.forEach((t, index) => {
+      const g = t.group ? groups.get(t.group) : null;
+      if (g && g.id !== lastGroup) {
+        strip.push(h('button', {class: 'tab-group' + (g.collapsed ? ' collapsed' : ''), style: {'--gc': g.color}, title: (g.name || 'Unnamed group') + (g.collapsed ? ' (collapsed, click to expand)' : ' (click to collapse)'),
+          onclick: () => api('browser:command', {name: 'group-update', input: {id: g.id, collapsed: !g.collapsed}}),
+          ondblclick: () => editGroup(g.id), oncontextmenu: e => { e.preventDefault(); editGroup(g.id); },
+          ondragover: e => { e.preventDefault(); }, ondrop: e => { e.preventDefault(); const id = Number(e.dataTransfer.getData('aadhi/tab')); if (id) api('browser:command', {name: 'group-add', input: {tab: id, group: g.id}}); }},
+          g.name || '\u00a0', g.collapsed ? h('span', {class: 'count'}, s.tabs.filter(x => x.group === g.id).length) : null));
+      }
+      lastGroup = g ? g.id : null;
+      if (g?.collapsed && t.id !== s.selected) return;
+      const el = h('div', {class: 'tab' + (t.id === s.selected ? ' active' : '') + (g ? ' grouped' : ''), style: g ? {'--gc': g.color} : {}, role: 'tab', 'aria-selected': String(t.id === s.selected), title: t.title + (t.url ? '\n' + hostOf(t.url) : ''), tabindex: '0', draggable: 'true',
         onclick: () => api('browser:command', {name: 'select', input: t.id}),
         onauxclick: e => { if (e.button === 1) api('browser:command', {name: 'close', input: t.id}); },
-        oncontextmenu: e => { e.preventDefault(); api('browser:tab-menu', {id: t.id, x: e.clientX, y: e.clientY}); }},
+        oncontextmenu: e => { e.preventDefault(); api('browser:tab-menu', {id: t.id, x: e.clientX, y: e.clientY}); },
+        ondragstart: e => { e.dataTransfer.setData('aadhi/tab', String(t.id)); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); },
+        ondragend: () => el.classList.remove('dragging'),
+        ondragover: e => { e.preventDefault(); const r = el.getBoundingClientRect(); el.classList.toggle('drop-before', e.clientX < r.left + r.width / 2); el.classList.toggle('drop-after', e.clientX >= r.left + r.width / 2); },
+        ondragleave: () => el.classList.remove('drop-before', 'drop-after'),
+        ondrop: e => {
+          e.preventDefault();
+          const after = el.classList.contains('drop-after');
+          el.classList.remove('drop-before', 'drop-after');
+          const id = Number(e.dataTransfer.getData('aadhi/tab'));
+          if (!id || id === t.id) return;
+          const order = s.tabs.map(x => x.id).filter(x => x !== id);
+          const target = order.indexOf(t.id) + (after ? 1 : 0);
+          api('browser:command', {name: 'move', input: {id, index: target, group: t.group || null}});
+        }},
         h('span', {class: 'fav'}, t.loading ? h('span', {class: 'spinner'}) : t.favicon ? h('img', {src: t.favicon, alt: '', onerror: e => e.target.replaceWith(icon('globe', 16))}) : t.url ? icon('globe', 16) : h('img', {src: 'assets/mark.png', alt: ''})),
         h('span', {class: 'title'}, t.title || 'New tab'),
         h('button', {class: 'x', title: 'Close tab (Ctrl+W)', 'aria-label': 'Close tab', onclick: e => { e.stopPropagation(); api('browser:command', {name: 'close', input: t.id}); }}, icon('close', 14)));
-      return el;
+      strip.push(el);
     });
-    tabstrip.replaceChildren(...tabs, h('button', {class: 'new-tab', title: 'New tab (Ctrl+T)', 'aria-label': 'New tab', onclick: () => api('browser:command', {name: 'new'})}, icon('add', 18)));
+    tabstrip.replaceChildren(...strip, h('button', {class: 'new-tab', title: 'New tab (Ctrl+T)', 'aria-label': 'New tab', onclick: () => api('browser:command', {name: 'new'}),
+      ondragover: e => e.preventDefault(), ondrop: e => { e.preventDefault(); const id = Number(e.dataTransfer.getData('aadhi/tab')); if (id) api('browser:command', {name: 'move', input: {id, index: s.tabs.length, group: null}}); }}, icon('add', 18)));
     const tab = s.tabs.find(t => t.id === s.selected);
-    if (document.activeElement !== address) address.value = tab?.url || '';
-    siteInfo.replaceChildren(!tab?.url ? icon('search', 16) : tab.secure ? icon('lock', 15) : icon('info', 16));
+    const searchQuery = /^aadhi-search:/.test(tab?.url || '') ? (() => { try { return new URL(tab.url).searchParams.get('q') || ''; } catch { return ''; } })() : null;
+    if (document.activeElement !== address) address.value = searchQuery ?? (tab?.url || '');
+    siteInfo.replaceChildren(!tab?.url || searchQuery !== null ? icon('search', 16) : tab.error?.startsWith('blocked:') ? h('span', {}, '🛡️') : tab.secure ? icon('lock', 15) : icon('info', 16));
     siteInfo.title = !tab?.url ? '' : tab.secure ? 'Connection is secure' : 'Not secure';
     siteInfo.classList.toggle('insecure', Boolean(tab?.url && !tab.secure));
     star.replaceChildren(icon(tab?.bookmarked ? 'starFill' : 'star', 18));
@@ -571,9 +600,28 @@ async function viewBrowser(main) {
       h('img', {src: faviconFor(b.url), alt: '', onerror: e => e.target.replaceWith(icon('globe', 14))}), h('span', {}, b.title || hostOf(b.url)))));
     viewport.replaceChildren();
     if (tab && !tab.url) viewport.append(startPage(s));
+    else if (tab?.error?.startsWith('blocked:')) viewport.append(h('div', {class: 'page-error'}, h('div', {style: {maxWidth: '460px'}}, h('div', {class: 'err-ico', style: {fontSize: '52px'}}, '🛡️'),
+      h('h3', {}, 'Blocked by Safe Browsing'), h('p', {class: 'small'}, `${tab.error.slice(8)} looks like adult content, so Aadhi Browser did not open it.`),
+      h('p', {class: 'faint small'}, 'Safe Browsing is on by default. Adults can switch to Explicit mode in Settings → Security.'),
+      h('div', {class: 'row', style: {justifyContent: 'center'}}, h('button', {class: 'btn primary', onclick: () => api('browser:command', {name: tab.back ? 'back' : 'home'})}, tab.back ? 'Go back' : 'Home'),
+        h('button', {class: 'btn', onclick: () => go('settings', {tab: 'security'})}, 'Settings')))));
     else if (tab?.error) viewport.append(h('div', {class: 'page-error'}, h('div', {}, h('div', {class: 'err-ico'}, icon('globe', 56)), h('h3', {}, 'This site can’t be reached'), h('p', {class: 'small'}, tab.error),
       h('button', {class: 'btn primary', onclick: () => api('browser:open', {url: tab.error.match(/\((.*)\)$/)?.[1] || ''})}, 'Reload'))));
     requestAnimationFrame(syncBrowserBounds);
+  }
+  async function editGroup(id) {
+    const g = (state.browser.groups || []).find(x => x.id === id) || ((await api('browser:state')).groups || []).find(x => x.id === id);
+    if (!g) return;
+    const COLORS = ['#8ab4f8', '#f28b82', '#fdd663', '#81c995', '#ff8bcb', '#c58af9', '#78d9ec', '#fcad70'];
+    const name = h('input', {class: 'field', value: g.name, placeholder: 'Name this group'});
+    let color = g.color;
+    const swatches = h('div', {class: 'row', style: {gap: '8px'}}, COLORS.map(c => h('button', {class: 'swatch' + (c === color ? ' on' : ''), style: {background: c}, title: c, onclick: e => { color = c; swatches.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === e.currentTarget)); }})));
+    const m = overlay(h('div', {class: 'stack'}, h('h2', {}, 'Tab group'), name, swatches,
+      h('div', {class: 'row'}, h('button', {class: 'btn danger sm', onclick: () => { m.close(); api('browser:command', {name: 'group-close', input: id}); }}, 'Close group'),
+        h('button', {class: 'btn sm', onclick: () => { m.close(); api('browser:command', {name: 'group-ungroup', input: id}); }}, 'Ungroup'),
+        h('span', {class: 'spacer'}), h('button', {class: 'btn primary', onclick: () => { m.close(); api('browser:command', {name: 'group-update', input: {id, name: name.value.trim(), color}}); }}, 'Done'))));
+    setTimeout(() => name.focus(), 30);
+    name.addEventListener('keydown', e => { if (e.key === 'Enter') { m.close(); api('browser:command', {name: 'group-update', input: {id, name: name.value.trim(), color}}); } });
   }
   function startPage(s) {
     const q = h('input', {placeholder: 'Search the web or type a URL', 'aria-label': 'Search'});
@@ -618,6 +666,7 @@ async function viewBrowser(main) {
     if (e.type === 'find') openFind();
     if (e.type === 'downloads') showDownloads();
     if (e.type === 'ask-ai' && e.text) askAi(e.text);
+    if (e.type === 'group-edit') editGroup(e.id);
   });
   setChromeOverlay();
   cleanupView = () => {
@@ -1295,11 +1344,34 @@ async function viewSettings(main, options) {
   }
 
   if (tab === 'security') {
+    const bs = await api('browser:state');
+    const safeOn = bs.safe?.safeMode !== false;
+    const switchMode = async () => {
+      if (!safeOn) { await api('browser:safe-mode', {explicit: false}); toast('Safe Browsing is on', 'ok'); return go('settings', {tab: 'security'}); }
+      const dob = h('input', {class: 'field', type: 'date', max: new Date().toISOString().slice(0, 10)});
+      const ok = h('input', {type: 'checkbox'});
+      const err = h('div', {class: 'pill bad', hidden: true, style: {whiteSpace: 'normal'}});
+      const m = overlay(h('div', {class: 'stack'}, h('h2', {}, 'Switch to Explicit mode?'),
+        h('p', {class: 'muted', style: {margin: 0}}, 'Explicit mode turns off adult-content filtering and safe search in the Aadhi Browser. It is only for adults aged 18 or older.'),
+        h('label', {class: 'lbl'}, 'Your date of birth'), dob,
+        h('label', {class: 'row small', style: {gap: '8px'}}, ok, 'I confirm I am 18 or older and I am responsible for what I view.'), err,
+        h('div', {class: 'row'}, h('span', {class: 'spacer'}), h('button', {class: 'btn ghost', onclick: () => m.close()}, 'Keep Safe Browsing'),
+          h('button', {class: 'btn primary', onclick: async () => {
+            try { await api('browser:safe-mode', {explicit: true, birthDate: dob.value, confirm: ok.checked}); m.close(); toast('Explicit mode is on', 'ok'); go('settings', {tab: 'security'}); }
+            catch (e) { err.hidden = false; err.textContent = String(e.message || e).replace(/^.*?Error: /, ''); }
+          }}, 'Switch to Explicit mode'))));
+    };
+    body.append(h('div', {class: 'card stack', style: {marginBottom: '14px'}},
+      h('div', {class: 'row'}, h('span', {style: {fontSize: '26px'}}, safeOn ? '🛡️' : '🔞'), h('div', {}, h('h3', {style: {margin: 0}}, safeOn ? 'Safe Browsing is on' : 'Explicit mode is on'),
+        h('div', {class: 'faint small'}, safeOn ? `Adult sites are blocked and search engines use strict safe search${bs.safe?.dnsFilter ? ', with DNS filtering by CleanBrowsing' : ''}.` : `Adult content is allowed. Confirmed 18+ on ${new Date(bs.safe?.explicitConfirmedAt || Date.now()).toLocaleDateString()}.`)),
+        h('span', {class: 'spacer'}), h('button', {class: 'btn' + (safeOn ? '' : ' primary'), onclick: switchMode}, safeOn ? 'Switch to Explicit mode (18+)' : 'Turn Safe Browsing back on'))));
     body.append(h('div', {class: 'card stack'},
       h('label', {class: 'row'}, h('label', {class: 'switch'}, h('input', {type: 'checkbox', checked: s.autoApproveReadOnly, onchange: e => save({autoApproveReadOnly: e.target.checked})}), h('span')),
         h('div', {}, h('b', {}, 'Run read-only tools without asking'), h('div', {class: 'faint small'}, 'Reading files, web search and reading pages run automatically. Anything that writes, runs commands or acts externally always asks.'))),
       h('label', {class: 'row'}, h('label', {class: 'switch'}, h('input', {type: 'checkbox', checked: s.browser.blockTrackers, onchange: e => save({browser: {blockTrackers: e.target.checked}})}), h('span')),
         h('div', {}, h('b', {}, 'Block trackers and ads in the AI browser'))),
+      h('div', {}, h('label', {class: 'lbl'}, 'Search engine'), h('select', {class: 'field', style: {maxWidth: '420px'}, onchange: e => save({browser: {searchEngine: e.target.value}})},
+        [['aadhi', 'Aadhi Search (AI answer with sources)'], ['https://duckduckgo.com/?q=', 'DuckDuckGo'], ['https://www.google.com/search?q=', 'Google'], ['https://www.bing.com/search?q=', 'Bing']].map(([v, l]) => h('option', {value: v, selected: (s.browser.searchEngine || 'aadhi') === v}, l)))),
       h('div', {class: 'faint small'}, state.info.encryption ? '🔐 API keys and tokens are encrypted with your operating system account.' : '⚠️ OS encryption is unavailable; secrets are stored obfuscated in your profile.'),
       h('div', {class: 'row wrap'}, h('button', {class: 'btn', onclick: async () => { const f = await api('app:export-logs'); if (f) toast('Diagnostics saved: ' + f, 'ok'); }}, 'Export diagnostics'),
         h('button', {class: 'btn', onclick: async () => { if (window.confirm('Delete all chat history?')) { await api('app:clear-history'); toast('Chat history cleared', 'ok'); } }}, 'Clear chat history'),

@@ -325,3 +325,14 @@ body.browsing .nav-item .label, body.browsing .nav-label, body.browsing .sidebar
 .msg-actions button:hover { background: var(--panel-2); color: var(--text); }
 .mode-select { height: 28px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); padding: 0 8px; font-size: 12px; }
 .model-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
+
+/* ---------- Tab groups and drag ---------- */
+.tabstrip .tab.grouped:not(.active)::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--gc); }
+.tabstrip .tab.active.grouped { box-shadow: inset 0 3px 0 var(--gc); }
+.tab-group { -webkit-app-region: no-drag; flex: none; align-self: center; height: 22px; max-width: 140px; margin: 4px 4px 0 8px; padding: 0 10px; border: 0; border-radius: 11px; background: var(--gc); color: #1f1f1f; font-size: 12px; font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-group .count { margin-left: 6px; padding: 0 6px; border-radius: 8px; background: rgba(0,0,0,.18); }
+.tabstrip .tab.dragging { opacity: .45; }
+.tabstrip .tab.drop-before { box-shadow: inset 3px 0 0 var(--brand); }
+.tabstrip .tab.drop-after { box-shadow: inset -3px 0 0 var(--brand); }
+.swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--panel); }

@@ -20,7 +20,7 @@ const DEFAULTS = {
   folders: [],
   connectors: [],
   mcpServer: {enabled: true, port: 7821, exposeConnectors: true},
-  browser: {homepage: 'aadhi:start', searchEngine: 'https://duckduckgo.com/?q=', blockTrackers: true, bookmarksBar: true,
+  browser: {homepage: 'aadhi:start', searchEngine: 'aadhi', safeMode: true, blockTrackers: true, bookmarksBar: true,
     bookmarks: [{title: 'Aadhi', url: 'https://aadhi.online/'}, {title: 'Aadhi.io', url: 'https://aadhi.io/'}, {title: 'GitHub', url: 'https://github.com/'}, {title: 'Wikipedia', url: 'https://en.wikipedia.org/'}]},
   terminal: {allow: ['node', 'npm', 'npx', 'python', 'python3', 'pip', 'git', 'dir', 'ls', 'cat', 'type', 'echo', 'pytest', 'dotnet', 'go', 'cargo', 'java', 'mvn', 'gradle', 'docker', 'where', 'which', 'pwd', 'cd']},
   conversations: [],
