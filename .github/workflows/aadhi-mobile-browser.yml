@@ -62,7 +62,7 @@ jobs:
           path: android-browser.png
           if-no-files-found: warn
   ios:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 25
     defaults:
       run:
@@ -77,6 +77,10 @@ jobs:
           set -o pipefail
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for group in reversed(list(json.load(sys.stdin)["devices"].values())) for d in group if d["name"].startswith("iPhone")))')
           echo "SIM_DEVICE=$device" >> "$GITHUB_ENV"
+          # Boot the simulator fully before testing: a cold boot inside xcodebuild
+          # was timing out (AX not loaded, runner killed before tests started).
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
           xcodebuild test -project AadhiBrowser.xcodeproj -scheme AadhiBrowser \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO
