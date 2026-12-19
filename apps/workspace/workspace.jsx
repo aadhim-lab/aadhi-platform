@@ -15,6 +15,8 @@ import {NotificationBell} from './bell.jsx';
 import {Icon, navigationGroups} from './nav.jsx';
 import {MobileShell} from './mobile.jsx';
 import {AgentHostBanner} from './agenthost.jsx';
+import {AccountBanner, Billing, WorkspaceSettings, OperatorAdmin} from './account-center.jsx';
+import {AssistantPanel} from './assistant.jsx';
 
 function Navigation() {
   const [route, setRoute] = useState({path: location.pathname, signedIn: false});
@@ -31,14 +33,14 @@ function Navigation() {
     if (nav && current) nav.scrollLeft = current.offsetLeft - 12;
   }, [route.path]);
   return <><div className="drawer-head">
-    <img src="/public/aadhi-mark.svg" alt="Aadhi" width="40" height="24" />
+    <img src="/public/aadhi-mark-96.png" alt="Aadhi" width="32" height="32" />
     <button type="button" className="icon-button" aria-label="Close menu"
       onClick={() => document.dispatchEvent(new Event('aadhi-close-panels'))}><Icon name="close" /></button>
   </div><nav aria-label="Workspace">
     {navigationGroups.map(([group, links]) => (
       <div className="nav-group" key={group} role="group" aria-label={group}>
         <span className="nav-group-title" aria-hidden="true">{group}</span>
-        {links.filter(link => (!link[4] || route.signedIn) && !(link[5] && route.signedIn)).map(([path, name, icon, routePath = path]) => {
+        {links.filter(link => (!link[4] || route.signedIn) && !(link[5] && route.signedIn) && (!link[6] || document.body.dataset.platformAdmin === 'true')).map(([path, name, icon, routePath = path]) => {
           const active = routePath === route.path ||
             (routePath === '/agents' && route.path.startsWith('/agents/'));
           return <a key={path} data-page href={path} aria-current={active ? 'page' : undefined}>
@@ -245,3 +247,8 @@ createRoot(document.getElementById('bell-root')).render(<NotificationBell />);
 createRoot(document.getElementById('plans-root')).render(<ModelPlans />);
 createRoot(document.getElementById('mobile-root')).render(<MobileShell />);
 createRoot(document.getElementById('agent-host-root')).render(<AgentHostBanner />);
+createRoot(document.getElementById('account-banner-root')).render(<AccountBanner />);
+createRoot(document.getElementById('billing-root')).render(<Billing />);
+createRoot(document.getElementById('security-root')).render(<WorkspaceSettings />);
+createRoot(document.getElementById('admin-root')).render(<OperatorAdmin />);
+createRoot(document.getElementById('assistant-root')).render(<AssistantPanel />);

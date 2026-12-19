@@ -417,6 +417,16 @@ if (SEARCH) {
 }
 if (!SEARCH && matchMedia('(max-width: 600px)').matches) prompt.placeholder = 'Message Aadhi AI';
 loadConversations(); renderHistory();
-try { state.token = sessionStorage.getItem('aadhi-chat-token'); } catch {}
+// Reuse the workspace sign-in when there is one, so people sign in once for the whole app.
+try { state.token = sessionStorage.getItem('aadhi-chat-token') || localStorage.getItem('aadhi-session-token') || sessionStorage.getItem('aadhi-session-token'); } catch {}
+// Sessions slide on every request; keep an open but quiet tab signed in too.
+let lastRenewal = Date.now();
+async function renewSession() {
+  if (!state.token || document.visibilityState === 'hidden' || Date.now() - lastRenewal < 5 * 60 * 1000) return;
+  lastRenewal = Date.now();
+  try { await api('session/refresh', {method: 'POST'}); } catch { /* a 401 signs out through api() */ }
+}
+setInterval(renewSession, 10 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void renewSession(); });
 if (state.token) start().catch(err => { signOut(false); $('signin-error').textContent = err.message; }); else signOut(false);
 })();

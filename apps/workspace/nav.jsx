@@ -53,6 +53,9 @@ export const navigationGroups = [
     ['/agent-tower', 'Agent Tower', 'agent', '/agent-tower', true],
     ['/runs', 'Execution Monitoring', 'runs', '/runs', true],
     ['/settings', 'Team', 'team', '/team', true],
+    ['/billing', 'Plan & billing', 'shop', '/billing', true],
+    ['/security', 'Workspace settings', 'hub', '/security', true],
+    ['/admin', 'Operator admin', 'tower', '/admin', true, false, true],
   ]],
 ];
 
