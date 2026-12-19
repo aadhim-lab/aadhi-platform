@@ -141,12 +141,13 @@ def prepare(uid,tenant,*,prompt,messages=None,mode="auto",file_ids=None,urls=Non
     return {"messages":convo,"images":images,"task":task,"mode":mode,
             "sources":[{"n":s["n"],"title":s["title"],"url":s["url"],"kind":s["kind"]} for s in sources],"notes":notes}
 
-def chat_events(uid,tenant,*,prompt,messages=None,mode="auto",file_ids=None,urls=None,web="auto",safe="strict",deep=False):
+def chat_events(uid,tenant,*,prompt,messages=None,mode=None,file_ids=None,urls=None,web="auto",safe="strict",deep=False):
     """Generator of chat events for streaming clients. Raises before the first event on bad requests."""
     authorize(uid,tenant)
     if not enabled():
         raise RuntimeError("Assistant disabled")
-    ai_router.candidates(mode,"quick")  # validates mode before any work
+    mode,allow_cloud=ai_router.resolve_mode(tenant,mode)
+    ai_router.candidates(mode,"quick",allow_cloud=allow_cloud)  # validates mode before any work
     _acquire()
     try:
         reserve_usage(uid,tenant)
@@ -158,7 +159,7 @@ def chat_events(uid,tenant,*,prompt,messages=None,mode="auto",file_ids=None,urls
         try:
             yield {"type":"sources","sources":request["sources"],"notes":request["notes"],"task":request["task"],
                    "task_label":ai_router.TASKS[request["task"]]}
-            yield from ai_router.stream(request["messages"],mode=mode,task=request["task"],images=request["images"],deep=deep,
+            yield from ai_router.stream(request["messages"],mode=mode,task=request["task"],images=request["images"],deep=deep,allow_cloud=allow_cloud,
                                         max_tokens=int(os.environ.get("AADHI_ASSISTANT_MAX_TOKENS","8000")))
             authorize(uid,tenant)
         finally:
@@ -179,9 +180,15 @@ def chat(uid,tenant,**kwargs):
             route.update({k:v for k,v in event.items() if k!="type"})
     return {"answer":"".join(answer),"scope":"text_only","route":route,"sources":sources,"notes":notes}
 
-def status():
+def status(tenant=None):
     providers=ai_router.configured_providers()
-    return {"modes":ai_router.modes(),"providers":providers,"health":ai_router.health.snapshot(),
+    policy=ai_router.tenant_policy(tenant)
+    modes=ai_router.modes()
+    if not policy["allow_cloud"]:
+        modes=[m for m in modes if m["id"] in ("auto","aadhi","local")]
+    if policy["free"]:
+        modes=[m for m in modes if m["id"] in ai_router.FREE_MODES]
+    return {"modes":modes,"providers":providers,"default_mode":policy["default_mode"],"allow_cloud":policy["allow_cloud"],"health":ai_router.health.snapshot(),
             "tasks":ai_router.TASKS,"search_backend":ai_search.backend(),
             "uploads":{"max_mb":ai_sources.MAX_FILE_BYTES//1_000_000,"image_max_mb":ai_sources.MAX_IMAGE_BYTES//1_000_000,
                        "types":sorted(ai_sources.TEXT_EXTENSIONS|{"pdf","docx","xlsx","pptx"}|set(ai_sources.IMAGE_TYPES))}}

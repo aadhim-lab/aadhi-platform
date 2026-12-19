@@ -185,13 +185,18 @@ def modes():
     return options
 
 
-def candidates(mode, task, *, need_vision=False):
-    """Ordered (provider, model, effort) list for a request."""
-    available = [p for p in configured_providers() if not need_vision or p in VISION or p == "local"]
+def candidates(mode, task, *, need_vision=False, allow_cloud=True):
+    """Ordered (provider, model, effort) list for a request.
+
+    ``local`` mode and ``allow_cloud=False`` keep the request on Aadhi-hosted models only.
+    """
+    if mode == "local":
+        allow_cloud = False
+    available = [p for p in configured_providers() if (allow_cloud or p == "local") and (not need_vision or p in VISION or p == "local")]
     if mode and ":" in mode:
         provider, model = mode.split(":", 1)
         if provider not in available:
-            raise ValueError("Model provider is not available")
+            raise ValueError("Cloud models are turned off for your organization" if not allow_cloud and provider != "local" else "Model provider is not available")
         if not re.fullmatch(r"[A-Za-z0-9._:\-/]{1,120}", model):
             raise ValueError("Invalid model id")
         allowed = {model_for(provider, t) for t in ("fast", "balanced", "deep")}
@@ -199,16 +204,16 @@ def candidates(mode, task, *, need_vision=False):
         if model not in allowed:
             raise ValueError("Model not allowed")
         primary = [(provider, model, EFFORT[task])]
-        return primary + [c for c in candidates("aadhi", task, need_vision=need_vision) if c[:2] != primary[0][:2]]
+        return primary + [c for c in candidates("aadhi", task, need_vision=need_vision, allow_cloud=allow_cloud) if c[:2] != primary[0][:2]]
     effort = EFFORT[task]
     if mode in PROVIDERS:
         if mode not in available:
-            raise ValueError("Model provider is not available")
+            raise ValueError("Cloud models are turned off for your organization" if not allow_cloud and mode != "local" else "Model provider is not available")
         tier = "deep" if task in ("code", "reasoning") else AUTO_TIER[task]
         first = [(mode, model_for(mode, tier), effort)]
         if tier != "fast":
             first.append((mode, model_for(mode, "fast"), "low"))
-        rest = [c for c in candidates("auto", task, need_vision=need_vision) if c[0] != mode]
+        rest = [c for c in candidates("auto", task, need_vision=need_vision, allow_cloud=allow_cloud) if c[0] != mode]
         return _dedupe(first + rest)
     if mode in (None, "", "auto"):
         tier = AUTO_TIER[task]
@@ -243,7 +248,7 @@ def _timeouts(provider):
     return float(os.environ.get("AADHI_CLOUD_TIMEOUT_SECONDS", "60"))
 
 
-def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, deep=False):
+def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, deep=False, allow_cloud=True):
     """Yield events: {"type":"route",...}, {"type":"text","text":...}, {"type":"done",...}.
 
     Tries each candidate until one produces output. Raises ProviderError if all fail.
@@ -254,7 +259,7 @@ def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, de
         task = "quick"
     style = {"role": "system", "content": STYLE[task]}
     full = [m for m in messages if m["role"] == "system"] + [style] + [m for m in messages if m["role"] != "system"]
-    plan = candidates(mode, task, need_vision=bool(images))
+    plan = candidates(mode, task, need_vision=bool(images), allow_cloud=allow_cloud)
     if not plan:
         raise ProviderError("No AI model is configured on the server", retryable=False)
     if mode == "aadhi" and deep and task in ("reasoning", "code", "analysis"):
@@ -322,7 +327,7 @@ def _blend(messages, experts, plan, task, images, max_tokens):
             except ProviderError as exc:
                 health.failure(provider, exc)
     if not drafts:
-        yield from stream(messages, mode="auto", task=task, images=images, max_tokens=max_tokens)
+        yield from stream(messages, mode="auto", task=task, images=images, max_tokens=max_tokens, allow_cloud=True)
         return
     if len(drafts) == 1:
         provider, model, text = drafts[0]
@@ -357,12 +362,47 @@ def _blend(messages, experts, plan, task, images, max_tokens):
     yield {"type": "done", "provider": provider, "model": model, "task": task, "ms": round((time.monotonic() - started) * 1000)}
 
 
-def complete(messages, *, mode="auto", task=None, images=None, max_tokens=8000, deep=False):
+def complete(messages, *, mode="auto", task=None, images=None, max_tokens=8000, deep=False, allow_cloud=True):
     """Non-streaming helper: returns (answer, route)."""
     parts, route = [], {}
-    for event in stream(messages, mode=mode, task=task, images=images, max_tokens=max_tokens, deep=deep):
+    for event in stream(messages, mode=mode, task=task, images=images, max_tokens=max_tokens, deep=deep, allow_cloud=allow_cloud):
         if event["type"] == "text":
             parts.append(event["text"])
         elif event["type"] in ("route", "done"):
             route.update({k: v for k, v in event.items() if k != "type"})
     return "".join(parts), route
+
+
+# -------------------------------------------------- organization policy ----
+
+FREE_MODES = ("auto", "aadhi", "local")
+
+
+def tenant_policy(tenant=None):
+    """The organization's AI settings from ai_plans (model choice, cloud switch, plan).
+
+    Falls back to server defaults where the AI plans module is not installed.
+    """
+    try:
+        from . import ai_plans
+        settings = ai_plans.settings_of(tenant) if tenant else None
+        if settings is None:
+            mode = ai_plans.mode_of()
+            return {"default_mode": mode, "allow_cloud": mode != "local", "free": False}
+        return {"default_mode": settings["effective_mode"], "allow_cloud": bool(settings["allow_cloud"]),
+                "free": ai_plans.plan_of(tenant) == "free"}
+    except (ImportError, AttributeError):
+        return {"default_mode": os.environ.get("AADHI_AI_DEFAULT_MODE", "auto"), "allow_cloud": True, "free": False}
+
+
+def resolve_mode(tenant, requested):
+    """Apply the organization's policy to a requested mode. Returns (mode, allow_cloud)."""
+    policy = tenant_policy(tenant)
+    allow_cloud = policy["allow_cloud"]
+    mode = requested or policy["default_mode"]
+    base = mode.split(":", 1)[0]
+    if not allow_cloud and base not in ("auto", "aadhi", "local"):
+        raise ValueError("Cloud models are turned off for your organization. An admin can turn them on in AI models & plan.")
+    if policy["free"] and base not in FREE_MODES:
+        raise ValueError(f"{base.capitalize()} comes with Aadhi Pro. Auto, Aadhi LLM and Local are included in your plan.")
+    return mode, allow_cloud

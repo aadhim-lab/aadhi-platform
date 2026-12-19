@@ -87,7 +87,7 @@ async function loadStatus() {
     if (!s.enabled) { model.replaceChildren(el('option', {text: 'AI disabled'})); $('model-hint').textContent = 'The administrator has turned the AI assistant off.'; return; }
     const modes = s.modes || [{id: 'auto', label: 'Auto'}];
     model.replaceChildren(...modes.map(m => el('option', {value: m.id, text: m.label, title: m.description})));
-    model.value = modes.some(m => m.id === prefs.model) ? prefs.model : 'auto';
+    model.value = modes.some(m => m.id === prefs.model) ? prefs.model : (modes.some(m => m.id === s.default_model) ? s.default_model : 'auto');
     hint();
   } catch (err) { model.replaceChildren(el('option', {text: 'Unavailable'})); $('model-hint').textContent = err.message; }
 }

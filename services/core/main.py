@@ -468,7 +468,7 @@ class FetchRequest(BaseModel):
     url: str = Field(min_length=8,max_length=4096)
 
 def _chat_kwargs(body):
-    return {"prompt":body.prompt,"messages":[m.model_dump() for m in body.messages or []],"mode":body.model or "auto",
+    return {"prompt":body.prompt,"messages":[m.model_dump() for m in body.messages or []],"mode":body.model or None,
             "file_ids":body.file_ids,"urls":body.urls,"web":body.web,"safe":body.safe,"deep":body.deep}
 
 def _legacy_model(body):
@@ -499,9 +499,9 @@ def assistant_status(tenant_id:str,uid=Depends(current_user)):
     automation_call(assistant.authorize,uid,tenant_id)
     if not assistant.enabled():
         return {"enabled":False,"scope":"text_only","models":[]}
-    info=assistant.status()
+    info=assistant.status(tenant_id)
     modes=[m["id"] for m in info["modes"]]
-    return {"enabled":True,"scope":"text_only","models":list(dict.fromkeys(modes+ai_gateway.available_models())),"default_model":"auto",**info}
+    return {"enabled":True,"scope":"text_only","models":list(dict.fromkeys(modes+ai_gateway.available_models())),"default_model":info["default_mode"],**info}
 
 @app.post("/api/tenants/{tenant_id}/assistant")
 def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user)):

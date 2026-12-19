@@ -35,7 +35,8 @@ ROUTER_MODES=("auto","aadhi","claude","openai","deepseek","local")
 def _router_mode(model):
     if model is None:
         from . import ai_router
-        return os.environ.get("AADHI_AI_DEFAULT_MODE","auto") if ai_router.cloud_configured() else None
+        # The organization's choice (ai_plans) when known, else AADHI_AI_DEFAULT_MODE.
+        return ai_router.tenant_policy()["default_mode"] if ai_router.cloud_configured() else None
     if model in ROUTER_MODES or (":" in model and model.split(":",1)[0] in ROUTER_MODES[2:]):
         return model
     return None

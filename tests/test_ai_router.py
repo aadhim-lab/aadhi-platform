@@ -316,3 +316,53 @@ class CloudAdapterTests(unittest.TestCase):
         self.assertEqual(path, "/v1/responses")
         self.assertEqual(body["instructions"], "S")
         self.assertEqual(body["input"][0]["content"][0], {"type": "input_text", "text": "hi"})
+
+
+class OrganizationPolicyTests(ChatApiTests):
+    """The organization's model choice and cloud switch (ai_plans) apply to every request."""
+
+    def install_plans(self, mode="auto", allow_cloud=True, plan="pro"):
+        import sys
+        import types
+        fake = types.ModuleType("services.core.ai_plans")
+        effective = "local" if not allow_cloud else mode
+        fake.settings_of = lambda tenant: {"mode": mode, "allow_cloud": allow_cloud, "effective_mode": effective}
+        fake.plan_of = lambda tenant: plan
+        fake.mode_of = lambda tenant=None: effective
+        patcher = patch.dict(sys.modules, {"services.core.ai_plans": fake})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_cloud_switch_off_keeps_requests_local(self):
+        self.install_plans(mode="aadhi", allow_cloud=False)
+        status = self.client.get(f"/api/tenants/{self.tenant}/assistant", headers=self.auth).json()
+        self.assertEqual(status["default_model"], "local")
+        self.assertNotIn("deepseek", [m["id"] for m in status["modes"]])
+        r = self.client.post(f"/api/tenants/{self.tenant}/assistant", headers=self.auth, json={"prompt": "hello"})
+        self.assertEqual(r.json()["route"]["provider"], "local")
+        r = self.client.post(f"/api/tenants/{self.tenant}/assistant", headers=self.auth, json={"prompt": "hello", "model": "aadhi"})
+        self.assertEqual(r.json()["route"]["provider"], "local")
+        r = self.client.post(f"/api/tenants/{self.tenant}/assistant", headers=self.auth, json={"prompt": "hello", "model": "deepseek"})
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("turned off", r.json()["detail"])
+        self.assertNotIn("/chat/completions", [p for p, _ in self.fake.requests])
+
+    def test_local_mode_never_falls_back_to_cloud(self):
+        self.install_plans(mode="local")
+        self.fake.fail.add("/api/chat")
+        r = self.client.post(f"/api/tenants/{self.tenant}/assistant", headers=self.auth, json={"prompt": "hello"})
+        self.assertEqual(r.status_code, 503)
+        self.assertNotIn("/chat/completions", [p for p, _ in self.fake.requests])
+
+    def test_free_plan_limits_provider_modes(self):
+        self.install_plans(plan="free")
+        r = self.client.post(f"/api/tenants/{self.tenant}/assistant", headers=self.auth, json={"prompt": "hello", "model": "deepseek"})
+        self.assertEqual(r.status_code, 422)
+        r = self.client.post(f"/api/tenants/{self.tenant}/assistant", headers=self.auth, json={"prompt": "hello", "model": "aadhi"})
+        self.assertEqual(r.status_code, 200)
+
+    def test_agents_use_organization_mode(self):
+        from services.core import ai_gateway
+        self.install_plans(mode="local")
+        self.assertEqual(ai_gateway.generate([{"role": "user", "content": "plan"}]), "Local answer")
+        self.assertNotIn("/chat/completions", [p for p, _ in self.fake.requests])

@@ -121,3 +121,17 @@ inference, and the API only streams text. SearXNG needs about 0.5 GB RAM and
 fits on VPS4. A larger local model (to answer without any cloud provider at
 cloud-like speed) would need a GPU server; the current CPU VPS2 takes ~30 s
 cold for qwen3:8b and stays as the last-resort fallback.
+
+## Organization policy
+
+When the AI plans module (`services/core/ai_plans.py`) is present, every request
+follows the organization's settings:
+
+* The organization's chosen mode is the default for chat, agents and planning
+  (`ai_plans.mode_of`, including the tenant set with `ai_plans.use_tenant`).
+* With cloud models turned off, or in `local` mode, requests use only the
+  Aadhi-hosted model and never fall back to a cloud provider; asking for a cloud
+  mode returns 422.
+* On the free plan only Auto, Aadhi LLM and Local can be chosen.
+
+Without that module, `AADHI_AI_DEFAULT_MODE` is the default and cloud is allowed.
