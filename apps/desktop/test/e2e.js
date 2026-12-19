@@ -134,6 +134,16 @@ async function main() {
     await page.waitForSelector('.md:has-text("ERP agents")', {timeout: 20000});
     await page.waitForTimeout(500);
     await shot('06-chat');
+    // Attach a file: it is read locally and sent with the question.
+    const csv = path.join(os.tmpdir(), 'aadhi-sales.csv');
+    fs.writeFileSync(csv, 'month,revenue\nJan,120\nFeb,135\nMar,160\n');
+    await page.setInputFiles('.composer input[type=file]', csv);
+    await page.waitForSelector('.attach-chip:not(.loading):has-text("aadhi-sales.csv")', {timeout: 10000});
+    await page.fill('.composer textarea', 'What is the revenue trend?');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.msg.user:has-text("aadhi-sales.csv")', {timeout: 10000});
+    await page.waitForFunction(() => !document.querySelector('.composer .send')?.disabled, null, {timeout: 20000});
+    await shot('06b-chat-attachment');
   });
 
   await step('AI browser reads page', async () => {

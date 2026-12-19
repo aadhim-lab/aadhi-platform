@@ -35,24 +35,70 @@ class ModelRouter {
     }
   }
 
+  available() {
+    const s = this.settings();
+    return {
+      anthropic: this.store.hasSecret('anthropic.key'),
+      openai: this.store.hasSecret('openai.key'),
+      deepseek: this.store.hasSecret('deepseek.key'),
+      compatible: Boolean(s.compatibleBaseUrl && s.compatibleModel),
+    };
+  }
+
   async resolve() {
     const s = this.settings();
-    const pick = s.provider;
-    if (pick !== 'auto') return pick;
-    if (this.store.hasSecret('anthropic.key')) return 'anthropic';
-    if (this.store.hasSecret('openai.key')) return 'openai';
-    if (s.compatibleBaseUrl && s.compatibleModel) return 'compatible';
+    if (s.provider !== 'auto') return s.provider;
+    const have = this.available();
+    for (const p of ['anthropic', 'openai', 'deepseek', 'compatible']) if (have[p]) return p;
     if (await this.ollamaAvailable()) return 'ollama';
     if (this.workspace.connected) return 'aadhi';
     return 'none';
   }
 
+  // Smart routing: classify the request, then use the best model you have
+  // for that kind of work. Quick questions go to fast models, writing and
+  // documents to strong writers, code and deep analysis to the strongest.
+  static classify(text = '', {page = false, attachments = 0} = {}) {
+    const t = String(text);
+    if (/```|\b(code|function|bug|debug|error|stack ?trace|refactor|algorithm|sql|regex|python|javascript|typescript|java|architecture|design a system|prove|derive|optimi[sz]e|step by step|analy[sz]e|compare|strategy|forecast|calculate)\b/i.test(t) || t.length > 1500 || attachments > 1) return 'deep';
+    if (/\b(write|draft|rewrite|format|document|report|proposal|email|letter|summari[sz]e|translate|policy|blog|article|presentation|minutes|resume|cv)\b/i.test(t) || page || attachments) return 'write';
+    return t.length < 220 ? 'quick' : 'write';
+  }
+
+  async choose({text, page, attachments} = {}) {
+    const s = this.settings();
+    const have = this.available();
+    let kind = ModelRouter.classify(text, {page, attachments});
+    if (s.routing === 'fast') kind = 'quick';
+    if (s.routing === 'quality') kind = 'deep';
+    const models = {
+      anthropic: {quick: s.anthropicFastModel || 'claude-haiku-5-5', write: 'claude-sonnet-5-5', deep: s.anthropicModel || 'claude-opus-5-5'},
+      openai: {quick: s.openaiFastModel || s.openaiModel, write: s.openaiModel, deep: s.openaiModel},
+      deepseek: {quick: s.deepseekFastModel || 'deepseek-flash', write: s.deepseekFastModel || 'deepseek-flash', deep: s.deepseekModel || 'deepseek-v4-pro'},
+      compatible: {quick: s.compatibleModel, write: s.compatibleModel, deep: s.compatibleModel},
+      ollama: {quick: s.ollamaModel, write: s.ollamaModel, deep: s.ollamaModel},
+      aadhi: {quick: '', write: '', deep: ''},
+    };
+    const order = {quick: ['anthropic', 'deepseek', 'openai', 'compatible'], write: ['anthropic', 'openai', 'deepseek', 'compatible'], deep: ['anthropic', 'openai', 'deepseek', 'compatible']}[kind];
+    let provider = s.provider;
+    if (provider === 'auto') provider = order.find(p => have[p]) || (await this.ollamaAvailable() ? 'ollama' : this.workspace.connected ? 'aadhi' : 'none');
+    const model = models[provider]?.[kind] || '';
+    const reason = {quick: 'quick answer', write: 'writing and documents', deep: 'deep reasoning and code'}[kind];
+    return {provider, model, kind, reason, label: this.labelFor(provider, model) + (s.provider === 'auto' || s.routing !== 'smart' ? ` · ${reason}` : '')};
+  }
+
+  labelFor(provider, model) {
+    const s = this.settings();
+    return {anthropic: `Claude · ${model}`, openai: `OpenAI · ${model}`, deepseek: `DeepSeek · ${model}`, compatible: `${hostOf(s.compatibleBaseUrl)} · ${model}`,
+      ollama: `Local · ${model}`, aadhi: 'Aadhi Cloud (free)', none: 'No model configured'}[provider] || provider;
+  }
+
   async describe() {
     const provider = await this.resolve();
     const s = this.settings();
-    const label = {anthropic: `Claude · ${s.anthropicModel}`, openai: `OpenAI · ${s.openaiModel}`, compatible: `${hostOf(s.compatibleBaseUrl)} · ${s.compatibleModel}`,
-      ollama: `Local · ${s.ollamaModel}`, aadhi: 'Aadhi Cloud assistant', none: 'No model configured'}[provider];
-    return {provider, label, local: provider === 'ollama', tools: ['anthropic', 'openai', 'compatible', 'ollama'].includes(provider)};
+    const model = {anthropic: s.anthropicModel, openai: s.openaiModel, deepseek: s.deepseekModel, compatible: s.compatibleModel, ollama: s.ollamaModel}[provider] || '';
+    const label = s.provider === 'auto' && s.routing === 'smart' && provider !== 'aadhi' && provider !== 'none' ? 'Smart · picks the model per question' : this.labelFor(provider, model);
+    return {provider, label, local: provider === 'ollama', tools: ['anthropic', 'openai', 'deepseek', 'compatible', 'ollama'].includes(provider)};
   }
 
   async test(provider) {
@@ -62,7 +108,7 @@ class ModelRouter {
   }
 
   // history: [{role:'user'|'assistant', content:string}]
-  async chat({provider, history, tools, onEvent, runTool, signal, system}) {
+  async chat({provider, model, history, tools, onEvent, runTool, signal, system}) {
     provider = provider || await this.resolve();
     const sys = SYSTEM + (system ? '\n\n' + system : '') + `\nToday is ${new Date().toDateString()}.`;
     if (provider === 'none') throw new Error('No AI model is set up yet. Open Settings → AI models and add a Claude or OpenAI key, start Ollama locally, or sign in to your Aadhi workspace.');
@@ -82,20 +128,23 @@ class ModelRouter {
       onEvent({type: 'text', text: result.answer});
       return {text: result.answer};
     }
-    if (provider === 'anthropic') return this.anthropic({history, tools, onEvent, runTool, signal, system: sys});
-    return this.openaiCompatible({provider, history, tools, onEvent, runTool, signal, system: sys});
+    if (provider === 'anthropic') return this.anthropic({model, history, tools, onEvent, runTool, signal, system: sys});
+    return this.openaiCompatible({provider, model, history, tools, onEvent, runTool, signal, system: sys});
   }
 
-  async anthropic({history, tools, onEvent, runTool, signal, system}) {
+  async anthropic({model: chosen, history, tools, onEvent, runTool, signal, system}) {
     const key = this.store.getSecret('anthropic.key');
     if (!key) throw new Error('Add your Anthropic API key in Settings → AI models.');
     const client = new Anthropic({apiKey: key, maxRetries: 2});
-    const model = this.settings().anthropicModel || 'claude-opus-5-5';
-    const messages = history.map(m => ({role: m.role, content: m.content}));
+    const model = chosen || this.settings().anthropicModel || 'claude-opus-5-5';
+    const messages = history.map(m => ({role: m.role, content: m.images?.length ? [...m.images.map(dataUrl => {
+      const [, mediaType, data] = dataUrl.match(/^data:([^;]+);base64,(.*)$/) || [];
+      return {type: 'image', source: {type: 'base64', media_type: mediaType, data}};
+    }), {type: 'text', text: m.content}] : m.content}));
     const toolDefs = tools.map(t => ({name: t.name, description: (t.description || '').slice(0, 1000), input_schema: cleanSchema(t.input_schema)}));
     let finalText = '';
     for (let step = 0; step < 16; step++) {
-      const params = {model, max_tokens: 64000, system, messages, ...(toolDefs.length ? {tools: toolDefs} : {})};
+      const params = {model, max_tokens: /haiku/.test(model) ? 16000 : 64000, system, messages, ...(toolDefs.length ? {tools: toolDefs} : {})};
       const stream = FALLBACK_MODELS.test(model)
         ? client.beta.messages.stream({...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default'}, {signal})
         : client.messages.stream(params, {signal});
@@ -119,16 +168,19 @@ class ModelRouter {
     return {text: finalText.trim()};
   }
 
-  async openaiCompatible({provider, history, tools, onEvent, runTool, signal, system}) {
+  async openaiCompatible({provider, model, history, tools, onEvent, runTool, signal, system}) {
     const s = this.settings();
     const config = {
-      openai: {base: s.openaiBaseUrl || 'https://api.openai.com/v1', model: s.openaiModel, key: this.store.getSecret('openai.key')},
+      openai: {base: s.openaiBaseUrl || 'https://api.openai.com/v1', model: model || s.openaiModel, key: this.store.getSecret('openai.key')},
+      deepseek: {base: s.deepseekBaseUrl || 'https://api.deepseek.com', model: model || s.deepseekModel, key: this.store.getSecret('deepseek.key')},
       compatible: {base: s.compatibleBaseUrl, model: s.compatibleModel, key: this.store.getSecret('compatible.key')},
       ollama: {base: s.ollamaUrl.replace(/\/+$/, '') + '/v1', model: s.ollamaModel, key: 'ollama'},
     }[provider];
     if (!config?.base || !config.model) throw new Error('Finish the model settings in Settings → AI models.');
-    if (provider === 'openai' && !config.key) throw new Error('Add your OpenAI API key in Settings → AI models.');
-    const messages = [{role: 'system', content: system}, ...history.map(m => ({role: m.role, content: m.content}))];
+    if (['openai', 'deepseek'].includes(provider) && !config.key) throw new Error(`Add your ${provider === 'openai' ? 'OpenAI' : 'DeepSeek'} API key in Settings → AI models.`);
+    const vision = ['openai', 'compatible'].includes(provider);
+    const messages = [{role: 'system', content: system}, ...history.map(m => ({role: m.role, content: vision && m.images?.length
+      ? [...m.images.map(url => ({type: 'image_url', image_url: {url}})), {type: 'text', text: m.content}] : m.content}))];
     const toolDefs = tools.map(t => ({type: 'function', function: {name: t.name, description: (t.description || '').slice(0, 1000), parameters: cleanSchema(t.input_schema)}}));
     let finalText = '';
     for (let step = 0; step < 16; step++) {

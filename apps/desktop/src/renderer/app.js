@@ -231,14 +231,46 @@ function chatPane({conversationId, compact = false, includePage = false, onNew})
   const pageToggle = compact ? h('label', {class: 'row small muted', style: {gap: '6px'}}, h('input', {type: 'checkbox', checked: includePage}), 'Use page') : null;
   const sendBtn = h('button', {class: 'send', style: {width: '34px', height: '34px', fontSize: '15px'}, title: 'Send'}, '➤');
   const stopBtn = h('button', {class: 'btn sm', hidden: true}, '■ Stop');
-  const modelLabel = h('span', {class: 'faint small'}, state.info.model.label);
-  const pane = h('div', {class: 'chat-main'}, messages,
-    h('div', {class: 'composer'}, h('div', {class: 'composer-box'}, textarea, h('div', {class: 'bar'}, pageToggle, modelLabel, h('span', {class: 'spacer'}), stopBtn, sendBtn))));
+  const modelLabel = h('span', {class: 'faint small model-label'}, state.info.model.label);
+  const modeSelect = h('select', {class: 'mode-select', title: 'Speed or quality for answers', onchange: async e => { await api('settings:patch', {model: {routing: e.target.value}}); await refreshInfo(); }},
+    [['smart', '✦ Smart'], ['fast', '⚡ Fast'], ['quality', '◆ Best quality']].map(([v, l]) => h('option', {value: v, selected: (state.settings.model?.routing || 'smart') === v}, l)));
+  let files = [];
+  const chips = h('div', {class: 'attach-chips'});
+  const picker = h('input', {type: 'file', multiple: true, hidden: true, onchange: e => { addFiles([...e.target.files]); e.target.value = ''; }});
+  const attachBtn = h('button', {class: 'icon-btn', title: 'Attach files: PDF, Word, text, CSV, code or images (or drop them here)', 'aria-label': 'Attach files', onclick: () => picker.click()}, '📎');
+  const composerBox = h('div', {class: 'composer-box'}, chips, textarea, h('div', {class: 'bar'}, attachBtn, picker, modeSelect, pageToggle, modelLabel, h('span', {class: 'spacer'}), stopBtn, sendBtn));
+  const pane = h('div', {class: 'chat-main'}, messages, h('div', {class: 'composer'}, composerBox));
+  function renderChips() {
+    chips.replaceChildren(...files.map((f, i) => h('span', {class: 'attach-chip' + (f.loading ? ' loading' : '') + (f.error ? ' bad' : ''), title: f.error || f.name},
+      f.kind === 'image' && f.dataUrl ? h('img', {src: f.dataUrl, alt: ''}) : h('span', {}, f.loading ? '…' : f.error ? '⚠' : '📄'),
+      h('span', {class: 'n'}, f.name), h('button', {title: 'Remove', onclick: () => { files.splice(i, 1); renderChips(); }}, '×'))));
+  }
+  async function addFiles(list) {
+    for (const file of list.slice(0, 10 - files.length)) {
+      const entry = {name: file.name, loading: true};
+      files.push(entry); renderChips();
+      try {
+        if (file.size > 20 * 1024 * 1024) throw new Error(`${file.name} is larger than 20 MB.`);
+        const data = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1] || ''); r.onerror = () => reject(r.error); r.readAsDataURL(file); });
+        Object.assign(entry, await api('chat:extract', {name: file.name, data}), {loading: false});
+      } catch (e) { Object.assign(entry, {loading: false, error: String(e.message || e).replace(/^.*?Error: /, '')}); }
+      renderChips();
+    }
+  }
+  composerBox.addEventListener('dragover', e => { e.preventDefault(); composerBox.classList.add('drop'); });
+  composerBox.addEventListener('dragleave', () => composerBox.classList.remove('drop'));
+  composerBox.addEventListener('drop', e => { e.preventDefault(); composerBox.classList.remove('drop'); addFiles([...e.dataTransfer.files]); });
+  textarea.addEventListener('paste', e => { const pasted = [...(e.clipboardData?.files || [])]; if (pasted.length) { e.preventDefault(); addFiles(pasted); } });
   let id = conversationId;
   let live = null;
 
   function bubble(message) {
-    if (message.role === 'user') return h('div', {class: 'msg user'}, h('div', {class: 'avatar'}, 'You'), h('div', {class: 'body'}, h('div', {class: 'bubble'}, message.content), message.page ? h('div', {class: 'faint small'}, '◎ with current page') : null));
+    if (message.role === 'user') return h('div', {class: 'msg user'}, h('div', {class: 'avatar'}, 'You'), h('div', {class: 'body'},
+      (message.images || []).length ? h('div', {class: 'msg-images'}, message.images.map(src => h('img', {src, alt: ''}))) : null,
+      h('div', {class: 'bubble'}, message.content),
+      (message.attachments || []).filter(a => a.kind !== 'image').length ? h('div', {class: 'faint small'}, '📎 ' + message.attachments.filter(a => a.kind !== 'image').map(a => a.name).join(', ')) : null,
+      message.links ? h('div', {class: 'faint small'}, `🔗 read ${message.links} web page${message.links > 1 ? 's' : ''}`) : null,
+      message.page ? h('div', {class: 'faint small'}, '◎ with current page') : null));
     const body = h('div', {class: 'body'});
     const tools = h('div');
     const text = h('div');
@@ -247,7 +279,14 @@ function chatPane({conversationId, compact = false, includePage = false, onNew})
     text.append(md(message.content));
     if (message.error) body.append(h('div', {class: 'pill bad', style: {marginTop: '6px'}}, message.error));
     if (message.model) body.append(h('div', {class: 'faint small', style: {marginTop: '4px'}}, message.model));
+    body.append(msgActions(() => message.content));
     return h('div', {class: 'msg assistant'}, h('div', {class: 'avatar'}, h('img', {src: 'assets/mark.png', alt: ''})), body);
+  }
+  function msgActions(getText) {
+    return h('div', {class: 'msg-actions'},
+      h('button', {title: 'Copy answer', onclick: () => { navigator.clipboard.writeText(getText() || ''); toast('Copied', 'ok'); }}, '⧉ Copy'),
+      h('button', {title: 'Ask again', onclick: () => { const last = [...messages.querySelectorAll('.msg.user .bubble')].pop(); if (last) send(last.textContent); }}, '↻ Retry'),
+      h('button', {title: 'Save answer as a file', onclick: () => api('result:save', {name: 'aadhi-answer.md', content: getText() || ''}).then(p => p && toast('Saved ' + p, 'ok')).catch(fail)}, '⤓ Save'));
   }
   function toolView(t) {
     return h('details', {class: 'tool-call', 'data-id': t.id},
@@ -275,13 +314,17 @@ function chatPane({conversationId, compact = false, includePage = false, onNew})
   function setBusy(busy) { stopBtn.hidden = !busy; sendBtn.disabled = busy; }
   function autosize() { textarea.style.height = 'auto'; textarea.style.height = Math.min(220, textarea.scrollHeight) + 'px'; }
   async function send(textOverride) {
-    const text = (textOverride ?? textarea.value).trim();
+    let text = (textOverride ?? textarea.value).trim();
+    if (files.some(f => f.loading)) return toast('Still reading your files…');
+    const ready = files.filter(f => !f.error && !f.loading);
+    if (!text && ready.length) text = ready.some(f => f.kind === 'image') ? 'Describe and analyse the attached image.' : 'Summarise and analyse the attached file.';
     if (!text || state.streaming.has(id)) return;
     if (!id) { id = crypto.randomUUID(); onNew?.(id); }
     if (!messages.querySelector('.msg')) messages.replaceChildren();
     textarea.value = '';
     autosize();
-    messages.append(bubble({role: 'user', content: text, page: pageToggle ? pageToggle.querySelector('input').checked : false}));
+    messages.append(bubble({role: 'user', content: text, page: pageToggle ? pageToggle.querySelector('input').checked : false,
+      attachments: ready, images: ready.filter(f => f.kind === 'image').map(f => f.dataUrl), links: (text.match(/https?:\/\//g) || []).length || undefined}));
     const view = bubble({role: 'assistant', content: ''});
     messages.append(view);
     live = {view, text: '', textEl: view.querySelector('.body > div:nth-child(2)'), toolsEl: view.querySelector('.body > div:first-child')};
@@ -289,7 +332,9 @@ function chatPane({conversationId, compact = false, includePage = false, onNew})
     messages.scrollTop = messages.scrollHeight;
     state.streaming.add(id);
     setBusy(true);
-    await api('chat:send', {conversationId: id, text, includePage: pageToggle ? pageToggle.querySelector('input').checked : false}).catch(fail);
+    const sending = ready;
+    files = []; renderChips();
+    await api('chat:send', {conversationId: id, text, includePage: pageToggle ? pageToggle.querySelector('input').checked : false, files: sending}).catch(fail);
   }
   let renderTimer = null;
   const off = window.aadhi.on('chat:event', event => {
@@ -301,6 +346,7 @@ function chatPane({conversationId, compact = false, includePage = false, onNew})
       if (event.type === 'done' || event.type === 'error') { state.streaming.delete(id); setBusy(false); load(); }
       return;
     }
+    if (event.type === 'model') { modelLabel.textContent = event.model; return; }
     if (event.type === 'text') {
       live.text += event.text;
       if (!renderTimer) renderTimer = setTimeout(() => {
@@ -323,6 +369,8 @@ function chatPane({conversationId, compact = false, includePage = false, onNew})
       live.textEl.replaceChildren(md(live.text || (event.type === 'error' ? '' : '_No response._')));
       if (event.type === 'error') live.view.querySelector('.body').append(h('div', {class: 'pill bad', style: {marginTop: '6px', whiteSpace: 'normal'}}, event.error));
       if (event.model) live.view.querySelector('.body').append(h('div', {class: 'faint small', style: {marginTop: '4px'}}, event.model));
+      const answer = live.text;
+      live.view.querySelector('.body').append(msgActions(() => answer));
       state.streaming.delete(id);
       live = null;
       setBusy(false);
@@ -761,7 +809,7 @@ function resultView(results, run) {
       if (scalars.length) section.append(h('div', {class: 'kpis'}, scalars.map(([k, v]) => h('div', {class: 'kpi'}, h('div', {class: 'kpi-v'}, typeof v === 'number' ? (Number.isInteger(v) ? v.toLocaleString() : v.toFixed(2)) : v), h('div', {class: 'kpi-k'}, humanize(k))))));
       if (r.counts && typeof r.counts === 'object') {
         const max = Math.max(1, ...Object.values(r.counts));
-        section.append(h('div', {class: 'bars'}, Object.entries(r.counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => h('div', {class: 'bar-row'}, h('span', {class: 'bar-k'}, humanize(k)), h('span', {class: 'bar'}, h('span', {style: {width: (v / max * 100) + '%'}})), h('b', {}, v)))));
+        section.append(h('div', {class: 'bars'}, Object.entries(r.counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => h('div', {class: 'bar-row'}, h('span', {class: 'bar-k'}, humanize(k)), h('span', {class: 'meter'}, h('span', {style: {width: (v / max * 100) + '%'}})), h('b', {}, v)))));
       }
       if (Array.isArray(r.forecast)) section.append(h('div', {class: 'kpis'}, r.forecast.map((v, j) => h('div', {class: 'kpi'}, h('div', {class: 'kpi-v'}, Number(v).toFixed(1)), h('div', {class: 'kpi-k'}, `Period +${j + 1}`)))));
       const rows = Array.isArray(r.records) ? r.records : Array.isArray(r.lines) ? r.lines : Array.isArray(r.exceptions) ? r.exceptions : null;
@@ -1173,27 +1221,35 @@ async function viewSettings(main, options) {
 
   if (tab === 'models') {
     const m = s.model;
-    const provider = h('select', {class: 'field'}, [['auto', 'Automatic (best available)'], ['anthropic', 'Anthropic Claude'], ['openai', 'OpenAI'], ['compatible', 'OpenAI-compatible (OpenRouter, Groq, Azure, LM Studio…)'], ['ollama', 'Ollama (local, private)'], ['aadhi', 'Aadhi Cloud workspace assistant']].map(([v, l]) => h('option', {value: v, selected: m.provider === v}, l)));
+    const provider = h('select', {class: 'field'}, [['auto', 'Automatic: use the best model I have for each question'], ['aadhi', 'Aadhi Cloud (free, included with your workspace)'], ['anthropic', 'Anthropic Claude'], ['openai', 'OpenAI'], ['deepseek', 'DeepSeek'], ['compatible', 'OpenAI-compatible (OpenRouter, Groq, Azure, LM Studio…)'], ['ollama', 'Ollama (local, private, free)']].map(([v, l]) => h('option', {value: v, selected: m.provider === v}, l)));
+    const routing = h('select', {class: 'field'}, [['smart', 'Smart: fast model for quick questions, strongest for code and analysis'], ['fast', 'Fastest answers'], ['quality', 'Highest quality every time']].map(([v, l]) => h('option', {value: v, selected: (m.routing || 'smart') === v}, l)));
     const f = (name, value, placeholder) => h('input', {class: 'field', name, value: value || '', placeholder});
     const keyField = (secret, saved) => h('input', {class: 'field', type: 'password', 'data-secret': secret, placeholder: saved ? '•••••••• saved (enter to replace)' : 'Paste API key'});
-    const fields = {anthropicModel: f('anthropicModel', m.anthropicModel, 'claude-opus-5-5'), openaiModel: f('openaiModel', m.openaiModel), openaiBaseUrl: f('openaiBaseUrl', m.openaiBaseUrl),
+    const fields = {anthropicModel: f('anthropicModel', m.anthropicModel, 'claude-opus-5-5'), anthropicFastModel: f('anthropicFastModel', m.anthropicFastModel, 'claude-haiku-5-5'),
+      openaiModel: f('openaiModel', m.openaiModel, 'gpt-6.3-astra'), openaiFastModel: f('openaiFastModel', m.openaiFastModel, 'gpt-6-luna'), openaiBaseUrl: f('openaiBaseUrl', m.openaiBaseUrl),
+      deepseekModel: f('deepseekModel', m.deepseekModel, 'deepseek-v4-pro'), deepseekFastModel: f('deepseekFastModel', m.deepseekFastModel, 'deepseek-flash'), deepseekBaseUrl: f('deepseekBaseUrl', m.deepseekBaseUrl, 'https://api.deepseek.com'),
       compatibleBaseUrl: f('compatibleBaseUrl', m.compatibleBaseUrl, 'https://openrouter.ai/api/v1'), compatibleModel: f('compatibleModel', m.compatibleModel), ollamaUrl: f('ollamaUrl', m.ollamaUrl), ollamaModel: f('ollamaModel', m.ollamaModel)};
-    const keys = [keyField('anthropic.key', s.secrets.anthropic), keyField('openai.key', s.secrets.openai), keyField('compatible.key', s.secrets.compatible)];
+    const keys = [keyField('anthropic.key', s.secrets.anthropic), keyField('openai.key', s.secrets.openai), keyField('deepseek.key', s.secrets.deepseek), keyField('compatible.key', s.secrets.compatible)];
     const result = h('span', {class: 'small'});
     const ollamaList = h('div', {class: 'faint small'});
     api('model:ollama-models').then(list => { ollamaList.textContent = list ? `Ollama is running. Models: ${list.join(', ') || 'none pulled yet (run: ollama pull llama3.1)'}` : 'Ollama is not running on this computer.'; });
+    const pair = (a, b) => h('div', {class: 'grid cols-2', style: {gap: '10px'}}, h('div', {}, a[0], a[1]), h('div', {}, b[0], b[1]));
+    const lbl = t => h('label', {class: 'lbl'}, t);
+    const card = (title, note, ...children) => h('div', {class: 'card', style: {marginTop: '14px'}}, h('div', {class: 'row'}, h('h3', {style: {margin: 0}}, title), h('span', {class: 'spacer'}), note), ...children);
+    const savedPill = on => h('span', {class: 'pill ' + (on ? 'ok' : '')}, on ? 'Key saved' : 'Not set up');
     body.append(
-      h('div', {class: 'card'}, h('h3', {style: {marginTop: 0}}, 'Default model'), provider,
-        h('p', {class: 'faint small'}, 'Automatic uses Claude, then OpenAI, then a compatible endpoint, then local Ollama, then your Aadhi workspace. Tool use (files, browser, agents, connectors) needs Claude, OpenAI, a compatible endpoint or an Ollama model that supports tools.')),
-      h('div', {class: 'card', style: {marginTop: '14px'}}, h('h3', {style: {marginTop: 0}}, 'Anthropic Claude'), h('label', {class: 'lbl'}, 'API key (console.anthropic.com)'), keys[0], h('label', {class: 'lbl'}, 'Model'), fields.anthropicModel,
-        h('p', {class: 'faint small'}, 'Suggested: claude-opus-5-5 (most capable), claude-sonnet-5-5 (fast), claude-haiku-5-5 (lowest cost).')),
-      h('div', {class: 'card', style: {marginTop: '14px'}}, h('h3', {style: {marginTop: 0}}, 'OpenAI'), h('label', {class: 'lbl'}, 'API key'), keys[1], h('label', {class: 'lbl'}, 'Model'), fields.openaiModel, h('label', {class: 'lbl'}, 'Base URL'), fields.openaiBaseUrl),
-      h('div', {class: 'card', style: {marginTop: '14px'}}, h('h3', {style: {marginTop: 0}}, 'OpenAI-compatible endpoint'), h('label', {class: 'lbl'}, 'Base URL'), fields.compatibleBaseUrl, h('label', {class: 'lbl'}, 'Model'), fields.compatibleModel, h('label', {class: 'lbl'}, 'API key'), keys[2]),
-      h('div', {class: 'card', style: {marginTop: '14px'}}, h('h3', {style: {marginTop: 0}}, 'Ollama (local)'), h('label', {class: 'lbl'}, 'Address'), fields.ollamaUrl, h('label', {class: 'lbl'}, 'Model'), fields.ollamaModel, ollamaList),
+      h('div', {class: 'card'}, h('h3', {style: {marginTop: 0}}, 'Which model answers'), provider, lbl('Speed or quality'), routing,
+        h('p', {class: 'faint small'}, 'Aadhi Cloud is free with your workspace. Add your own Claude, OpenAI or DeepSeek key for faster, stronger answers and for tools (files, browser, agents, connectors). In Automatic mode each answer shows which model was used and why.')),
+      card('Anthropic Claude', savedPill(s.secrets.anthropic), lbl('API key (console.anthropic.com)'), keys[0], pair([lbl('Strongest model'), fields.anthropicModel], [lbl('Fast model'), fields.anthropicFastModel]),
+        h('p', {class: 'faint small'}, 'claude-opus-5-5 for code and deep analysis, claude-sonnet-5-5 for writing, claude-haiku-5-5 for quick answers.')),
+      card('OpenAI', savedPill(s.secrets.openai), lbl('API key (platform.openai.com)'), keys[1], pair([lbl('Strongest model'), fields.openaiModel], [lbl('Fast model'), fields.openaiFastModel]), lbl('Base URL'), fields.openaiBaseUrl),
+      card('DeepSeek', savedPill(s.secrets.deepseek), lbl('API key (platform.deepseek.com)'), keys[2], pair([lbl('Strongest model'), fields.deepseekModel], [lbl('Fast model'), fields.deepseekFastModel]), lbl('Base URL'), fields.deepseekBaseUrl),
+      card('OpenAI-compatible endpoint', savedPill(s.secrets.compatible), lbl('Base URL'), fields.compatibleBaseUrl, lbl('Model'), fields.compatibleModel, lbl('API key'), keys[3]),
+      card('Ollama (local)', null, lbl('Address'), fields.ollamaUrl, lbl('Model'), fields.ollamaModel, ollamaList),
       h('div', {class: 'row', style: {marginTop: '16px'}},
         h('button', {class: 'btn primary', onclick: async () => {
           for (const k of keys) if (k.value.trim()) await api('secret:set', k.dataset.secret, k.value.trim());
-          await save({model: {provider: provider.value, ...Object.fromEntries(Object.entries(fields).map(([k, el]) => [k, el.value.trim()]))}});
+          await save({model: {provider: provider.value, routing: routing.value, ...Object.fromEntries(Object.entries(fields).map(([k, el]) => [k, el.value.trim()]))}});
           go('settings', {tab: 'models'});
         }}, 'Save'),
         h('button', {class: 'btn', onclick: async () => {
