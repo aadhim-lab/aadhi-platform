@@ -17,8 +17,8 @@ class WorkspaceClient {
     try { return require('electron').safeStorage.isEncryptionAvailable(); } catch { return false; }
   }
 
-  // The workspace issues one-hour sessions. With "stay signed in", the
-  // password is kept in the OS-encrypted store and used to renew quietly.
+  // If a session still lapses (older servers issue fixed one-hour sessions), "stay
+  // signed in" keeps the password in the OS-encrypted store to renew quietly.
   async renew() {
     const email = this.store.get('workspaceEmail');
     const password = this.store.getSecret('workspace.password');
@@ -30,6 +30,20 @@ class WorkspaceClient {
         .finally(() => { this.renewing = null; });
     }
     return this.renewing;
+  }
+
+  // Sessions slide on the server: any authenticated call renews them. This keeps
+  // an idle desktop signed in; older servers without the route are ignored.
+  async keepAlive() {
+    if (!this.token || !this.base) return false;
+    try {
+      const result = await this.send('POST', '/api/session/refresh', undefined, {timeout: 15000});
+      if (result?.access_token && result.access_token !== this.token) this.store.setSecret('workspace.token', result.access_token);
+      return true;
+    } catch (error) {
+      if (error.expired) return this.renew();
+      return false;
+    }
   }
 
   // Retries: always on a stale session; on 502/503/504 and network errors only
@@ -70,8 +84,12 @@ class WorkspaceClient {
     let data;
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
     if (!response.ok) {
-      const detail = data && typeof data === 'object' ? data.detail : data;
-      throw new Error(`Aadhi ${response.status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail) || response.statusText}`);
+      let detail = data && typeof data === 'object' ? data.detail : data;
+      // Structured errors such as {code: 'subscription_expired', message} read as their message.
+      if (detail && typeof detail === 'object' && !Array.isArray(detail)) detail = detail.message || detail.detail || detail.code || detail;
+      const error = new Error(`Aadhi ${response.status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail) || response.statusText}`);
+      error.code = data?.code || data?.detail?.code;
+      throw error;
     }
     return data;
   }

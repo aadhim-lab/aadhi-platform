@@ -440,6 +440,7 @@ app.whenReady().then(async () => {
 
   hub.connectAll().catch(() => {});
   if (workspace.token) workspace.profile().catch(() => {});
+  setInterval(() => workspace.keepAlive().catch(() => {}), 20 * 60 * 1000).unref?.();
 
   if (SMOKE) runSmoke({window, store, registry, mcpServer, browser});
 });
