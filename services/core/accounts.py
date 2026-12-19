@@ -85,6 +85,17 @@ def is_platform_admin(email):
     return bool(row and row["email_verified_method"] in ("link", "legacy"))
 
 
+_ready = set()
+
+def _database_key():
+    return os.environ.get("AADHI_DATABASE_URL") or os.environ.get("AADHI_DB_PATH", "data/aadhi.db")
+
+def ensure_ready():
+    """Create the account tables once per database, for code paths that run before startup finished."""
+    key = _database_key()
+    if key not in _ready:
+        initialize()
+
 def initialize():
     with connection() as db:
         db.executescript("""
@@ -127,6 +138,7 @@ def initialize():
         db.execute("""INSERT INTO subscriptions(tenant_id,plan,status,started_at,updated_at)
                       SELECT id,'complimentary','complimentary',?,? FROM tenants
                       WHERE id NOT IN (SELECT tenant_id FROM subscriptions)""", (_now(), _now()))
+    _ready.add(_database_key())
 
 
 def _now():

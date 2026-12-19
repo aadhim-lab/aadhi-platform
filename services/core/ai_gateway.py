@@ -47,7 +47,37 @@ def _anthropic(messages,model,key_env,timeout,max_tokens):
         raise ValueError("Model response was cut off")
     return "".join(block.text for block in response.content if block.type=="text")
 
-def generate(messages,model=None,*,timeout=90,json_output=False,max_tokens=16000):
+ROUTER_MODES=("auto","aadhi","claude","openai","deepseek","local")
+
+def _router_mode(model):
+    if model is None:
+        from . import ai_router
+        # The organization's choice (ai_plans) when known, else AADHI_AI_DEFAULT_MODE.
+        return ai_router.tenant_policy()["default_mode"] if ai_router.cloud_configured() else None
+    if model in ROUTER_MODES or (":" in model and model.split(":",1)[0] in ROUTER_MODES[2:]):
+        return model
+    return None
+
+def _strip_fences(text):
+    text=text.strip()
+    if text.startswith("```"):
+        text=text.split("\n",1)[1] if "\n" in text else ""
+        if text.rstrip().endswith("```"):
+            text=text.rstrip()[:-3]
+    return text.strip()
+
+def generate(messages,model=None,*,timeout=None,json_output=False,max_tokens=16000):
+    """Return one model answer. With cloud providers configured, requests without an explicit
+    model go through the multi-model router (fast, with fallback across providers)."""
+    mode=_router_mode(model)
+    if mode:
+        from . import ai_router
+        if json_output:
+            messages=list(messages)+[{"role":"system","content":"Respond with only valid JSON. No prose, no Markdown, no code fences."}]
+        answer,_=ai_router.complete(messages,mode=mode,max_tokens=max_tokens)
+        if not answer.strip():
+            raise ValueError("Invalid model response")
+        return _strip_fences(answer) if json_output else answer
     provider=os.environ.get("AADHI_AI_PROVIDER","ollama")
     base=os.environ.get("AADHI_AI_BASE_URL","http://127.0.0.1:11434").rstrip("/")
     model=model if model is not None else available_models()[0]
@@ -64,7 +94,7 @@ def generate(messages,model=None,*,timeout=90,json_output=False,max_tokens=16000
         raise ValueError("Unsupported provider")
     if provider=="anthropic":
         key_env=key_env if route else "AADHI_AI_API_KEY"
-        answer=_anthropic(messages,model,key_env,timeout,max_tokens)
+        answer=_anthropic(messages,model,key_env,timeout or 240,max_tokens)
         if not answer.strip():
             raise ValueError("Invalid model response")
         return answer
@@ -81,6 +111,10 @@ def generate(messages,model=None,*,timeout=90,json_output=False,max_tokens=16000
     if provider=="ollama" and json_output:
         payload["format"]="json"
     if provider=="ollama":
+        # Keep the model loaded between requests; Ollama unloads idle models after 5 minutes
+        # by default, and the cold reload made the next request time out (the "502 after a pause").
+        from .ai_providers import ollama_keep_alive
+        payload["keep_alive"]=ollama_keep_alive()
         if route:
             if "think" in route:
                 payload["think"]=route["think"]
@@ -94,6 +128,8 @@ def generate(messages,model=None,*,timeout=90,json_output=False,max_tokens=16000
         # Ollama's default 4096-token window truncates whole-app generations; keep one value for
         # every request so the model is not reloaded between calls.
         payload["options"]={"num_ctx":max(2048,min(int(os.environ["AADHI_OLLAMA_NUM_CTX"]),131072))}
+    if timeout is None:
+        timeout=float(os.environ.get("AADHI_LOCAL_TIMEOUT_SECONDS","180")) if provider=="ollama" else 90
     request=Request(endpoint,data=json.dumps(payload).encode(),headers=headers,method="POST")
     with build_opener(NoRedirect()).open(request,timeout=timeout) as response:
         raw=response.read(2_000_001)

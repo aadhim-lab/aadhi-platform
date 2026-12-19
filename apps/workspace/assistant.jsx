@@ -112,7 +112,7 @@ export function AssistantPanel() {
     setDraft(''); setBusy(true);
     try {
       const body = {prompt, model: model || undefined};
-      if (history.length) body.history = history;
+      if (history.length) body.messages = history;
       const result = await api(tenant, '/assistant', 'POST', body);
       setMessages(list => [...list, {role: 'assistant', content: result.answer, at: Date.now(), model}]);
     } catch (e) {
