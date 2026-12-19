@@ -10,7 +10,9 @@
     "start": "npm run build:renderer && electron .",
     "test": "node --test test/unit.test.js",
     "e2e": "node test/e2e.js",
-    "package:win": "npm run build:renderer && node scripts/package-win.js"
+    "package:win": "npm run build:renderer && node scripts/package-win.js",
+    "package:linux": "npm run build:renderer && node scripts/package-unix.js linux",
+    "package:mac": "npm run build:renderer && node scripts/package-unix.js mac"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

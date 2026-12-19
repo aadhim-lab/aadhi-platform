@@ -445,6 +445,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => { quitting = true; });
+app.on('activate', () => { if (window && !window.isDestroyed()) { window.show(); window.focus(); } });
 app.on('window-all-closed', () => app.quit());
 
 function bridgePaths() {

@@ -154,6 +154,7 @@ function renderConnection() {
 async function refreshInfo() {
   state.info = await api('app:info');
   state.settings = state.info.settings;
+  document.documentElement.dataset.platform = state.info.platform;
   const theme = state.settings.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : state.settings.theme;
   if (document.documentElement.dataset.theme !== theme || !state.overlaySynced) { document.documentElement.dataset.theme = theme; state.overlaySynced = true; setChromeOverlay(); }
   renderConnection();

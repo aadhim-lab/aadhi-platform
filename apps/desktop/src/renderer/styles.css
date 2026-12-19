@@ -351,3 +351,7 @@ body.browsing .nav-item .label, body.browsing .nav-label, body.browsing .sidebar
 .tour-dots { display: flex; gap: 4px; }
 .tour-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
 .tour-dots span.on { background: var(--brand); width: 16px; border-radius: 3px; }
+
+/* macOS: leave room for the traffic-light window controls on the left. */
+[data-platform="darwin"] .titlebar { padding: 0 14px 0 84px; }
+[data-platform="darwin"] .titlebar-brand { width: 130px; }
