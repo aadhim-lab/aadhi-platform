@@ -1,0 +1,28 @@
+# Minimal SearXNG settings for Aadhi Search. JSON output is required by the API.
+use_default_settings: true
+general:
+  instance_name: "Aadhi Search"
+search:
+  safe_search: 2          # strict by default; the API asks for 1 (moderate) when a user opts in
+  formats: [html, json]
+  autocomplete: duckduckgo
+server:
+  limiter: false          # private backend; the Aadhi API authenticates and rate-limits users
+  image_proxy: true
+  method: GET
+valkey:
+  url: valkey://valkey:6379/0
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0
+engines:
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: wikipedia
+    disabled: false
