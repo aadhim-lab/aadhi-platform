@@ -58,12 +58,15 @@ def validate_erp(task):
     return validate_review_task(task) if is_review_task(task) else erp_preview(task)
 
 def manual_step(agent_id,task):
-    from .runtime import factory, numeric_analysis, transform_records, forecast
+    from .runtime import factory, numeric_analysis, transform_records, forecast, _looks_structured
+    from .orchestrator import coerce_task
+    task=coerce_task(agent_id,task)
     step={"agent_id":agent_id,"task":task,"status":"proposed"}
     if not task.strip() or factory().prepare({"status":"approved","steps":[step]})["status"]!="ready":
         raise ValueError("Selected agent is unavailable or task is empty")
     validate={"26":crm_preview,"27":validate_erp,"29":invoice_three_way_match,"30":inventory_reconciliation,"31":purchase_order_receipts,"55":transform_records,"56":numeric_analysis,"57":forecast}.get(agent_id)
-    if validate:
+    # Structured agents also accept plain-language requests (answered by the agent as an expert).
+    if validate and (agent_id in ("55","56","57") or _looks_structured(task)):
         validate(task)
     return step
 

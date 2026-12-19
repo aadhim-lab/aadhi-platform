@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from typing import Any
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -275,9 +275,11 @@ def generate_plan(tenant_id:str,job_id:str,body:PlanRequest|None=None,uid=Depend
         raise HTTPException(403,"Tenant access denied")
     except LookupError:
         raise HTTPException(404,"Job not found")
-    except ValueError:
+    except ValueError as exc:
         if body:
-            raise HTTPException(422,"The agent is unavailable or the draft has invalid inputs.")
+            message=str(exc)
+            friendly=message if message.startswith(("Give ","Selected agent")) else "This agent needs structured input. Use the sample format shown, or describe the request in plain words."
+            raise HTTPException(422,friendly)
         raise HTTPException(502,"AI planning could not produce a valid plan. Choose a specific agent or retry.")
     except Exception:
         raise HTTPException(502,"AI planning is temporarily unavailable. Choose a specific agent or retry.")
@@ -336,7 +338,9 @@ def execution_runs(tenant_id:str,uid=Depends(current_user),status:Literal['queue
         raise HTTPException(403,"Tenant access denied")
 
 class ScheduleRequest(BaseModel):
-    interval_seconds: int = Field(ge=300,le=2592000)
+    interval_seconds: int | None = Field(default=None,ge=300,le=2592000)
+    cadence: dict | None = None
+    label: str | None = Field(default=None,max_length=200)
 
 class EventRequest(BaseModel):
     event_id: str = Field(min_length=1,max_length=200)
@@ -351,7 +355,64 @@ def automation_call(fn,*args):
 
 @app.post("/api/tenants/{tenant_id}/plans/{plan_id}/schedule")
 def schedule_plan(tenant_id:str,plan_id:str,body:ScheduleRequest,uid=Depends(current_user)):
-    return automation_call(scheduling.schedule,uid,tenant_id,plan_id,body.interval_seconds)
+    if body.interval_seconds is None and body.cadence is None:
+        raise HTTPException(422,"Choose when the task should run")
+    try:
+        return scheduling.schedule(uid,tenant_id,plan_id,body.interval_seconds,body.cadence,body.label)
+    except PermissionError:
+        raise HTTPException(403,"Only owners and admins can schedule tasks, and not while the organization is stopped")
+    except ValueError as exc:
+        raise HTTPException(409 if "plan" in str(exc).lower() else 422,str(exc))
+
+@app.post("/api/tenants/{tenant_id}/schedules/{schedule_id}/run",status_code=202)
+def run_schedule_now(tenant_id:str,schedule_id:str,uid=Depends(current_user)):
+    try:
+        return scheduling.run_now(uid,tenant_id,schedule_id)
+    except PermissionError:
+        raise HTTPException(403,"Only owners and admins can start runs, and not while the organization is stopped")
+    except LookupError:
+        raise HTTPException(404,"Schedule not found")
+    except ValueError as exc:
+        raise HTTPException(409,str(exc))
+
+@app.get("/api/tenants/{tenant_id}/tasks")
+def task_overview(tenant_id:str,archived:bool=False,uid=Depends(current_user)):
+    try:
+        return task_center.overview(uid,tenant_id,include_archived=archived)
+    except PermissionError:
+        raise HTTPException(403,"Tenant access denied")
+
+@app.get("/api/tenants/{tenant_id}/tasks/{job_id}")
+def task_detail(tenant_id:str,job_id:str,uid=Depends(current_user)):
+    try:
+        return task_center.detail(uid,tenant_id,job_id)
+    except PermissionError:
+        raise HTTPException(403,"Tenant access denied")
+    except LookupError:
+        raise HTTPException(404,"Task not found")
+
+@app.post("/api/tenants/{tenant_id}/tasks/{job_id}/runs",status_code=202)
+def task_rerun(tenant_id:str,job_id:str,uid=Depends(current_user)):
+    try:
+        return task_center.rerun(uid,tenant_id,job_id)
+    except PermissionError:
+        raise HTTPException(403,"Only owners and admins can run tasks, and not while the organization is stopped")
+    except LookupError:
+        raise HTTPException(404,"Task not found")
+    except ValueError as exc:
+        raise HTTPException(409,str(exc))
+
+class TaskArchive(BaseModel):
+    archived: bool = True
+
+@app.post("/api/tenants/{tenant_id}/tasks/{job_id}/archive")
+def task_archive(tenant_id:str,job_id:str,body:TaskArchive,uid=Depends(current_user)):
+    try:
+        return task_center.archive(uid,tenant_id,job_id,body.archived)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc))
+    except LookupError:
+        raise HTTPException(404,"Task not found")
 
 @app.post("/api/tenants/{tenant_id}/plans/{plan_id}/event")
 def trigger_event(tenant_id:str,plan_id:str,body:EventRequest,uid=Depends(current_user)):
