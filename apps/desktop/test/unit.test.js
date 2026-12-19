@@ -56,3 +56,12 @@ test('web fetch blocks private networks', () => {
   assert.ok(!isPrivateHost('aadhi.online'));
   assert.equal(htmlToText('<p>A&amp;B</p><script>x</script>'), 'A&B');
 });
+
+test('new files inside a symlinked shared folder are allowed (macOS /tmp, /var)', () => {
+  const {tools, shared, store} = registry();
+  const link = shared + '-link';
+  fs.symlinkSync(shared, link);
+  store.set('folders', [link]);
+  assert.equal(tools.resolveInside(path.join(link, 'new-file.txt')), path.join(link, 'new-file.txt'));
+  assert.throws(() => tools.resolveInside(path.join(link, '..', 'elsewhere.txt')), /outside/);
+});

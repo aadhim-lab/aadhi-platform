@@ -12,6 +12,20 @@ const {spawn} = require('node:child_process');
 const MAX_READ = 400_000;
 const TEXT_EXT = /\.(txt|md|markdown|json|js|mjs|cjs|ts|tsx|jsx|py|html?|css|scss|xml|ya?ml|toml|ini|cfg|csv|tsv|sql|sh|ps1|bat|cmd|java|kt|cs|go|rs|rb|php|c|h|cpp|hpp|swift|vue|svelte|env\.example|gitignore|dockerfile|log)$/i;
 
+// Resolves symlinks for a path that may not exist yet (a new file) by resolving
+// its nearest existing parent. On macOS /tmp and /var are links into /private.
+function realPathOf(target) {
+  let existing = target;
+  const rest = [];
+  while (true) {
+    try { return path.join(fs.realpathSync(existing), ...rest); } catch {}
+    const parent = path.dirname(existing);
+    if (parent === existing) return target;
+    rest.unshift(path.basename(existing));
+    existing = parent;
+  }
+}
+
 class ToolRegistry {
   constructor({store, workspace, browser, hub, approve, notify}) {
     this.store = store;
@@ -68,8 +82,7 @@ class ToolRegistry {
       for (const root of folders) {
         const rel = path.relative(path.resolve(root), candidate);
         if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
-          let real = candidate;
-          try { real = fs.realpathSync(candidate); } catch {}
+          const real = realPathOf(candidate);
           const realRel = path.relative(fs.realpathSync(root), real);
           if (realRel === '' || (!realRel.startsWith('..') && !path.isAbsolute(realRel))) return candidate;
         }
