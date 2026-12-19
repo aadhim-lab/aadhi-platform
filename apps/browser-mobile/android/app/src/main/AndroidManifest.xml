@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="AADHI Browser" android:allowBackup="false"
+    <application android:label="Aadhi" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false"
         android:usesCleartextTraffic="false" android:theme="@style/AadhiBrowserTheme">
         <activity android:name=".BrowserActivity" android:exported="true">
             <intent-filter>
