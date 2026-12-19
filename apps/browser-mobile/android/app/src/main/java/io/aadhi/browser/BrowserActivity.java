@@ -116,6 +116,8 @@ public class BrowserActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(FRAME);
+        browserChrome = new LinearLayout(this);
+        browserChrome.setOrientation(LinearLayout.VERTICAL);
 
         // Toolbar: home, omnibox (site icon, address, AI), tab switcher, menu.
         LinearLayout urlBar = new LinearLayout(this);
@@ -168,14 +170,14 @@ public class BrowserActivity extends Activity {
         TextView menuButton = toolButton("\u22EE", "More options", null);
         menuButton.setOnClickListener(this::showMenu);
         urlBar.addView(menuButton, new LinearLayout.LayoutParams(dp(40), dp(44)));
-        root.addView(urlBar);
+        browserChrome.addView(urlBar);
 
         progress = new android.widget.ProgressBar(this, null, 0, android.R.style.Widget_Material_ProgressBar_Horizontal);
         progress.setMax(100);
         progress.setProgressTintList(android.content.res.ColorStateList.valueOf(BRAND));
         progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(TOOLBAR));
         progress.setVisibility(android.view.View.INVISIBLE);
-        root.addView(progress, new LinearLayout.LayoutParams(-1, dp(3)));
+        browserChrome.addView(progress, new LinearLayout.LayoutParams(-1, dp(3)));
 
         // Chips: browsing mode, parent PIN and the Aadhi assistant.
         android.widget.HorizontalScrollView chipScroll = new android.widget.HorizontalScrollView(this);
@@ -214,7 +216,17 @@ public class BrowserActivity extends Activity {
         modeTools.addView(assistant, chipParams);
         modeTools.addView(workspace, chipParams);
         chipScroll.addView(modeTools);
-        root.addView(chipScroll);
+        browserChrome.addView(chipScroll);
+        root.addView(browserChrome);
+        sectionHeader = new TextView(this);
+        sectionHeader.setTextColor(TEXT);
+        sectionHeader.setTextSize(17);
+        sectionHeader.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        sectionHeader.setBackgroundColor(TOOLBAR);
+        sectionHeader.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        sectionHeader.setPadding(dp(16), 0, dp(16), 0);
+        sectionHeader.setVisibility(android.view.View.GONE);
+        root.addView(sectionHeader, new LinearLayout.LayoutParams(-1, dp(52)));
         status = new TextView(this);
         status.setTextColor(TEXT);
         status.setTextSize(13);
@@ -223,8 +235,11 @@ public class BrowserActivity extends Activity {
         say("");
         root.addView(status);
 
+        content = new android.widget.FrameLayout(this);
         pages = new LinearLayout(this);
-        root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
+        content.addView(pages, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(bottomNav(), new LinearLayout.LayoutParams(-1, dp(60)));
         setContentView(root);
         if (state != null && state.getBoolean("childMode")) {
             int count = Math.min(TAB_LIMIT, state.getInt("tabCount"));
@@ -237,6 +252,210 @@ public class BrowserActivity extends Activity {
         }
         if (tabs.isEmpty()) newTab();
         else selectTab(tabs.get(Math.max(0, Math.min(state.getInt("selectedTab"), tabs.size() - 1))));
+    }
+
+    // ---------- Workspace sections (same areas as Aadhi Desktop) ----------
+    private static final String[][] SECTIONS = {
+        {"browse", "\u25CE", "Browse", null},
+        {"chat", "\u2726", "Chat", WORKSPACE + "app?open-assistant=1"},
+        {"agents", "\u25C7", "Agents", WORKSPACE + "agents"},
+        {"tasks", "\u2611", "Tasks", WORKSPACE + "tasks"},
+        {"home", "\u2302", "Workspace", WORKSPACE + "app"},
+    };
+    private LinearLayout browserChrome;
+    private TextView sectionHeader;
+    private android.widget.FrameLayout content;
+    private WebView workspaceView;
+    private String section = "browse";
+    private final ArrayList<LinearLayout> navItems = new ArrayList<>();
+    private android.webkit.ValueCallback<Uri[]> pendingUpload;
+    private static final int UPLOAD_REQUEST = 41;
+
+    static boolean isAadhiHost(Uri uri) {
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+        return isWebsite(uri) && (host.equals("aadhi.online") || host.endsWith(".aadhi.online") ||
+            host.equals("aadhi.io") || host.endsWith(".aadhi.io") || host.equals("aadhi.shop") || host.endsWith(".aadhi.shop"));
+    }
+
+    private LinearLayout bottomNav() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setBackgroundColor(TOOLBAR);
+        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        for (String[] item : SECTIONS) {
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(android.view.Gravity.CENTER);
+            cell.setClickable(true);
+            cell.setBackground(ripple(null));
+            cell.setContentDescription(item[2]);
+            cell.setTag(item[0]);
+            TextView glyph = new TextView(this);
+            glyph.setText(item[1]);
+            glyph.setTextSize(18);
+            glyph.setGravity(android.view.Gravity.CENTER);
+            TextView label = new TextView(this);
+            label.setText(item[2]);
+            label.setTextSize(11);
+            label.setGravity(android.view.Gravity.CENTER);
+            cell.addView(glyph);
+            cell.addView(label);
+            cell.setOnClickListener(view -> showSection(item[0]));
+            navItems.add(cell);
+            bar.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
+        }
+        paintNav();
+        return bar;
+    }
+
+    private void paintNav() {
+        for (LinearLayout cell : navItems) {
+            boolean active = section.equals(cell.getTag());
+            int color = active ? Color.rgb(196, 181, 253) : MUTED;
+            ((TextView) cell.getChildAt(0)).setTextColor(color);
+            ((TextView) cell.getChildAt(1)).setTextColor(color);
+            ((TextView) cell.getChildAt(1)).setTypeface(active ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
+            cell.getChildAt(0).setBackground(active ? rounded(Color.argb(56, 124, 108, 255), 14, 0) : null);
+            cell.getChildAt(0).setPadding(dp(16), dp(2), dp(16), dp(2));
+        }
+    }
+
+    /** Switches between the browser and the Aadhi workspace areas (Chat, Agents, Tasks, Workspace). */
+    void showSection(String name) {
+        String target = null;
+        String title = null;
+        for (String[] item : SECTIONS) if (item[0].equals(name)) { target = item[3]; title = item[2]; }
+        section = name;
+        paintNav();
+        say("");
+        boolean browsing = target == null;
+        browserChrome.setVisibility(browsing ? android.view.View.VISIBLE : android.view.View.GONE);
+        sectionHeader.setVisibility(browsing ? android.view.View.GONE : android.view.View.VISIBLE);
+        pages.setVisibility(browsing ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (browsing) {
+            if (workspaceView != null) workspaceView.setVisibility(android.view.View.GONE);
+            return;
+        }
+        sectionHeader.setText(title);
+        if (workspaceView == null) {
+            workspaceView = createWorkspaceView();
+            content.addView(workspaceView, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        }
+        workspaceView.setVisibility(android.view.View.VISIBLE);
+        workspaceView.loadUrl(target);
+    }
+
+    private WebView createWorkspaceView() {
+        WebView view = new WebView(this);
+        view.setBackgroundColor(FRAME);
+        android.webkit.WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        view.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView webView, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (isAadhiHost(uri)) return false;
+                if (request.isForMainFrame() && isWebsite(uri)) {
+                    // Links to other sites open in a browser tab, with the same mode and filters.
+                    showSection("browse");
+                    newTab();
+                    navigate(uri.toString());
+                }
+                return true;
+            }
+            @Override public void onReceivedError(WebView webView, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) say("Could not reach your Aadhi workspace. Check your connection and try again.");
+            }
+        });
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView webView, android.webkit.ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (pendingUpload != null) pendingUpload.onReceiveValue(null);
+                pendingUpload = callback;
+                try {
+                    android.content.Intent intent = params.createIntent();
+                    intent.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                    startActivityForResult(intent, UPLOAD_REQUEST);
+                    return true;
+                } catch (RuntimeException error) {
+                    pendingUpload = null;
+                    say("No app is available to pick files.");
+                    return false;
+                }
+            }
+        });
+        return view;
+    }
+
+    @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
+        if (request == UPLOAD_REQUEST && pendingUpload != null) {
+            pendingUpload.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+            pendingUpload = null;
+            return;
+        }
+        super.onActivityResult(request, result, data);
+    }
+
+    // ---------- Safe Browsing for the open web (Adult Mode) ----------
+    private static final java.util.regex.Pattern ADULT_WORDS = java.util.regex.Pattern.compile("(porn|porno|xxx|sex|nsfw|hentai|camgirl|nudes|fetish)");
+    private static final String[] ADULT_HOSTS = {"pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com", "youporn.com", "onlyfans.com", "chaturbate.com", "stripchat.com", "spankbang.com", "brazzers.com", "livejasmin.com", "rule34.xxx", "e-hentai.org", "nhentai.net"};
+
+    static boolean isAdult(Uri uri) {
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+        for (String blocked : ADULT_HOSTS) if (host.equals(blocked) || host.endsWith("." + blocked)) return true;
+        if (host.endsWith(".xxx") || host.endsWith(".porn") || host.endsWith(".sex") || host.endsWith(".adult")) return true;
+        return ADULT_WORDS.matcher(host).find();
+    }
+
+    /** Forces strict safe search on the common search engines. */
+    static Uri safeSearch(Uri uri) {
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+        String key = null, value = null;
+        if (host.endsWith("duckduckgo.com")) { key = "kp"; value = "1"; }
+        else if (host.matches("(www\\.)?google\\.[a-z.]+") && uri.getPath() != null && uri.getPath().startsWith("/search")) { key = "safe"; value = "active"; }
+        else if (host.endsWith("bing.com") && uri.getPath() != null && uri.getPath().startsWith("/search")) { key = "adlt"; value = "strict"; }
+        if (key == null || value.equals(uri.getQueryParameter(key))) return null;
+        Uri.Builder builder = uri.buildUpon().clearQuery();
+        for (String name : uri.getQueryParameterNames()) if (!name.equals(key)) for (String v : uri.getQueryParameters(name)) builder.appendQueryParameter(name, v);
+        return builder.appendQueryParameter(key, value).build();
+    }
+
+    private boolean explicitAllowed() {
+        return getSharedPreferences("browser", MODE_PRIVATE).getBoolean("explicit", false);
+    }
+
+    private void blockedPage(WebView view, Uri uri) {
+        String host = android.text.TextUtils.htmlEncode(uri.getHost() == null ? "" : uri.getHost());
+        view.loadDataWithBaseURL(null, "<html><body style='background:#0b0f1f;color:#e8ebff;font-family:sans-serif;padding:48px 24px;text-align:center'>" +
+            "<div style='font-size:46px'>\uD83D\uDEE1\uFE0F</div><h2>Blocked by Safe Browsing</h2><p style='color:#9aa3cf'>" + host +
+            " is blocked because it may contain adult content.</p><p style='color:#6b739e;font-size:13px'>Adults can change this in the menu: Safe Browsing.</p></body></html>",
+            "text/html", "UTF-8", null);
+        say("Blocked by Safe Browsing.");
+    }
+
+    private void toggleSafeBrowsing() {
+        SharedPreferences prefs = getSharedPreferences("browser", MODE_PRIVATE);
+        if (explicitAllowed()) {
+            prefs.edit().putBoolean("explicit", false).apply();
+            say("Safe Browsing is on. Adult content is blocked.");
+            return;
+        }
+        if (childMode) { say("Switch to Adult Mode with the parent PIN first."); return; }
+        java.util.Calendar today = java.util.Calendar.getInstance();
+        new android.app.DatePickerDialog(this, (picker, year, month, day) -> {
+            java.util.Calendar adult = java.util.Calendar.getInstance();
+            adult.set(year + 18, month, day, 0, 0, 0);
+            if (adult.after(today)) { say("Explicit mode is only for people aged 18 or over."); return; }
+            new AlertDialog.Builder(this).setTitle("Turn off Safe Browsing?")
+                .setMessage("Adult websites will no longer be blocked in Adult Mode. Confirm that you are 18 or over and want to see explicit content.")
+                .setNegativeButton("Keep it on", null)
+                .setPositiveButton("I am 18+, turn off", (dialog, choice) -> {
+                    prefs.edit().putBoolean("explicit", true).apply();
+                    say("Explicit mode is on for Adult Mode. Turn Safe Browsing back on from the menu.");
+                }).show();
+        }, today.get(java.util.Calendar.YEAR) - 25, 0, 1).show();
+        say("Enter your date of birth to turn off Safe Browsing.");
     }
 
     private long pinRetryAfter;
@@ -347,11 +566,21 @@ public class BrowserActivity extends Activity {
         page.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (restricted) return !allowedInChildMode(request.getUrl());
-                return request.isForMainFrame() && !isWebsite(request.getUrl());
+                if (!request.isForMainFrame()) return false;
+                Uri uri = request.getUrl();
+                if (!isWebsite(uri)) return true;
+                if (!explicitAllowed()) {
+                    if (isAdult(uri)) { blockedPage(view, uri); return true; }
+                    Uri safe = safeSearch(uri);
+                    if (safe != null) { view.loadUrl(safe.toString()); return true; }
+                }
+                return false;
             }
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(
                     WebView view, WebResourceRequest request) {
-                if (!restricted || allowedInChildMode(request.getUrl())) return null;
+                boolean blocked = restricted ? !allowedInChildMode(request.getUrl())
+                    : !explicitAllowed() && isAdult(request.getUrl());
+                if (!blocked) return null;
                 return new android.webkit.WebResourceResponse("text/plain", "UTF-8",
                     new java.io.ByteArrayInputStream(new byte[0]));
             }
@@ -394,6 +623,7 @@ public class BrowserActivity extends Activity {
         items.add(0, 6, 5, "Bookmarks");
         items.add(0, 7, 6, "Ask Aadhi AI about this page");
         items.add(0, 8, 7, "Close tab");
+        items.add(0, 9, 8, explicitAllowed() ? "Safe Browsing: off (turn on)" : "Safe Browsing: on");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1: newTab(); break;
@@ -404,6 +634,7 @@ public class BrowserActivity extends Activity {
                 case 6: showBookmarks(); break;
                 case 7: ai.open(page); break;
                 case 8: closeTab(); break;
+                case 9: toggleSafeBrowsing(); break;
                 default: return false;
             }
             return true;
@@ -412,6 +643,11 @@ public class BrowserActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (!"browse".equals(section)) {
+            if (workspaceView != null && workspaceView.canGoBack()) workspaceView.goBack();
+            else showSection("browse");
+            return;
+        }
         if (page != null && page.canGoBack()) page.goBack();
         else super.onBackPressed();
     }
@@ -475,7 +711,8 @@ public class BrowserActivity extends Activity {
             value.equalsIgnoreCase("localhost");
         Uri uri = looksLikeAddress
             ? Uri.parse(explicitAddress ? value : "https://" + value)
-            : Uri.parse("https://duckduckgo.com/").buildUpon().appendQueryParameter("q", value).build();
+            : Uri.parse("https://duckduckgo.com/").buildUpon().appendQueryParameter("q", value)
+                .appendQueryParameter("kp", explicitAllowed() ? "-2" : "1").build();
         if (!isWebsite(uri) || (looksLikeAddress && value.matches(".*\\s.*"))) {
             say("Enter a valid HTTPS address.");
             return;
@@ -483,6 +720,11 @@ public class BrowserActivity extends Activity {
         if (childMode && !allowedInChildMode(uri)) {
             say("Child Mode allows aadhi.online only.");
             return;
+        }
+        if (!childMode && !explicitAllowed()) {
+            if (isAdult(uri)) { blockedPage(page, uri); return; }
+            Uri safe = safeSearch(uri);
+            if (safe != null) uri = safe;
         }
         say("");
         page.loadUrl(uri.toString());
@@ -504,6 +746,7 @@ public class BrowserActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (workspaceView != null) { content.removeView(workspaceView); workspaceView.destroy(); }
         pages.removeAllViews();
         for (WebView tab : tabs) tab.destroy();
         tabs.clear();
