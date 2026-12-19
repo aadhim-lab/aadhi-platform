@@ -84,9 +84,11 @@ export function AppBuilder() {
     document.addEventListener('aadhi-tenant', sync);
     fetch('/api/sites/config').then(r => r.json()).then(c => setSubdomain(c.subdomain)).catch(() => {});
     const onIdea = event => {
-      const {name: ideaName, requirement: ideaText} = event.detail || {};
+      const {name: ideaName, requirement: ideaText, app_type: ideaType} = event.detail || {};
       if (!ideaName || !ideaText) return;
       setName(ideaName); setRequirement(ideaText); setSlug(slugify(ideaName)); setPlan(null); setError('');
+      setVersions([]); setCurrent(null); setChecks(null); setPreview(''); setAppType(typeOf(ideaType || 'business')[0]);
+      history.replaceState(null, '', '/builder');
     };
     document.addEventListener('aadhi-builder-idea', onIdea);
     try {

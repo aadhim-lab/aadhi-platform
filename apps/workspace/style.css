@@ -1315,3 +1315,9 @@ body:not([data-signed-in=true]) .signed-in-only{display:none!important}
 .builder-github .builder-check{display:flex;gap:8px;align-items:center;grid-column:1/-1}
 .builder-app-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .builder-app-actions>button{width:auto}.builder-app-actions .erp-primary{flex:1 1 auto}
+.factory-apps .erp-primary{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:700}
+.factory-apps{margin:0 0 20px;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--panel);display:grid;gap:14px}
+.factory-apps-head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end}
+.factory-apps-head h2{margin:0}
+.factory-apps-head p{margin:4px 0 0;color:var(--muted)}
+.factory-app-req{display:block;overflow-wrap:anywhere}
