@@ -76,7 +76,7 @@ final class BrowserUITests: XCTestCase {
         XCTAssertTrue(fixture.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(app.buttons["AI workspace"].exists)
         app.buttons["AI Assistant"].tap()
-        XCTAssertFalse(fixture.exists)
+        XCTAssertTrue(waitUntilGone(fixture), "Assistant reused the fixture tab")
         app.buttons["Close tab"].tap()
         XCTAssertTrue(fixture.waitForExistence(timeout: 10))
         app.buttons["Bookmarks"].tap()
@@ -84,8 +84,14 @@ final class BrowserUITests: XCTestCase {
         XCTAssertTrue(app.buttons["https://aadhi.online/"].exists)
         app.buttons["Done"].tap()
         app.buttons["New tab"].tap()
-        XCTAssertFalse(fixture.exists)
+        XCTAssertTrue(waitUntilGone(fixture), "New tab reused the fixture tab")
         app.buttons["Close tab"].tap()
         XCTAssertTrue(fixture.waitForExistence(timeout: 10))
+    }
+
+    /// Tab switches are animated, so wait for the old page to leave the hierarchy.
+    private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter().wait(for: [gone], timeout: timeout) == .completed
     }
 }
