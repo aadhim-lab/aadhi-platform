@@ -329,9 +329,10 @@ class OrganizationPolicyTests(ChatApiTests):
         fake.settings_of = lambda tenant: {"mode": mode, "allow_cloud": allow_cloud, "effective_mode": effective}
         fake.plan_of = lambda tenant: plan
         fake.mode_of = lambda tenant=None: effective
-        patcher = patch.dict(sys.modules, {"services.core.ai_plans": fake})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        import services.core as package
+        for patcher in (patch.dict(sys.modules, {"services.core.ai_plans": fake}), patch.object(package, "ai_plans", fake, create=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def test_cloud_switch_off_keeps_requests_local(self):
         self.install_plans(mode="aadhi", allow_cloud=False)

@@ -46,4 +46,6 @@ def summary(uid,tenant):
         assistant_usage={"used":used,"limit":limit,"remaining":max(0,limit-used),"reset_at":(day+1)*86400}
         succeeded=runs.get("succeeded",0)
         outcomes={"succeeded":succeeded,"decided":succeeded+runs.get("failed",0)}
-        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"attention_runs":attention_runs,"recent_runs":recent_runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"pending_approval_count":pending_approval_count,"scope":"tenant","browser_sessions_include_closed":True}
+        from .agent_builder import tower_summary
+        built_agents=tower_summary(db,tenant)
+        return {"built_agents":built_agents,"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"attention_runs":attention_runs,"recent_runs":recent_runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"pending_approval_count":pending_approval_count,"scope":"tenant","browser_sessions_include_closed":True}

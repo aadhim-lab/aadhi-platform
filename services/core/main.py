@@ -3,12 +3,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import json
 import sqlite3
-from fastapi import FastAPI, Depends, HTTPException, Response
+from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, JSONResponse, StreamingResponse
+from typing import Any
+import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts
 from .ai_providers import ProviderError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,14 +23,72 @@ async def lifespan(app):
     scheduling.initialize()
     artifacts.initialize()
     browser_sessions.initialize()
+    erp_agent.initialize()
+    sites.initialize()
+    marketplace.initialize()
+    connectors.initialize()
+    mcp_server.initialize()
+    agent_builder.initialize()
+    notifications.initialize()
+    ai_plans.initialize()
+    agent_actions.initialize()
+    agent_hosts.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
 bearer = HTTPBearer(auto_error=False)
 
+def _site_host(request):
+    domain = os.environ.get("AADHI_SITES_DOMAIN", "").strip().lower()
+    host = request.headers.get("host", "").split(":")[0].lower()
+    if domain and host.endswith("." + domain):
+        label = host[:-len(domain) - 1]
+        if "." not in label and label not in sites.RESERVED:
+            return label
+    return None
+
+def _agent_host(request):
+    """The agent address label (e.g. acme-erp) when the request is for one, else None."""
+    domain = os.environ.get("AADHI_SITES_DOMAIN", "").strip().lower()
+    host = request.headers.get("host", "").split(":")[0].lower()
+    if domain and host.endswith("." + domain):
+        label = host[:-len(domain) - 1]
+        if "." not in label and agent_hosts.label_in_use(label):
+            return label
+    return None
+
+def _host(request):
+    return request.headers.get("host", "").split(":")[0].lower()
+
+def _is_shop_host(request):
+    hosts = os.environ.get("AADHI_SHOP_HOSTS", "aadhi.shop,www.aadhi.shop")
+    return _host(request) in {h.strip().lower() for h in hosts.split(",") if h.strip()}
+
+def _site_response(loader, shim=True):
+    try:
+        body, content_type = loader()
+        if shim:
+            body = sites.with_storage_shim(body, content_type)
+    except LookupError:
+        return Response("Not found", status_code=404, media_type="text/plain")
+    return Response(body, media_type=content_type.split(";")[0], headers={"Cache-Control": "no-cache"})
+
 @app.middleware("http")
 async def security_headers(request, call_next):
-    response = await call_next(request)
+    slug = _site_host(request)
+    if slug and agent_hosts.label_in_use(slug):
+        slug = None  # an agent address: served by the workspace itself
+    if slug:
+        path = request.url.path.lstrip("/")
+        response = _site_response(lambda: sites.site_file(slug, path), shim=False)
+    else:
+        response = await call_next(request)
+    if slug or request.url.path.startswith(("/sites/", "/preview/")):
+        response.headers["Content-Security-Policy"] = sites.own_origin_csp() if slug else sites.SITE_CSP
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -48,6 +108,7 @@ class Registration(Credentials):
 
 class Draft(BaseModel):
     description: str = Field(min_length=1, max_length=10000)
+    source: str = Field(default="tasks", pattern=r"^(tasks|erp|builder|agent)$")
 
 def current_user(auth: HTTPAuthorizationCredentials = Depends(bearer)):
     uid = identity.authenticate(auth.credentials) if auth else None
@@ -184,16 +245,18 @@ def redeem_invitation(body:RedeemInvitation,uid=Depends(current_user)):
         raise HTTPException(404,"Invitation is invalid or expired")
 
 @app.get("/api/tenants/{tenant_id}/jobs")
-def list_jobs(tenant_id:str,uid=Depends(current_user)):
+def list_jobs(tenant_id:str,source:str="tasks",uid=Depends(current_user)):
+    if source not in ("all",)+jobs.SOURCES:
+        raise HTTPException(422,"Unknown source")
     try:
-        return jobs.list_jobs(uid,tenant_id)
+        return jobs.list_jobs(uid,tenant_id,source=source)
     except PermissionError:
         raise HTTPException(403,"Tenant access denied")
 
 @app.post("/api/tenants/{tenant_id}/jobs",status_code=201)
 def create_job(tenant_id:str,body:Draft,uid=Depends(current_user)):
     try:
-        return {"id":jobs.create_draft(uid,tenant_id,body.description),"status":"draft"}
+        return {"id":jobs.create_draft(uid,tenant_id,body.description,source=body.source),"status":"draft"}
     except PermissionError:
         raise HTTPException(403,"Tenant access denied")
     except ValueError as exc:
@@ -330,6 +393,35 @@ def create_artifact(tenant_id:str,plan_id:str,uid=Depends(current_user)):
         raise HTTPException(404,"Approved plan not found")
     except Exception:
         raise HTTPException(502,"Artifact generation failed")
+
+class BuildRequest(BaseModel):
+    base_id: str | None = Field(default=None, max_length=64)
+    change_request: str | None = Field(default=None, max_length=2000)
+
+
+@app.post("/api/tenants/{tenant_id}/plans/{plan_id}/builds", status_code=202)
+def start_build(tenant_id: str, plan_id: str, body: BuildRequest | None = None, uid=Depends(current_user)):
+    body = body or BuildRequest()
+    change = (body.change_request or "").strip() or None
+    if (body.base_id is None) != (change is None):
+        raise HTTPException(422, "A change needs both the source version and the change request")
+    try:
+        return artifacts.start_build(uid, tenant_id, plan_id, base_id=body.base_id, change_request=change)
+    except PermissionError:
+        raise HTTPException(403, "Artifact generation denied")
+    except LookupError:
+        raise HTTPException(404, "Approved plan not found")
+
+
+@app.get("/api/tenants/{tenant_id}/builds/{build_id}")
+def get_build(tenant_id: str, build_id: str, uid=Depends(current_user)):
+    try:
+        return artifacts.build_status(uid, tenant_id, build_id)
+    except PermissionError:
+        raise HTTPException(403, "Access denied")
+    except LookupError:
+        raise HTTPException(404, "Build not found")
+
 
 class SourceRevision(BaseModel):
     change_request: str = Field(min_length=1, max_length=2000)
@@ -494,6 +586,56 @@ def _assistant_error(exc):
         return HTTPException(503,"All AI models are unavailable right now. Try again in a moment.",headers={"Retry-After":"10"})
     return HTTPException(502,"Model request failed")
 
+class PlanRequest(BaseModel):
+    plan: str = Field(pattern="^(pro|enterprise)$")
+    note: str = Field(default="", max_length=1000)
+
+@app.get("/api/tenants/{tenant_id}/ai-plan")
+def ai_plan(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return ai_plans.overview(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Access denied")
+
+@app.post("/api/tenants/{tenant_id}/ai-plan/requests",status_code=201)
+def ai_plan_request(tenant_id:str,body:PlanRequest,uid=Depends(current_user)):
+    try:
+        return ai_plans.request_upgrade(uid,tenant_id,body.plan,body.note)
+    except PermissionError:
+        raise HTTPException(403,"Only an owner or admin can change the plan")
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+
+class WorkspaceHandle(BaseModel):
+    handle: str = Field(min_length=3, max_length=24)
+
+@app.get("/api/agent-host")
+def agent_host_lookup(request:Request, auth: HTTPAuthorizationCredentials = Depends(bearer)):
+    label = _agent_host(request) or request.query_params.get("label")
+    uid = identity.authenticate(auth.credentials) if auth else None
+    found = agent_hosts.resolve(label, uid) if label else None
+    if not found:
+        raise HTTPException(404, "No agent at this address")
+    return found
+
+@app.get("/api/tenants/{tenant_id}/agent-hosts")
+def agent_host_list(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return agent_hosts.list_hosts(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Access denied")
+
+@app.put("/api/tenants/{tenant_id}/agent-hosts/workspace")
+def agent_host_rename(tenant_id:str,body:WorkspaceHandle,uid=Depends(current_user)):
+    try:
+        return agent_hosts.set_handle(uid,tenant_id,body.handle)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc) or "Access denied")
+    except FileExistsError as exc:
+        raise HTTPException(409,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+
 @app.get("/api/tenants/{tenant_id}/assistant")
 def assistant_status(tenant_id:str,uid=Depends(current_user)):
     automation_call(assistant.authorize,uid,tenant_id)
@@ -562,6 +704,486 @@ def customer_control_summary(tenant_id:str,uid=Depends(current_user)):
 def chat_page():
     return FileResponse(ROOT / "apps/workspace/public/chat.html")
 
+class ErpDataset(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    data: dict
+
+class ErpRequisitions(BaseModel):
+    skus: list[str] = Field(min_length=1, max_length=100)
+
+def erp_call(fn,*args):
+    try:
+        return fn(*args)
+    except PermissionError:
+        raise HTTPException(403,"Access denied")
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+
+@app.get("/api/tenants/{tenant_id}/erp/datasets")
+def erp_datasets(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(erp_agent.list_datasets,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/erp/datasets",status_code=201)
+def erp_import(tenant_id:str,body:ErpDataset,uid=Depends(current_user)):
+    return erp_call(erp_agent.save_dataset,uid,tenant_id,body.name,body.data,"import")
+
+@app.post("/api/tenants/{tenant_id}/erp/datasets/sample",status_code=201)
+def erp_sample_dataset(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(erp_agent.save_dataset,uid,tenant_id,"Sample company: Shakti Precision Components",erp_sample.sample_dataset(),"sample")
+
+@app.get("/api/tenants/{tenant_id}/erp/datasets/{dataset_id}")
+def erp_dataset(tenant_id:str,dataset_id:str,uid=Depends(current_user)):
+    return erp_call(erp_agent.get_dataset,uid,tenant_id,dataset_id)
+
+@app.get("/api/tenants/{tenant_id}/erp/requisitions")
+def erp_requisitions(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(erp_agent.list_requisitions,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/erp/runs/{run_id}/requisitions",status_code=201)
+def erp_approve_requisitions(tenant_id:str,run_id:str,body:ErpRequisitions,uid=Depends(current_user)):
+    return erp_call(erp_agent.approve_requisitions,uid,tenant_id,run_id,body.skus)
+
+@app.get("/api/tenants/{tenant_id}/runs/{run_id}")
+def get_run(tenant_id:str,run_id:str,uid=Depends(current_user)):
+    return erp_call(runtime.get_run,uid,tenant_id,run_id)
+
+class SitePublish(BaseModel):
+    artifact_id: str = Field(min_length=1, max_length=64)
+    slug: str = Field(min_length=3, max_length=40)
+
+@app.get("/api/tenants/{tenant_id}/sites")
+def list_sites(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(sites.list_sites,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/sites",status_code=201)
+def publish_site(tenant_id:str,body:SitePublish,uid=Depends(current_user)):
+    try:
+        return erp_call(sites.publish,uid,tenant_id,body.artifact_id,body.slug)
+    except FileExistsError as exc:
+        raise HTTPException(409,str(exc))
+
+@app.delete("/api/tenants/{tenant_id}/sites/{slug}")
+def unpublish_site(tenant_id:str,slug:str,uid=Depends(current_user)):
+    return erp_call(sites.unpublish,uid,tenant_id,slug)
+
+@app.post("/api/tenants/{tenant_id}/artifacts/{artifact_id}/preview-token")
+def site_preview_token(tenant_id:str,artifact_id:str,uid=Depends(current_user)):
+    return erp_call(sites.preview_token,uid,tenant_id,artifact_id)
+
+@app.get("/api/sites/config")
+def sites_config():
+    domain=os.environ.get("AADHI_SITES_DOMAIN","").strip().lower()
+    return {"subdomain":domain or None}
+
+@app.get("/sites/{slug}",include_in_schema=False)
+def site_root(slug:str):
+    return RedirectResponse(f"/sites/{slug}/",status_code=308)
+
+@app.get("/sites/{slug}/{path:path}",include_in_schema=False)
+def site_page(slug:str,path:str):
+    return _site_response(lambda: sites.site_file(slug,path))
+
+@app.get("/preview/{tenant_id}/{token}/{path:path}",include_in_schema=False)
+def site_preview(tenant_id:str,token:str,path:str):
+    return _site_response(lambda: sites.preview_file(tenant_id,token,path))
+
+class AccessRequest(BaseModel):
+    kind: str = Field(default="demo", max_length=20)
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=254)
+    company: str = Field(min_length=1, max_length=160)
+    interest: str = Field(default="", max_length=80)
+    message: str = Field(default="", max_length=2000)
+    website: str = Field(default="", max_length=200)
+
+def _agent_names():
+    return {str(a["id"]): a["name"] for a in agents()}
+
+
+def _views_call(fn, *args):
+    try:
+        return fn(*args)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc) or "Access denied")
+    except LookupError as exc:
+        raise HTTPException(404, str(exc) or "Not found")
+    except OverflowError as exc:
+        raise HTTPException(429, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc) or "Invalid request")
+
+
+@app.get("/api/tenants/{tenant_id}/activity")
+def tenant_activity(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(platform_views.activity, uid, tenant_id, _agent_names())
+
+
+@app.get("/api/tenants/{tenant_id}/approvals")
+def tenant_approvals(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(platform_views.approvals, uid, tenant_id, _agent_names())
+
+
+class ApprovalDecision(BaseModel):
+    approve: bool
+
+
+@app.post("/api/tenants/{tenant_id}/approvals/{kind}/{item_id}")
+def decide_approval(tenant_id: str, kind: str, item_id: str, body: ApprovalDecision, uid=Depends(current_user)):
+    if kind not in ("plan", "agent_run", "action"):
+        raise HTTPException(404, "Unknown approval type")
+    return _views_call(platform_views.decide, uid, tenant_id, kind, item_id, body.approve)
+
+
+@app.get("/api/tenants/{tenant_id}/notifications")
+def list_notifications(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(notifications.list_for, uid, tenant_id)
+
+
+@app.post("/api/tenants/{tenant_id}/notifications/read")
+def read_notifications(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(notifications.mark_read, uid, tenant_id)
+
+
+@app.get("/api/agent-actions/agents")
+def action_agents():
+    return agent_actions.catalogue()
+
+
+@app.get("/api/tenants/{tenant_id}/agent-actions/targets")
+def action_targets(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(agent_actions.targets, uid, tenant_id, False)
+
+
+class AgentActionRequest(BaseModel):
+    agent: str = Field(default="erp", max_length=40)
+    instruction: str = Field(min_length=3, max_length=2000)
+    connector_id: str = Field(min_length=1, max_length=64)
+    tool: str = Field(min_length=1, max_length=128)
+    count: int | None = Field(default=None, ge=1, le=25)
+    records: list[dict] | None = Field(default=None, max_length=25)
+
+
+@app.post("/api/tenants/{tenant_id}/agent-actions", status_code=201)
+def create_agent_action(tenant_id: str, body: AgentActionRequest, uid=Depends(current_user)):
+    return _views_call(agent_actions.create, uid, tenant_id, body.model_dump())
+
+
+@app.get("/api/tenants/{tenant_id}/agent-actions")
+def list_agent_actions(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(agent_actions.list_actions, uid, tenant_id)
+
+
+@app.get("/api/tenants/{tenant_id}/agent-actions/{action_id}")
+def get_agent_action(tenant_id: str, action_id: str, uid=Depends(current_user)):
+    return _views_call(agent_actions.get, uid, tenant_id, action_id)
+
+
+class AgentActionRecords(BaseModel):
+    records: list[dict] = Field(min_length=1, max_length=25)
+
+
+@app.put("/api/tenants/{tenant_id}/agent-actions/{action_id}/records")
+def update_agent_action(tenant_id: str, action_id: str, body: AgentActionRecords, uid=Depends(current_user)):
+    return _views_call(agent_actions.update_records, uid, tenant_id, action_id, body.records)
+
+
+@app.get("/api/tenants/{tenant_id}/agent-tower")
+def agent_tower_overview(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(agent_tower.overview,uid,tenant_id,agents(),set(agent_capabilities()["supported"]))
+
+@app.get("/api/marketplace/packages")
+def marketplace_catalogue():
+    return marketplace.catalogue()
+
+@app.get("/api/marketplace/packages/{package_id}")
+def marketplace_package(package_id:str):
+    return erp_call(marketplace.package,package_id)
+
+@app.get("/api/tenants/{tenant_id}/marketplace/installs")
+def marketplace_installs(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(marketplace.installed,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/marketplace/installs/{package_id}",status_code=201)
+def marketplace_install(tenant_id:str,package_id:str,uid=Depends(current_user)):
+    return erp_call(marketplace.install,uid,tenant_id,package_id)
+
+@app.delete("/api/tenants/{tenant_id}/marketplace/installs/{package_id}")
+def marketplace_uninstall(tenant_id:str,package_id:str,uid=Depends(current_user)):
+    return erp_call(marketplace.uninstall,uid,tenant_id,package_id)
+
+@app.get("/api/tenants/{tenant_id}/access-requests")
+def access_requests(tenant_id:str,uid=Depends(current_user)):
+    return erp_call(marketplace.list_requests,uid,tenant_id)
+
+@app.post("/api/access-requests",status_code=201)
+def create_access_request(body:AccessRequest,request:Request):
+    client = request.headers.get("x-real-ip") or (request.client.host if request.client else "anonymous")
+    try:
+        return marketplace.request_access(body.model_dump(),client)
+    except OverflowError as exc:
+        raise HTTPException(429,str(exc))
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+
+@app.get("/",include_in_schema=False)
+def public_home(request:Request):
+    if _agent_host(request):
+        return FileResponse(ROOT / "apps/workspace/index.html")
+    if _is_shop_host(request):
+        return FileResponse(ROOT / "apps/workspace/public/marketplace.html")
+    return FileResponse(ROOT / "apps/workspace/public/home.html")
+
+@app.get("/shop",include_in_schema=False)
+def public_shop():
+    return FileResponse(ROOT / "apps/workspace/public/marketplace.html")
+
+@app.get("/privacy",include_in_schema=False)
+@app.get("/terms",include_in_schema=False)
+def legal_page():
+    return FileResponse(ROOT / "apps/workspace/public/legal.html")
+
+# ---------------------------------------------------------------- Integration Hub
+
+def connector_call(fn,*args,**kwargs):
+    try:
+        return fn(*args,**kwargs)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc) or "Access denied")
+    except LookupError as exc:
+        raise HTTPException(404,str(exc).strip("'") or "Not found")
+    except OverflowError as exc:
+        raise HTTPException(429 if "rate" in str(exc).lower() else 409,str(exc))
+    except connectors.ConnectorError as exc:
+        raise HTTPException(502,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+
+class ConnectorCreate(BaseModel):
+    template: str = Field(min_length=1,max_length=80)
+    name: str | None = Field(default=None,max_length=80)
+    base_url: str | None = Field(default=None,max_length=2048)
+    auth_type: Literal["none","bearer","api_key","basic"] | None = None
+    auth_header: str | None = Field(default=None,max_length=64)
+    secret: str | None = Field(default=None,max_length=8192)
+    rate_limit: int | None = Field(default=None,ge=1,le=600)
+
+class ConnectorUpdate(BaseModel):
+    name: str | None = Field(default=None,max_length=80)
+    base_url: str | None = Field(default=None,max_length=2048)
+    auth_type: Literal["none","bearer","api_key","basic"] | None = None
+    auth_header: str | None = Field(default=None,max_length=64)
+    secret: str | None = Field(default=None,max_length=8192)
+    status: Literal["active","disabled"] | None = None
+    rate_limit: int | None = Field(default=None,ge=1,le=600)
+
+class ToolPolicy(BaseModel):
+    enabled: bool
+
+class ToolCall(BaseModel):
+    arguments: dict[str,Any] = Field(default_factory=dict)
+
+class McpTokenCreate(BaseModel):
+    name: str = Field(min_length=1,max_length=80)
+    scope: Literal["read","write"] = "read"
+    days: int = Field(default=90,ge=1,le=365)
+
+@app.get("/api/connectors/directory")
+def connector_directory():
+    return connectors.directory()
+
+@app.get("/api/tenants/{tenant_id}/connectors")
+def list_connectors(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(connectors.list_connectors,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/connectors",status_code=201)
+def create_connector(tenant_id:str,body:ConnectorCreate,uid=Depends(current_user)):
+    return connector_call(connectors.create,uid,tenant_id,body.model_dump())
+
+@app.get("/api/tenants/{tenant_id}/connectors/{connector_id}")
+def get_connector(tenant_id:str,connector_id:str,uid=Depends(current_user)):
+    return connector_call(connectors.get,uid,tenant_id,connector_id)
+
+@app.patch("/api/tenants/{tenant_id}/connectors/{connector_id}")
+def update_connector(tenant_id:str,connector_id:str,body:ConnectorUpdate,uid=Depends(current_user)):
+    return connector_call(connectors.update,uid,tenant_id,connector_id,body.model_dump())
+
+@app.delete("/api/tenants/{tenant_id}/connectors/{connector_id}",status_code=204)
+def delete_connector(tenant_id:str,connector_id:str,uid=Depends(current_user)):
+    connector_call(connectors.delete,uid,tenant_id,connector_id)
+    return Response(status_code=204)
+
+@app.post("/api/tenants/{tenant_id}/connectors/{connector_id}/test")
+def test_connector(tenant_id:str,connector_id:str,uid=Depends(current_user)):
+    return connector_call(connectors.test,uid,tenant_id,connector_id)
+
+@app.put("/api/tenants/{tenant_id}/connectors/{connector_id}/tools/{tool}")
+def set_connector_tool(tenant_id:str,connector_id:str,tool:str,body:ToolPolicy,uid=Depends(current_user)):
+    return connector_call(connectors.set_tool_policy,uid,tenant_id,connector_id,tool,body.enabled)
+
+@app.post("/api/tenants/{tenant_id}/connectors/{connector_id}/tools/{tool}/call")
+def call_connector_tool(tenant_id:str,connector_id:str,tool:str,body:ToolCall,uid=Depends(current_user)):
+    return connector_call(connectors.call_tool,uid,tenant_id,connector_id,tool,body.arguments)
+
+@app.get("/api/tenants/{tenant_id}/connector-tools")
+def connector_tools(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(connectors.available_tools,uid,tenant_id)
+
+@app.get("/api/tenants/{tenant_id}/connector-audit")
+def connector_audit(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(connectors.audit_log,uid,tenant_id)
+
+@app.get("/api/tenants/{tenant_id}/mcp-tokens")
+def list_mcp_tokens(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(mcp_server.list_tokens,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/mcp-tokens",status_code=201)
+def create_mcp_token(tenant_id:str,body:McpTokenCreate,uid=Depends(current_user)):
+    return connector_call(mcp_server.create_token,uid,tenant_id,body.name,body.scope,body.days)
+
+@app.delete("/api/tenants/{tenant_id}/mcp-tokens/{token_id}",status_code=204)
+def revoke_mcp_token(tenant_id:str,token_id:str,uid=Depends(current_user)):
+    connector_call(mcp_server.revoke_token,uid,tenant_id,token_id)
+    return Response(status_code=204)
+
+def public_base_url(request: Request):
+    return os.environ.get("AADHI_PUBLIC_URL") or str(request.base_url)
+
+@app.get("/api/mcp-server")
+def mcp_server_info(request: Request):
+    return mcp_server.server_info(public_base_url(request))
+
+def mcp_origin_allowed(request: Request):
+    origin=request.headers.get("origin")
+    if not origin:
+        return True
+    allowed={o.strip().rstrip("/") for o in os.environ.get("AADHI_MCP_ALLOWED_ORIGINS","").split(",") if o.strip()}
+    allowed.add(public_base_url(request).rstrip("/"))
+    return origin.rstrip("/") in allowed
+
+def mcp_unauthorized():
+    return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32001,"message":"Authentication required: send an AADHI MCP access token as a Bearer token"}},
+                        status_code=401,headers={"WWW-Authenticate":'Bearer realm="aadhi-mcp"'})
+
+@app.post("/mcp",include_in_schema=False)
+@app.post("/mcp/",include_in_schema=False)
+async def mcp_endpoint(request: Request):
+    if not mcp_origin_allowed(request):
+        return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32600,"message":"Origin not allowed"}},status_code=403)
+    header=request.headers.get("authorization","")
+    ctx=mcp_server.authenticate(header[7:].strip()) if header[:7].lower()=="bearer " else None
+    if not ctx:
+        return mcp_unauthorized()
+    if not mcp_server.allow_request(ctx["token_id"]):
+        return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32000,"message":"Rate limit exceeded"}},status_code=429,headers={"Retry-After":"60"})
+    raw=await request.body()
+    if len(raw)>256_000:
+        return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32600,"message":"Request too large"}},status_code=413)
+    try:
+        message=json.loads(raw)
+    except ValueError:
+        return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32700,"message":"Parse error"}},status_code=400)
+    from starlette.concurrency import run_in_threadpool
+    if isinstance(message,list):
+        if not message or len(message)>20:
+            return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32600,"message":"Invalid batch"}},status_code=400)
+        responses=[r for r in [await run_in_threadpool(mcp_server.handle,m,ctx) for m in message] if r is not None]
+        return JSONResponse(responses) if responses else Response(status_code=202)
+    response=await run_in_threadpool(mcp_server.handle,message,ctx)
+    if response is None:
+        return Response(status_code=202)
+    return JSONResponse(response)
+
+@app.get("/mcp",include_in_schema=False)
+@app.get("/mcp/",include_in_schema=False)
+@app.delete("/mcp",include_in_schema=False)
+@app.delete("/mcp/",include_in_schema=False)
+def mcp_stream_not_supported():
+    return Response(status_code=405,headers={"Allow":"POST"})
+
+# ---------------------------------------------------------------- Agent Builder
+
+class AgentDesign(BaseModel):
+    purpose: str = Field(min_length=10, max_length=2000)
+
+class AgentCreate(BaseModel):
+    purpose: str = Field(min_length=10, max_length=2000)
+    name: str | None = Field(default=None, max_length=80)
+    schedule: dict[str,Any] | None = None
+    settings: dict[str,Any] | None = None
+
+class AgentUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    status: Literal["active","paused"] | None = None
+    schedule: dict[str,Any] | None = None
+    settings: dict[str,Any] | None = None
+
+class AgentDecision(BaseModel):
+    approve: list[str] = Field(default_factory=list, max_length=200)
+    override: list[str] = Field(default_factory=list, max_length=200)
+    reject: bool = False
+
+@app.get("/api/agent-builder/examples")
+def agent_builder_examples():
+    return agent_builder.EXAMPLES
+
+@app.post("/api/agent-builder/design")
+def agent_builder_design(body:AgentDesign,uid=Depends(current_user)):
+    return connector_call(agent_builder.design,body.purpose)
+
+@app.get("/api/tenants/{tenant_id}/custom-agents")
+def custom_agents(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(agent_builder.list_agents,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/custom-agents",status_code=201)
+def create_custom_agent(tenant_id:str,body:AgentCreate,uid=Depends(current_user)):
+    fields=body.model_dump(exclude_unset=True)
+    return connector_call(agent_builder.create,uid,tenant_id,fields.pop("purpose"),**fields)
+
+@app.get("/api/tenants/{tenant_id}/custom-agents/tower")
+def custom_agent_tower(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(agent_builder.tower,uid,tenant_id)
+
+@app.get("/api/tenants/{tenant_id}/custom-agents/runs")
+def custom_agent_runs(tenant_id:str,agent:str|None=None,uid=Depends(current_user)):
+    return connector_call(agent_builder.list_runs,uid,tenant_id,agent)
+
+@app.get("/api/tenants/{tenant_id}/custom-agents/runs/{run_id}")
+def custom_agent_run(tenant_id:str,run_id:str,uid=Depends(current_user)):
+    return connector_call(agent_builder.get_run,uid,tenant_id,run_id)
+
+@app.post("/api/tenants/{tenant_id}/custom-agents/runs/{run_id}/decision")
+def custom_agent_decision(tenant_id:str,run_id:str,body:AgentDecision,uid=Depends(current_user)):
+    return connector_call(agent_builder.decide,uid,tenant_id,run_id,body.approve,body.reject,override_ids=body.override)
+
+@app.get("/api/tenants/{tenant_id}/custom-agents/{agent_id}")
+def custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
+    return connector_call(agent_builder.get_agent,uid,tenant_id,agent_id)
+
+@app.patch("/api/tenants/{tenant_id}/custom-agents/{agent_id}")
+def update_custom_agent(tenant_id:str,agent_id:str,body:AgentUpdate,uid=Depends(current_user)):
+    return connector_call(agent_builder.update,uid,tenant_id,agent_id,body.model_dump(exclude_unset=True))
+
+@app.delete("/api/tenants/{tenant_id}/custom-agents/{agent_id}",status_code=204)
+def retire_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
+    connector_call(agent_builder.retire,uid,tenant_id,agent_id)
+    return Response(status_code=204)
+
+@app.post("/api/tenants/{tenant_id}/custom-agents/{agent_id}/runs",status_code=201)
+def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
+    return connector_call(agent_builder.start_run,uid,tenant_id,agent_id,"manual","workspace")
+
+@app.get("/actions",include_in_schema=False)
+@app.get("/dashboard",include_in_schema=False)
+@app.get("/overview",include_in_schema=False)
+@app.get("/marketplace",include_in_schema=False)
+@app.get("/agent-tower",include_in_schema=False)
+@app.get("/builder",include_in_schema=False)
+@app.get("/agent-builder",include_in_schema=False)
+@app.get("/erp",include_in_schema=False)
 @app.get("/ai-hub",include_in_schema=False)
 @app.get("/app",include_in_schema=False)
 @app.get("/control-tower",include_in_schema=False)
@@ -575,6 +1197,8 @@ def chat_page():
 @app.get("/runs",include_in_schema=False)
 @app.get("/applications",include_in_schema=False)
 @app.get("/team",include_in_schema=False)
+@app.get("/integrations",include_in_schema=False)
+@app.get("/connectors",include_in_schema=False)
 def workspace_page():
     return FileResponse(ROOT / "apps/workspace/index.html")
 

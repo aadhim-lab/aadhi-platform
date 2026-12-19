@@ -1,0 +1,329 @@
+import React, {useCallback, useEffect, useState} from 'react';
+
+const session = () => window.aadhiSession;
+const inr = value => value == null ? '' : '₹' + Math.round(value).toLocaleString('en-IN');
+const when = seconds => seconds ? new Date(seconds * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'}) : '—';
+const STEP_ICON = {read: '⇣', check: '✓', plan: '◇', approve: '✋', act: '▶', report: '▤'};
+const TEMPLATE_LABEL = {bill_pay: 'Payments', collections: 'Receivables', procurement: 'Procurement', expense_audit: 'Spend control', gst_compliance: 'Tax & compliance', cashflow: 'Treasury', sales_followup: 'Sales', support_triage: 'Customer support', payroll_audit: 'Payroll', custom: 'Custom (preview)'};
+const EVENT_LABEL = {'agent.deployed': 'Deployed', 'agent.updated': 'Settings changed', 'agent.paused': 'Paused', 'agent.resumed': 'Resumed',
+  'agent.retired': 'Retired', 'run.started': 'Run started', 'run.approved': 'Approved', 'run.rejected': 'Rejected'};
+const RUN_LABEL = {awaiting_approval: ['Awaiting approval', 'warn'], completed: ['Completed', 'good'], rejected: ['Rejected', 'bad'],
+  no_action: ['Nothing to do', 'info'], cancelled: ['Cancelled', 'info']};
+
+function Badge({tone, children}) {
+  return <span className="erp-badge" data-tone={tone}>{children}</span>;
+}
+
+function Step({number, title, done, badge, children}) {
+  return <li className="erp-step" data-done={Boolean(done)}>
+    <div className="erp-step-head"><span className="erp-step-number">{number}</span><h2>{title}</h2>{badge}</div>
+    {children}
+  </li>;
+}
+
+function Blueprint({blueprint}) {
+  return <div className="agb-blueprint">
+    <p>{blueprint.summary}</p>
+    {blueprint.preview && <p className="erp-muted"><Badge tone="ai">Preview</Badge> No ready-made capability matches this request yet, so this agent drafts and advises only. It takes no action.</p>}
+    <ol className="agb-pipeline" aria-label="What the agent does">
+      {blueprint.steps.map((s, i) => <li key={i} data-kind={s.kind}>
+        <span aria-hidden="true">{STEP_ICON[s.kind] || '•'}</span><strong>{s.title}</strong><small>{s.detail}</small>
+      </li>)}
+    </ol>
+    <div className="agb-columns">
+      <section><h3>Reads from</h3><ul>{blueprint.sources.map(s => <li key={s}>{s}</li>)}</ul></section>
+      <section><h3>Guardrails</h3><ul>{blueprint.guardrails.map(g => <li key={g}>{g}</li>)}</ul></section>
+      <section><h3>Settings understood from your request</h3><dl className="erp-plan-facts">
+        <div><dt>Runs</dt><dd>{blueprint.schedule_label}</dd></div>
+        {blueprint.settings.due_within_days != null && <div><dt>Looks ahead</dt><dd>{blueprint.settings.due_within_days} days</dd></div>}
+        {blueprint.settings.categories && <div><dt>Bill types</dt><dd>{blueprint.settings.categories.length === 6 ? 'All' : blueprint.settings.categories.join(', ')}</dd></div>}
+        {blueprint.settings.auto_approve_limit && <div><dt>Autopilot</dt><dd>Acts on its own up to {inr(blueprint.settings.auto_approve_limit)} per item</dd></div>}
+        {'per_item_limit' in blueprint.settings && <div><dt>Amount limit</dt><dd>{blueprint.settings.per_item_limit ? inr(blueprint.settings.per_item_limit) + ' per item' : 'None set'}</dd></div>}
+        {blueprint.settings.escalate_after_days != null && <div><dt>Escalate after</dt><dd>{blueprint.settings.escalate_after_days} days overdue</dd></div>}
+        <div><dt>Mode</dt><dd>Sandbox: no real money or messages</dd></div>
+      </dl></section>
+    </div>
+  </div>;
+}
+
+function Channels({agent}) {
+  return <ul className="agb-channels" aria-label="Where this agent runs">
+    {agent.channels.map(c => <li key={c.channel}><strong>{c.label}</strong><span>{c.detail}</span>{c.path && <code>{c.path}</code>}</li>)}
+  </ul>;
+}
+
+function Autopilot({agent, busy, onSave}) {
+  const current = agent.blueprint?.settings?.auto_approve_limit || 0;
+  const [value, setValue] = useState(current ? String(current) : '');
+  useEffect(() => setValue(current ? String(current) : ''), [agent.id, current]);
+  return <form className="agb-autopilot" onSubmit={e => { e.preventDefault(); onSave(Number(value) || null); }}>
+    <div><strong>Autopilot {current ? <Badge tone="good">On</Badge> : <Badge tone="info">Off</Badge>}</strong>
+      <small>The agent runs on its schedule and acts on routine, non-urgent items up to this amount by itself, then reports. Everything else still waits for your approval.</small></div>
+    <label><span>Up to ₹ per item</span><input type="number" min="0" step="1000" inputMode="numeric" value={value} placeholder="Off" onChange={e => setValue(e.target.value)} /></label>
+    <button type="submit" disabled={Boolean(busy)}>{busy === 'autopilot' ? 'Saving…' : 'Save'}</button>
+    {current > 0 && <button type="button" disabled={Boolean(busy)} onClick={() => onSave(null)}>Turn off</button>}
+  </form>;
+}
+
+function ForecastChart({weeks}) {
+  const high = Math.max(...weeks.map(w => w.close), 0);
+  const low = Math.min(...weeks.map(w => w.close), 0);
+  const span = (high - low) || 1;
+  const inr = v => (v < 0 ? '-' : '') + '₹' + (Math.abs(v) / 1e5).toFixed(1) + 'L';
+  return <figure className="agb-forecast">
+    <figcaption>Cash balance, next 13 weeks <span>{inr(high)} high · {inr(low)} low</span></figcaption>
+    <div className="agb-forecast-bars" role="list">
+      {weeks.map(w => <div key={w.week} role="listitem" className="agb-forecast-col" data-negative={w.close < 0}
+        title={`Week of ${w.week}: in ${inr(w.in)}, out ${inr(w.out)}, closing ${inr(w.close)}`}>
+        <div className="agb-forecast-track">
+          <span className="agb-forecast-bar" style={{
+            top: ((high - Math.max(w.close, 0)) / span * 100) + '%',
+            height: Math.max(1.5, Math.abs(w.close) / span * 100) + '%'}} />
+          <span className="agb-forecast-zero" style={{top: (high / span * 100) + '%'}} />
+        </div>
+        <small>{w.week.slice(5)}</small>
+        <span className="visually-hidden">Week of {w.week}: closing {inr(w.close)}</span>
+      </div>)}
+    </div>
+  </figure>;
+}
+
+function RunView({run, canManage, busy, onDecide}) {
+  const actionable = run.items.filter(i => i.recommendation === 'act');
+  const [picked, setPicked] = useState(() => new Set(actionable.map(i => i.id)));
+  const [overrides, setOverrides] = useState(() => new Set());
+  useEffect(() => { setPicked(new Set(run.items.filter(i => i.recommendation === 'act').map(i => i.id))); setOverrides(new Set()); }, [run.id]);
+  const open = run.status === 'awaiting_approval';
+  const toggle = (set, setter, id) => { const next = new Set(set); next.has(id) ? next.delete(id) : next.add(id); setter(next); };
+  const chosen = run.items.filter(i => picked.has(i.id) || overrides.has(i.id));
+  const total = chosen.reduce((sum, i) => sum + (i.amount || 0), 0);
+  const [label, tone] = RUN_LABEL[run.status] || [run.status, 'info'];
+  return <div className="agb-run">
+    <div className="erp-summary-head"><p>{run.summary}</p><Badge tone={tone}>{label}</Badge></div>
+    {Array.isArray(run.totals?.forecast) && <ForecastChart weeks={run.totals.forecast} />}
+    <div className="erp-table-scroll"><table className="erp-table agb-items">
+      <thead><tr><th scope="col"><span className="visually-hidden">Select</span></th><th scope="col">Item</th><th scope="col">Source</th><th scope="col">When</th><th scope="col" className="num">Amount</th><th scope="col">Checks</th>{!open && <th scope="col">Outcome</th>}</tr></thead>
+      <tbody>{run.items.map(item => <tr key={item.id} data-hold={item.recommendation === 'hold'}>
+        <td>{item.recommendation === 'auto' ? <Badge tone="good">Autopilot</Badge> : open && canManage && (item.recommendation === 'act'
+          ? <input type="checkbox" aria-label={`Approve ${item.title}`} checked={picked.has(item.id)} onChange={() => toggle(picked, setPicked, item.id)} />
+          : item.overridable ? <input type="checkbox" aria-label={`Approve ${item.title} over the limit`} checked={overrides.has(item.id)} onChange={() => toggle(overrides, setOverrides, item.id)} /> : null)}</td>
+        <td><strong>{item.title}</strong><small>{item.subtitle}</small>{item.draft && <details><summary>Draft</summary><p className="agb-draft">{item.draft}</p>{item.to && <small>To: {item.to}</small>}</details>}</td>
+        <td>{item.source}</td>
+        <td><span data-priority={item.priority}>{item.due_label}</span></td>
+        <td className="num">{inr(item.amount)}</td>
+        <td>{item.recommendation === 'hold'
+          ? <><Badge tone={item.overridable ? 'warn' : 'bad'}>{item.overridable ? 'Needs your call' : 'Held'}</Badge><small>{item.reasons.join('; ')}</small></>
+          : <small>{item.checks.join(' · ') || 'Ready'}</small>}</td>
+        {!open && <td>{item.outcome ? <><span>{item.outcome.status}</span>{item.outcome.confirmation && <code>{item.outcome.confirmation}</code>}</> : '—'}</td>}
+      </tr>)}</tbody>
+    </table></div>
+    {open && (canManage ? <div className="erp-approve-row agb-approve">
+      <p><strong>{chosen.length}</strong> selected · <strong>{inr(total)}</strong>{overrides.size > 0 && <> · {overrides.size} over your limit</>}</p>
+      <button type="button" className="erp-primary" disabled={!chosen.length || Boolean(busy)}
+        onClick={() => onDecide({approve: chosen.map(i => i.id), override: [...overrides]})}>{busy === 'decide' ? 'Approving…' : `Approve ${chosen.length} selected · ${run.action || 'act'} (sandbox)`}</button>
+      <button type="button" disabled={Boolean(busy)} onClick={() => onDecide({reject: true})}>Reject run</button>
+    </div> : <p className="erp-muted">An owner or admin approves this run in the workspace.</p>)}
+    {run.status === 'completed' && run.actions?.length > 0 && <p className="erp-muted">{run.actions.length} actions completed in the Aadhi sandbox. No real money moved and no message left the platform.</p>}
+  </div>;
+}
+
+function Tower({tower, canManage, busy, onStatus, onRetire, onOpen}) {
+  if (!tower) return null;
+  const t = tower.totals;
+  const tiles = [['Agents', t.agents, `${t.active} active · ${t.paused} paused`, 'info'], ['Awaiting approval', t.pending_approvals, 'Runs waiting for a decision', t.pending_approvals ? 'warn' : 'good'],
+    ['Runs', t.runs, 'All triggers', 'info'], ['Actioned (sandbox)', inr(t.actioned_value), `${t.actions} approved actions`, 'good']];
+  return <section className="erp-history agb-tower" aria-labelledby="agb-tower-title">
+    <div className="erp-section-head"><h2 id="agb-tower-title">Agent Tower</h2><a data-page href="/control-tower">Organization stop and Control Tower</a></div>
+    {tower.automation_stopped && <p role="alert" className="erp-error">Automation is stopped for this organization. No agent can run or act until it is resumed in the Control Tower.</p>}
+    <div className="erp-kpis">{tiles.map(([title, value, note, tone]) => <article key={title} data-tone={tone}><p>{title}</p><strong>{value}</strong><small>{note}</small></article>)}</div>
+    {tower.agents.length > 0 && <div className="erp-table-scroll"><table className="erp-table">
+      <thead><tr><th scope="col">Agent</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Schedule</th><th scope="col">Last run</th><th scope="col" className="num">Pending</th><th scope="col" className="num">Actioned</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>{tower.agents.map(a => <tr key={a.id}>
+        <td><button type="button" className="erp-link-button" onClick={() => onOpen(a.id)}>{a.name}</button></td>
+        <td>{TEMPLATE_LABEL[a.template] || a.template}</td>
+        <td><Badge tone={a.status === 'active' ? 'good' : 'warn'}>{a.status === 'active' ? 'Active' : 'Paused'}</Badge></td>
+        <td>{a.schedule_label}{a.next_run_at && a.status === 'active' ? <small>Next {when(a.next_run_at)}</small> : null}</td>
+        <td>{when(a.last_run_at)}</td>
+        <td className="num">{a.pending_approvals}</td>
+        <td className="num">{inr(a.actioned_value)}</td>
+        <td className="agb-actions">{canManage && <>
+          <button type="button" disabled={Boolean(busy)} onClick={() => onStatus(a, a.status === 'active' ? 'paused' : 'active')}>{a.status === 'active' ? 'Pause' : 'Resume'}</button>
+          <button type="button" disabled={Boolean(busy)} onClick={() => onRetire(a)}>Retire</button>
+        </>}</td>
+      </tr>)}</tbody>
+    </table></div>}
+    {tower.events.length > 0 && <details className="agb-audit"><summary>Audit log ({tower.events.length} latest)</summary><ul>
+      {tower.events.map((e, i) => <li key={i}><time>{when(e.created_at)}</time><strong>{EVENT_LABEL[e.action] || e.action}</strong><span>{e.agent_name || ''}</span><small>{e.channel}{e.detail ? ' · ' + e.detail : ''}</small></li>)}
+    </ul></details>}
+  </section>;
+}
+
+export function AgentBuilder() {
+  const [ready, setReady] = useState(false);
+  const [tenant, setTenant] = useState('');
+  const [examples, setExamples] = useState([]);
+  const [purpose, setPurpose] = useState('');
+  const [blueprint, setBlueprint] = useState(null);
+  const [name, setName] = useState('');
+  const [agents, setAgents] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [runs, setRuns] = useState([]);
+  const [run, setRun] = useState(null);
+  const [tower, setTower] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const role = ready ? session()?.role() : '';
+  const canManage = role === 'owner' || role === 'admin';
+  const base = 'tenants/' + encodeURIComponent(tenant);
+  const agent = agents.find(a => a.id === selected);
+
+  useEffect(() => {
+    const sync = () => {
+      const signedIn = Boolean(session()?.signedIn());
+      setReady(signedIn);
+      setTenant(signedIn ? session().tenant() : '');
+    };
+    sync();
+    document.addEventListener('aadhi-session', sync);
+    document.addEventListener('aadhi-tenant', sync);
+    let list = [];
+    const pickExample = () => {
+      const wanted = new URLSearchParams(location.search).get('example');
+      const found = wanted && list.find(e => e.template === wanted);
+      if (found && location.pathname === '/agent-builder') { setPurpose(found.text); setBlueprint(null); }
+    };
+    fetch('/api/agent-builder/examples').then(r => r.json()).then(data => {
+      list = data; setExamples(data); setPurpose(p => p || data[0]?.text || ''); pickExample();
+    }).catch(() => {});
+    document.addEventListener('aadhi-route', pickExample);
+    return () => { document.removeEventListener('aadhi-session', sync); document.removeEventListener('aadhi-tenant', sync); document.removeEventListener('aadhi-route', pickExample); };
+  }, []);
+
+  const refresh = useCallback(async (keep) => {
+    if (!tenant) return;
+    try {
+      const [list, t] = await Promise.all([session().api(base + '/custom-agents'), session().api(base + '/custom-agents/tower')]);
+      setAgents(list); setTower(t);
+      const wanted = keep || new URLSearchParams(location.search).get('agent');
+      if (wanted && list.some(a => a.id === wanted)) setSelected(wanted);
+    } catch (e) { setError(e.message); }
+  }, [tenant]);
+  useEffect(() => { setSelected(null); setRun(null); setBlueprint(null); refresh(); }, [refresh]);
+
+  const loadRuns = useCallback(async () => {
+    if (!selected) { setRuns([]); return; }
+    try {
+      const list = await session().api(`${base}/custom-agents/runs?agent=${encodeURIComponent(selected)}`);
+      setRuns(list);
+      if (list[0]) setRun(await session().api(`${base}/custom-agents/runs/${list[0].id}`)); else setRun(null);
+    } catch (e) { setError(e.message); }
+  }, [selected, tenant]);
+  useEffect(() => { loadRuns(); }, [loadRuns]);
+
+  async function designAgent(event) {
+    event.preventDefault();
+    setBusy('design'); setError('');
+    try { const b = await session().api('agent-builder/design', 'POST', {purpose}); setBlueprint(b); setName(b.name); }
+    catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
+  async function deploy() {
+    setBusy('deploy'); setError('');
+    try {
+      const created = await session().api(base + '/custom-agents', 'POST', {purpose, name, schedule: blueprint.schedule, settings: blueprint.settings});
+      setBlueprint(null); await refresh(created.id); setSelected(created.id);
+      history.replaceState(null, '', '/agent-builder?agent=' + created.id);
+    } catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
+  async function runNow() {
+    setBusy('run'); setError('');
+    try { const r = await session().api(`${base}/custom-agents/${selected}/runs`, 'POST'); setRun(r); await Promise.all([loadRunsQuiet(), refresh(selected)]); }
+    catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+  async function loadRunsQuiet() { setRuns(await session().api(`${base}/custom-agents/runs?agent=${encodeURIComponent(selected)}`)); }
+
+  async function decide(body) {
+    setBusy('decide'); setError('');
+    try { setRun(await session().api(`${base}/custom-agents/runs/${run.id}/decision`, 'POST', body)); await Promise.all([loadRunsQuiet(), refresh(selected)]); }
+    catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
+  async function setStatus(a, status) {
+    setBusy('status'); setError('');
+    try { await session().api(`${base}/custom-agents/${a.id}`, 'PATCH', {status}); await refresh(selected); }
+    catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
+  async function saveAutopilot(limit) {
+    setBusy('autopilot'); setError('');
+    try { await session().api(`${base}/custom-agents/${selected}`, 'PATCH', {settings: {auto_approve_limit: limit}}); await refresh(selected); }
+    catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
+  async function retireAgent(a) {
+    if (!confirm(`Retire ${a.name}? Its pending runs are cancelled. Its history stays in the audit log.`)) return;
+    setBusy('retire'); setError('');
+    try { await session().api(`${base}/custom-agents/${a.id}`, 'DELETE'); if (selected === a.id) { setSelected(null); setRun(null); } await refresh(); }
+    catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
+  async function openRun(id) {
+    try { setRun(await session().api(`${base}/custom-agents/runs/${id}`)); } catch (e) { setError(e.message); }
+  }
+
+  if (!ready) return <div className="erp-hero"><div><h1>Agent Builder</h1><p>Sign in to build your own agents.</p><a className="cta" data-page href="/workspace">Sign in</a></div></div>;
+
+  return <div className="erp agb">
+    <div className="erp-hero">
+      <div>
+        <p className="erp-eyebrow">Build · Your own agents</p>
+        <h1>Agent Builder</h1>
+        <p>Describe the agent you need in your own words. Aadhi designs it, shows you exactly what it will do, and deploys it to your workspace, desktop, phone, API and AI assistants. It prepares the work; you approve it.</p>
+      </div>
+      <ul className="erp-trust">
+        <li><Badge tone="info">Approval gate</Badge>Nothing happens until you approve the items</li>
+        <li><Badge tone="good">Sandbox</Badge>No real money moves and no message leaves Aadhi</li>
+        <li><Badge tone="good">Governed</Badge>Every agent is in the Agent Tower and audit log</li>
+      </ul>
+    </div>
+    {error && <p role="alert" className="erp-error">{error}</p>}
+
+    <ol className="erp-steps">
+      <Step number="1" title="Describe the agent you need" done={Boolean(blueprint || agent)}>
+        <div className="erp-chips" role="group" aria-label="Start from an example">
+          {examples.map(e => <button type="button" key={e.title} aria-pressed={purpose === e.text} onClick={() => { setPurpose(e.text); setBlueprint(null); }}>{e.title}</button>)}
+        </div>
+        <form className="erp-ask" onSubmit={designAgent}>
+          <label htmlFor="agb-purpose">What should the agent do?</label>
+          <textarea id="agb-purpose" rows={4} required minLength={10} maxLength={2000} value={purpose} onChange={e => setPurpose(e.target.value)}
+            placeholder="e.g. Pay all our bills before they are due and hold anything over ₹2 lakh for me" />
+          <button type="submit" className="erp-primary" disabled={busy === 'design'}>{busy === 'design' ? 'Designing…' : 'Design my agent'}</button>
+        </form>
+      </Step>
+
+      {blueprint && <Step number="2" title="Review and deploy" badge={<Badge tone={blueprint.preview ? 'ai' : 'info'}>{TEMPLATE_LABEL[blueprint.template]}</Badge>}>
+        <label className="agb-name">Agent name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
+        <Blueprint blueprint={blueprint} />
+        {canManage ? <div className="erp-row"><button type="button" className="erp-primary" onClick={deploy} disabled={Boolean(busy) || !name.trim()}>{busy === 'deploy' ? 'Deploying…' : 'Deploy agent'}</button>
+          <span className="erp-muted">Deploys to the workspace, desktop app, mobile, API, MCP and its schedule.</span></div>
+          : <p className="erp-muted">An owner or admin deploys agents.</p>}
+      </Step>}
+
+      {agent && <Step number={blueprint ? '3' : '2'} title={`${agent.name}: run and approve`} badge={<Badge tone={agent.status === 'active' ? 'good' : 'warn'}>{agent.status === 'active' ? 'Deployed' : 'Paused'}</Badge>}>
+        <details className="agb-details"><summary>What this agent does and where it runs</summary><Blueprint blueprint={agent.blueprint} /><h3>Available on</h3><Channels agent={agent} /></details>
+        <div className="erp-row">
+          <button type="button" className="erp-primary" onClick={runNow} disabled={Boolean(busy) || agent.status !== 'active'}>{busy === 'run' ? 'Running…' : 'Run now'}</button>
+          {runs.length > 1 && <label className="agb-runs">Earlier runs<select value={run?.id || ''} onChange={e => openRun(e.target.value)}>
+            {runs.map(r => <option key={r.id} value={r.id}>{when(r.created_at)} · {r.trigger} · {(RUN_LABEL[r.status] || [r.status])[0]}</option>)}
+          </select></label>}
+        </div>
+        {canManage && agent.template !== 'custom' && <Autopilot agent={agent} busy={busy} onSave={saveAutopilot} />}
+        {run ? <RunView run={run} canManage={canManage} busy={busy} onDecide={decide} /> : <p className="erp-muted">No runs yet. Run it now, or let the schedule start it.</p>}
+      </Step>}
+    </ol>
+
+    <Tower tower={tower} canManage={canManage} busy={busy} onStatus={setStatus} onRetire={retireAgent}
+      onOpen={id => { setSelected(id); history.replaceState(null, '', '/agent-builder?agent=' + id); }} />
+  </div>;
+}

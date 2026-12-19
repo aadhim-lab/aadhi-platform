@@ -1,0 +1,169 @@
+# Aadhi platform overview
+
+Aadhi is one agentic platform served from one codebase and one deployment:
+
+| Surface | Where | What it is |
+|---|---|---|
+| Main website | `https://aadhi.io/` (also `https://aadhi.online/`) | Product story, AI Browser downloads (Windows, Android, iPhone soon), pricing, FAQ and demo requests |
+| Marketplace | `https://aadhi.shop/` | Curated catalogue of Aadhi agents, tools and solution packs |
+| Workspace | `https://aadhi.online/workspace` and the pages below | Sign-in, organizations, every agent and tool |
+| MCP server | `https://aadhi.online/mcp` | Aadhi tools for external AI clients (token-scoped) |
+| Published apps | `https://<name>.aadhi.online/` (fallback `https://aadhi.online/sites/<name>/`) | Apps built and published by the App Builder. Custom domains: contact us |
+
+Host routing lives in `services/core/main.py`: requests for `AADHI_SHOP_HOSTS`
+(default `aadhi.shop,www.aadhi.shop`) get the marketplace at `/`, every other
+host gets the public website. All hosts share the same API, so forms and the
+catalogue call `/api/...` on their own origin.
+
+## Workspace map
+
+The left navigation is grouped so a newcomer can find things: Home, Agents, Automate, Operate.
+
+| Group | Page | Path | Purpose |
+|---|---|---|---|
+| Home | Dashboard | `/app` | Get-started checklist, approvals waiting, running/completed/failed counts, connected systems, recent activity, your agents |
+| Agents | Agents in your systems | `/actions` | Connect your own ERP/CRM/portal and have any agent (ERP, CRM, Sales, HR, Procurement) prepare and post records after approval |
+| Agents | ERP Agent | `/erp` | Two tabs: *Work in your own ERP* (post records) and *Review ERP data* (read-only review) |
+| Agents | App Builder | `/builder` | Describe, build, preview, refine and publish business apps |
+| Agents | Agent Builder | `/agent-builder` | Build your own agent |
+| Agents | Agent library | `/agents` | The agent catalogue and what each can run today |
+| Agents | Marketplace | `/marketplace` | Install packages for the organization |
+| Automate | Tasks & schedules | `/tasks` | Pick an agent (or the AI planner), give input, approve, run now or on a schedule |
+| Automate | Application Factory | `/applications` | Source bundles, checks and app templates (open in App Builder) |
+| Automate | Integrations & MCP | `/integrations` | API connectors (SAP, Dynamics, Salesforce, REST, MCP) and MCP tokens |
+| Automate | AI models & plan | `/ai-hub` | Free Aadhi model, Pro/Enterprise premium models via Aadhi, usage today |
+| Operate | Control Tower | `/control-tower` | Approvals from every agent, organization-wide runs and schedules |
+| Operate | Agent Tower | `/agent-tower` | Per-agent readiness, approvals, runs and errors (includes "<agent> · in your systems") |
+| Operate | Execution Monitoring | `/runs` | Every run from every agent: visual step timeline or JSON log, filters, stop and resume |
+| Operate | Team | `/team` | Members, roles and invitations |
+
+The bell in the header shows notifications (approval needed, run finished, records posted, plan requests).
+The AI Browser is not part of the web workspace; it ships as the desktop and Android apps (downloads on aadhi.io).
+
+## Agents in your own systems (`services/core/agent_actions.py`, `webapp_connector.py`)
+
+Generic for any customer system; nothing is specific to one ERP.
+
+1. **Connect once.** The *Your web application (no API needed)* connector (`webapp_forms`) takes the address,
+   a sign-in user and password (encrypted). Aadhi signs in like a browser, follows menu links that look like
+   add/create/new forms and turns every data-entry form into a tool (`submit_<form>`), plus `read_page`.
+   Systems with an API use the REST/MCP/SAP/Dynamics/Salesforce connectors instead.
+2. **Enable writes.** Write tools are off until an owner/admin enables each one.
+3. **Describe the work.** "Create 5 new customers from this week's trade-show contacts in Chennai". The agent
+   prepares records against the form's real fields with the organization's model (rules-based fallback).
+4. **Approve.** Records are editable; approval happens on the page, in Control Tower or on the dashboard.
+5. **Post and notify.** The worker posts each record with fresh CSRF values, reads the system's answer
+   (JSON status or on-page alert) and marks each record succeeded/failed; the batch is
+   succeeded, partial or failed. A notification is sent and the run appears in Execution Monitoring.
+
+Tested against a local fake ERP (`tests/test_agent_actions.py`) and the bdtask Sales ERP demo
+(`saleserplatest.bdtask-demo.com`): sign-in, 17 forms discovered (customers, suppliers, products, employees,
+quotations...). That demo refuses all writes ("This is a demo project. Data modification is not allowed."),
+which Aadhi reports per record.
+
+## Governance model
+
+- **Plans before actions.** Every agent run starts as a plan. Owners and admins
+  approve; members can draft and ask. Nothing executes before approval.
+- **Tenant isolation.** Every API call checks organization membership; data,
+  runs, files, installs and published apps are scoped to the organization.
+- **Audit.** Plans, approvals, runs, step results, dataset fingerprints and
+  requisition approvals are stored and visible in the Control Tower, Agent Tower
+  and Execution Monitoring.
+- **Sandboxed apps.** Published apps are served with a CSP sandbox (no access to
+  the workspace origin, no network calls) and an in-memory storage shim.
+
+## Flagship agents
+
+### ERP Operations Agent (`services/core/erp_agent.py`)
+Read-only review over a tenant dataset (sample company or CSV import):
+three-way invoice match (2% price tolerance, duplicate detection), overdue
+purchase-order lines, reorder suggestions net of incoming supply (rounded to
+reorder multiples), vendor on-time scorecard, stock-count variance, spend by
+category and an AI summary that falls back to a rules-based summary if the
+model is unavailable. Owners/admins can approve suggested requisitions from a
+finished run.
+
+### App Builder & Deploy Agent (`services/core/application_factory.py`, `sites.py`)
+Plan approval, then the model writes an **App Kit spec** (`services/core/app_kit/`): entities, fields,
+realistic sample records and dashboard metrics/charts as JSON. A hand-built runtime (`kit.js`, `kit.css`)
+renders it as a complete app: sidebar navigation, dashboard with KPI cards and bar/donut/line charts,
+sortable/searchable/paginated tables, kanban board, calendar, add/edit forms with validation, detail drawer
+with related records, CSV import/export, JSON backup, dark mode and a phone layout. Small local models write
+reliable JSON, so quality no longer depends on a large model. Change requests edit the spec (sample records are
+kept). `AADHI_FACTORY_MODE=code` restores free-form HTML/CSS/JS generation. Static checks, signed previews,
+versions and publishing to `https://<name>.aadhi.online/` are unchanged.
+
+## Agent addresses (`services/core/agent_hosts.py`)
+
+Every agent in a workspace has its own address: `<workspace>-<agent>.aadhi.online`, for example
+`acme-erp.aadhi.online`, `acme-apps.aadhi.online` or `acme-collections-agent.aadhi.online` for an agent made in
+Agent Builder. The address opens the workspace scoped to that agent: after sign-in it selects the organization
+and goes straight to the agent, with a banner naming the agent and workspace. Teams can bookmark, share,
+monitor and support each agent separately.
+
+- **Why one label (`acme-erp`) and not two (`erp.acme`)**: the existing `*.aadhi.online` DNS record and wildcard
+  certificate cover it, so a new agent or workspace needs no DNS or certificate work. A two-level name would
+  need a wildcard certificate per workspace.
+- **Workspace name**: made from the organization name and unique across Aadhi. Owners and admins can rename it in
+  Agent Tower → Agent addresses; every agent address moves with it.
+- **No clashes**: agent addresses and published app addresses share one namespace and are checked against each other.
+- **Privacy**: the public lookup (`GET /api/agent-host`) returns the agent and workspace names only; the
+  organization id is returned only to signed-in members.
+- **Routing**: nginx sends `*.aadhi.online` to the platform first; the platform serves agent addresses and published
+  apps, and anything else falls back to the existing customer sites.
+
+## Autonomous agents and autopilot (`services/core/agent_builder.py`, `agent_templates_more.py`)
+
+Agents built in Agent Builder run on their own schedule end to end: read their sources, check, plan, then stop only
+for approval before acting, and report back with a notification. **Autopilot** (optional, per agent) lets the agent
+act on routine, non-urgent items up to a limit by itself; urgent or held items and anything above the limit still
+wait for an owner or admin. Set it in plain language ("automatically send reminders under ₹1 lakh") or on the agent.
+Every autopilot action is recorded as approved by `policy:autopilot` in the audit log.
+
+Ready-made agents: Bill Payment, Collections, Reorder, Spend Audit, **GST & Compliance** (statutory calendar,
+GSTR-2B reconciliation), **Cash Flow** (13-week forecast with shortfall warning), **Sales Follow-up**,
+**Customer Support** (triage, response-time tracking, reply drafts) and **Payroll Check**. They run on the Aadhi
+sandbox data until the organization's systems are connected.
+
+## Marketplace (`services/core/marketplace.py`)
+Aadhi-managed packages only. `available` packages install to the organization
+(owner/admin, idempotent) and open the matching workspace page. `preview`
+packages collect early-access requests (validated, honeypot-protected, rate
+limited to 5 per client per 10 minutes). Owners can read requests at
+`GET /api/tenants/{tenant}/access-requests`.
+
+## Agent Tower (`services/core/agent_tower.py`)
+Combines the catalogue, the runtime registry, tenant plans, the execution queue
+and marketplace installs into one row per agent: health (needs attention,
+awaiting approval, running, ready, planned), approvals waiting, runs by status,
+success rate, last activity and last error. No figures are estimated.
+
+## Models and plans (`services/core/ai_gateway.py`, `ai_plans.py`)
+`ai_gateway.py` routes to local Ollama (default `qwen3:8b`, hosted by Aadhi on VPS2), OpenAI-compatible
+endpoints or Claude through the official Anthropic SDK (streaming, server-side refusal fallback). Routes are
+configured with `AADHI_AI_ROUTES`.
+
+Every organization starts on **Aadhi Free** (the Aadhi-hosted open model). **Aadhi Pro** and **Enterprise**
+are requested from *AI models & plan* (`POST /api/tenants/{t}/ai-plan/requests`, owner/admin; notifies the
+organization) and switched on by the operator (`ai_plans.set_plan`). For paid organizations, App Builder,
+Application Factory and agents preparing records use `AADHI_PREMIUM_MODEL` (a route alias, e.g. Claude) when
+that route and its key are configured; otherwise they stay on the default model. Claude and ChatGPT have no
+free API tier, which is why premium models come with a paid package.
+
+## Key API endpoints
+
+- `GET /api/agent-host` · `GET /api/tenants/{t}/agent-hosts` · `PUT /api/tenants/{t}/agent-hosts/workspace` (agent addresses)
+
+
+| Area | Endpoints |
+|---|---|
+| Marketplace | `GET /api/marketplace/packages`, `GET/POST/DELETE /api/tenants/{t}/marketplace/installs/{package}` |
+| Requests | `POST /api/access-requests`, `GET /api/tenants/{t}/access-requests` |
+| Agent Tower | `GET /api/tenants/{t}/agent-tower` |
+| ERP | `/api/tenants/{t}/erp/datasets[/sample|/{id}]`, `/erp/requisitions`, `/erp/runs/{run}/requisitions` |
+| Sites | `/api/tenants/{t}/sites`, `/artifacts/{a}/preview-token`, `/sites/{slug}/` |
+| Agents in your systems | `GET /api/agent-actions/agents`, `/api/tenants/{t}/agent-actions[/targets|/{id}|/{id}/records]` |
+| Approvals, activity, notifications | `GET /api/tenants/{t}/approvals`, `POST /approvals/{kind}/{id}`, `GET /activity`, `GET /notifications`, `POST /notifications/read` |
+| AI plan | `GET /api/tenants/{t}/ai-plan`, `POST /ai-plan/requests` |
+| Connectors & MCP | see [integrations-and-mcp.md](integrations-and-mcp.md) |

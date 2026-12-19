@@ -1,5 +1,6 @@
 """Single-worker preview queue; handlers must be side-effect-free."""
 import json
+import os
 import math
 import statistics
 import time
@@ -59,8 +60,12 @@ def forecast(task):
     slope,intercept=statistics.linear_regression(range(len(values)),values)
     return {"scope":"linear_trend_baseline","history_count":len(values),"forecast":[intercept+slope*i for i in range(len(values),len(values)+periods)],"slope":slope}
 
+def erp_task(task):
+    from .erp_agent import is_review_task, operations_review
+    return operations_review(task) if is_review_task(task) else erp_preview(task)
+
 def factory():
-    return AgentFactory([Capability("26",crm_preview), Capability("27",erp_preview), Capability("29",invoice_three_way_match), Capability("30",inventory_reconciliation), Capability("31",purchase_order_receipts), Capability("57",forecast), Capability("55",transform_records), Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
+    return AgentFactory([Capability("26",crm_preview), Capability("27",erp_task), Capability("29",invoice_three_way_match), Capability("30",inventory_reconciliation), Capability("31",purchase_order_receipts), Capability("57",forecast), Capability("55",transform_records), Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
 
 def initialize():
     with connection() as db:
@@ -72,6 +77,13 @@ def initialize():
         attempts INTEGER NOT NULL DEFAULT 0, available_at REAL NOT NULL,
         lease_until REAL, lease_token TEXT, results TEXT NOT NULL DEFAULT '[]',
         error TEXT)""")
+        if os.environ.get("AADHI_DATABASE_URL"):
+            columns={r["column_name"] for r in db.execute("SELECT column_name FROM information_schema.columns WHERE table_name='execution_queue'")}
+        else:
+            columns={r[1] for r in db.execute("PRAGMA table_info(execution_queue)")}
+        for column in ("enqueued_at","finished_at"):
+            if column not in columns:
+                db.execute(f"ALTER TABLE execution_queue ADD COLUMN {column} BIGINT")
 
 def enqueue(uid,tenant,pid,registry=None):
     registry=registry or factory()
@@ -91,7 +103,7 @@ def enqueue(uid,tenant,pid,registry=None):
         if existing:
             return dict(existing)
         rid=str(uuid.uuid4())
-        db.execute("INSERT INTO execution_queue(id,plan_id,tenant_id,body,available_at) VALUES (?,?,?,?,?)",(rid,pid,tenant,json.dumps(body),time.time()))
+        db.execute("INSERT INTO execution_queue(id,plan_id,tenant_id,body,available_at,enqueued_at) VALUES (?,?,?,?,?,?)",(rid,pid,tenant,json.dumps(body),time.time(),int(time.time()*1000)))
         return {"id":rid,"status":"queued"}
 
 def claim():
@@ -138,7 +150,12 @@ def run_once(registry=None):
     try:
         body=json.loads(row["body"])
         previous=json.loads(row["results"])
-        result=registry.execute_step(resolve_task(body,row["step"],previous),row["step"])
+        from .erp_agent import current_tenant
+        scope=current_tenant.set(row["tenant_id"])
+        try:
+            result=registry.execute_step(resolve_task(body,row["step"],previous),row["step"])
+        finally:
+            current_tenant.reset(scope)
         results=previous+[result]
         encoded=json.dumps(results)
         if len(encoded)>2_000_000:
@@ -146,11 +163,11 @@ def run_once(registry=None):
         step=row["step"]+1
         status="succeeded" if step==len(body["steps"]) else "queued"
         with connection() as db:
-            db.execute("UPDATE execution_queue SET status=?,step=?,results=?,attempts=0,available_at=?,lease_until=NULL,lease_token=NULL,error=NULL WHERE id=? AND lease_token=? AND status='running'",(status,step,encoded,time.time(),row["id"],row["lease_token"]))
+            db.execute("UPDATE execution_queue SET status=?,step=?,results=?,attempts=0,available_at=?,lease_until=NULL,lease_token=NULL,error=NULL,finished_at=? WHERE id=? AND lease_token=? AND status='running'",(status,step,encoded,time.time(),int(time.time()*1000) if status=="succeeded" else None,row["id"],row["lease_token"]))
     except Exception:
         status="failed" if row["attempts"]>=3 else "queued"
         with connection() as db:
-            db.execute("UPDATE execution_queue SET status=?,available_at=?,lease_until=NULL,lease_token=NULL,error='Capability execution failed' WHERE id=? AND lease_token=?",(status,time.time()+min(60,2**row["attempts"]),row["id"],row["lease_token"]))
+            db.execute("UPDATE execution_queue SET status=?,available_at=?,lease_until=NULL,lease_token=NULL,error='Capability execution failed',finished_at=? WHERE id=? AND lease_token=?",(status,time.time()+min(60,2**row["attempts"]),int(time.time()*1000) if status=="failed" else None,row["id"],row["lease_token"]))
     return True
 
 def list_runs(uid,tenant,*,status=None):
@@ -180,3 +197,11 @@ def control(uid,tenant,action,rid=None):
         else:
             raise ValueError("Invalid action")
     return {"action":action}
+
+def get_run(uid,tenant,rid):
+    with connection() as db:
+        require_membership(db,uid,tenant)
+        row=db.execute("SELECT id,plan_id,status,step,attempts,error,results FROM execution_queue WHERE tenant_id=? AND id=?",(tenant,rid)).fetchone()
+    if not row:
+        raise LookupError("Run not found")
+    return {**dict(row),"results":json.loads(row["results"])}

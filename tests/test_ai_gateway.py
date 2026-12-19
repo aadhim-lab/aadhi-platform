@@ -139,6 +139,13 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(report["results"],[])
         self.assertIsNone(report["median_ms"])
 
+    def test_ollama_context_window_is_configurable(self):
+        self.assertEqual(generate([]),"Fixture answer")
+        self.assertNotIn("options",self.requests[0][1])
+        with patch.dict("os.environ",{"AADHI_OLLAMA_NUM_CTX":"16384"}):
+            generate([])
+        self.assertEqual(self.requests[1][1]["options"],{"num_ctx":16384})
+
     def test_default_ollama_thinking_can_be_disabled(self):
         with patch.dict("os.environ",{"AADHI_OLLAMA_THINK":"false"}):
             self.assertEqual(generate([]),"Fixture answer")

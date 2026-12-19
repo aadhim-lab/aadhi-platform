@@ -21,7 +21,7 @@ async function apiResponse(path,method='GET',body){
  if(token)headers.Authorization='Bearer '+token;
  if(body!==undefined)headers['Content-Type']='application/json';
  const r=await fetch('/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
- if(r.status===422||r.status===502){
+ if([400,404,409,422,429,502].includes(r.status)){
   const error=await r.json().catch(()=>null);
   if(typeof error?.detail==='string')throw Error(error.detail);
  }
@@ -32,9 +32,11 @@ async function api(path,method='GET',body){
  const response=await apiResponse(path,method,body);
  return response.status===204?null:response.json();
 }
-function reset(){generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+window.aadhiSession={api:(path,method,body)=>api(path,method,body),tenant:()=>$('tenant').value,role:()=>$('tenant').selectedOptions[0]?.dataset.role||'',signedIn:()=>Boolean(token)};
+function reset(){try{sessionStorage.removeItem('aadhi-session-token');}catch{}document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:null}));generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to your organization’s workspace.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
+ document.dispatchEvent(new Event('aadhi-tenant'));
  for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
  if(!tenant)return;
  $('workspace-summary-metrics').replaceChildren();
@@ -45,6 +47,7 @@ async function refresh(){
  const updateOverview=refreshOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
  const canManage=['owner','admin'].includes(role);
+ document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:{tenant,role,api,current:()=>g===generation}}));
  if(canManage)teamPanel(tenant,g,role==='owner');
  const schedules=schedulePanel(tenant,g,canManage,updateOverview);
  const applications=applicationPanel(tenant,g,updateOverview,canManage);
@@ -1128,7 +1131,7 @@ function controlPanel(tenant,g){
    const breakdown=document.createElement('div');breakdown.className='tower-breakdown';breakdown.append(chart,runGrid);
    distribution.append(distributionTitle,breakdown);
    const grid=document.createElement('div');grid.className='control-metrics';
-   for(const [key,label] of Object.entries({jobs:'Requests',plans:'Plans',schedules:'Schedules',artifacts:'Applications',browser_sessions:'Browser sessions (all)'})){
+   for(const [key,label] of Object.entries({jobs:'Requests',plans:'Plans',schedules:'Schedules',artifacts:'Applications'})){
     const metric=document.createElement('article');const number=document.createElement('strong');number.textContent=String(data.counts[key]);const caption=document.createElement('p');caption.textContent=label;metric.append(number,caption);grid.append(metric);
    }
    const execution=document.createElement('div');execution.className='tower-execution';execution.append(distribution,performance);
@@ -1199,7 +1202,14 @@ function controlPanel(tenant,g){
    const recentList=document.createElement('ul');
    renderRecentRuns(recentList);
    recentPanel.append(recentTitle,recentList);
-   details.append(activity,approvals,recentPanel);output.append(details,execution);
+   const built=data.built_agents||{total:0,active:0,paused:0,pending_approvals:0};
+   const builtPanel=document.createElement('section');builtPanel.className='tower-recent tower-built-agents';
+   const builtTitle=document.createElement('h4');builtTitle.textContent='Built agents';
+   const builtText=document.createElement('p');
+   builtText.textContent=built.total?built.total+' agents ('+built.active+' active, '+built.paused+' paused). '+built.pending_approvals+' runs awaiting approval.':'No agents built yet.';
+   const builtLink=document.createElement('a');builtLink.href='/agent-builder';builtLink.dataset.page='';builtLink.textContent=built.total?'Open the Agent Tower':'Build an agent';
+   builtPanel.append(builtTitle,builtText,builtLink);
+   details.append(activity,approvals,recentPanel,builtPanel);output.append(details,execution);
    const operations=document.createElement('div');operations.className='tower-details tower-operations';
    operations.append(schedulePanel,usagePanel);output.append(operations);
    live.textContent='Last updated '+new Intl.DateTimeFormat(undefined,{timeStyle:'short'}).format(new Date());
@@ -1422,10 +1432,18 @@ document.addEventListener('aadhi-agent-draft',event=>{
 });
 form('register',async body=>{
  await api('register','POST',body);
- const login=$('login');
- login.elements.email.value=body.email;
- login.elements.password.focus();
- status.textContent='Account created. Sign in to continue.';
+ // Sign the new owner straight in instead of asking for the password again.
+ try{
+  const result=await api('login','POST',{email:body.email,password:body.password});token=result.access_token;
+  try{sessionStorage.setItem(sessionKey,token);}catch{}
+  await openSession(false);
+  if(location.pathname==='/workspace'&&!location.search.includes('install'))window.aadhiNavigate?.('/app');
+ }catch{
+  const login=$('login');
+  login.elements.email.value=body.email;
+  login.elements.password.focus();
+  status.textContent='Account created. Sign in to continue.';
+ }
 });
 async function loadOrganizations(selected){
  const me=await api('me');
@@ -1446,11 +1464,24 @@ form('join-team',async body=>{
  $('tenant').focus();
  await refresh();
 });
+const sessionKey='aadhi-session-token';
+async function openSession(focus){
+ await loadOrganizations();
+ $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='Signed in. Tasks are saved as drafts.';if(focus)$('tenant').focus();await refresh();
+}
 form('login',async body=>{
  const result=await api('login','POST',body);token=result.access_token;
- try{await loadOrganizations();
- $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='Signed in. Tasks are saved as drafts.';$('tenant').focus();await refresh();}catch(err){reset();throw err;}
+ try{sessionStorage.setItem(sessionKey,token);}catch{}
+ try{await openSession(true);}catch(err){reset();throw err;}
+ if(location.pathname==='/workspace'&&!location.search.includes('install'))window.aadhiNavigate?.('/app');
 });
+// Keep the sign-in for this browser tab across reloads and direct links (cleared on sign-out or expiry).
+(async()=>{
+ let saved=null;try{saved=sessionStorage.getItem(sessionKey);}catch{}
+ if(!saved||token)return;
+ token=saved;
+ try{await openSession(false);}catch{reset();}
+})();
 form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');const draft=await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);
  if(selectedAgent)draftAgents.set(draft.id,selectedAgent);
  selectedAgent='';$('draft-agent').textContent='';$('description').placeholder='Describe the work you want to do';await refresh();});
@@ -1460,10 +1491,10 @@ $('logout').addEventListener('click',async()=>{try{await api('logout','POST');re
 const factoryPage=document.querySelector('#application-page');
 const factorySections=factoryPage.querySelectorAll('.factory-navigation [data-factory-section]');
 const factoryTemplates={
- CRM:'Plan a CRM application for accounts, contacts, leads, opportunities, and pipeline reporting. Define roles and acceptance criteria.',
- ERP:'Plan an ERP application for purchasing, inventory, orders, and financial reporting. Define roles, approvals, and acceptance criteria.',
- Helpdesk:'Plan a helpdesk application for service requests, ticket assignment, SLA tracking, and knowledge articles. Define roles and acceptance criteria.',
- Analytics:'Plan an analytics application for data imports, dashboards, and scheduled reporting. Define data sources, roles, and acceptance criteria.',
+ CRM:['SalesDesk CRM','A sales CRM: companies with industry and city, contacts linked to companies, leads with source and status, opportunities with value, stage (lead, qualified, proposal, negotiation, won, lost) and expected close date on a kanban board, activities (calls, meetings, emails) with due dates, and a dashboard of pipeline value, win rate and deals closing this month.'],
+ ERP:['OpsCore ERP','An ERP for a small manufacturer: suppliers, items with SKU, category, unit cost and reorder level, purchase orders with supplier, amount, status (draft, approved, received, closed) and due date, sales orders with customer, amount and status, invoices with due date and payment status, and a dashboard of stock value, open purchase orders, receivables and orders by month.'],
+ Helpdesk:['ServiceHub','A helpdesk: customers, tickets with subject, priority (low, medium, high, urgent), status (new, open, waiting, resolved), assigned agent, SLA due date and channel on a kanban board, agents with team, knowledge articles with category, and a dashboard of open tickets, SLA breaches and tickets by priority.'],
+ Analytics:['InsightBoard','A business analytics app: data sources with type and refresh schedule, KPIs with target, actual and owner, monthly results per KPI with month and value, reports with audience and frequency, and a dashboard of KPIs on target, results by month and KPIs by owner.'],
 };
 factoryPage.addEventListener('click',event=>{
  const section=event.target.closest('[data-factory-section]');
@@ -1479,13 +1510,10 @@ factoryPage.addEventListener('click',event=>{
  }
  const template=event.target.closest('[data-factory-template]');
  if(!template)return;
- const description=document.getElementById('description');
- if(description.value.trim()&&!window.confirm('Replace the current task description with this template?'))return;
- selectedAgent='';
- document.getElementById('draft-agent').textContent='';
- navigate('/tasks');
- description.value=factoryTemplates[template.dataset.factoryTemplate];
- description.focus();
+ const [name,requirement]=factoryTemplates[template.dataset.factoryTemplate];
+ navigate('/builder');
+ document.dispatchEvent(new CustomEvent('aadhi-builder-idea',{detail:{name,requirement}}));
+ window.scrollTo(0,0);
 });
 
 const workflowTemplates={

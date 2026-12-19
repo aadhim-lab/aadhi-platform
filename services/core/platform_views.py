@@ -1,0 +1,143 @@
+"""Cross-agent views: one activity feed for Execution Monitoring and the dashboard, and one
+approval inbox for the Control Tower, covering every agent (catalogue agents, the ERP Agent,
+App Builder, built agents and agents acting in connected systems)."""
+import json
+import time
+
+from . import agent_actions, agent_builder, plans
+from .identity import require_membership
+from .storage import connection
+
+SOURCE_LABEL = {"tasks": "Tasks & schedules", "erp": "ERP Agent", "builder": "App Builder", "agent": "Agent"}
+
+
+def _ms(value):
+    if value is None:
+        return None
+    return int(value * 1000) if value < 10_000_000_000 else int(value)
+
+
+def _step_states(count, done, status):
+    states = []
+    for i in range(count):
+        if i < done:
+            states.append("done")
+        elif i == done and status == "running":
+            states.append("running")
+        elif i == done and status in ("failed", "cancelled"):
+            states.append(status)
+        else:
+            states.append("waiting")
+    return states
+
+
+def activity(uid, tenant, names, limit=60):
+    items = []
+    with connection() as db:
+        require_membership(db, uid, tenant)
+        rows = db.execute("""SELECT q.id,q.status,q.step,q.error,q.body,q.available_at,q.enqueued_at,q.finished_at,q.attempts,
+                                    j.description,j.source,j.created_at AS job_created
+                             FROM execution_queue q JOIN plans p ON p.id=q.plan_id AND p.tenant_id=q.tenant_id
+                             JOIN jobs j ON j.id=p.job_id AND j.tenant_id=p.tenant_id
+                             WHERE q.tenant_id=? ORDER BY COALESCE(q.enqueued_at,0) DESC, q.available_at DESC LIMIT ?""", (tenant, limit)).fetchall()
+        for r in rows:
+            steps = json.loads(r["body"]).get("steps", [])
+            states = _step_states(len(steps), r["step"], r["status"])
+            agents = [names.get(str(s.get("agent_id")), f"Agent {s.get('agent_id')}") for s in steps]
+            source = r["source"] if "source" in r.keys() else "tasks"
+            title = "ERP operations review" if source == "erp" else r["description"][:140]
+            items.append({"kind": "run", "id": r["id"], "title": title, "source": SOURCE_LABEL.get(source, source),
+                          "agent": ", ".join(dict.fromkeys(agents)) or "Agent", "status": r["status"],
+                          "started_at": _ms(r["enqueued_at"]) or _ms(r["available_at"]), "finished_at": r["finished_at"],
+                          "error": r["error"], "steps": [{"label": a, "state": s} for a, s in zip(agents, states)],
+                          "detail_url": f"/api/tenants/{tenant}/runs/{r['id']}", "link": "/erp" if source == "erp" else "/tasks"})
+        try:
+            builds = db.execute("""SELECT b.id,b.status,b.error,b.started,b.base_id,b.change_request,j.description
+                                   FROM artifact_builds b JOIN plans p ON p.id=b.plan_id AND p.tenant_id=b.tenant_id
+                                   JOIN jobs j ON j.id=p.job_id AND j.tenant_id=p.tenant_id
+                                   WHERE b.tenant_id=? ORDER BY b.started DESC LIMIT ?""", (tenant, limit)).fetchall()
+        except Exception:
+            builds = []
+        for b in builds:
+            status = b["status"]
+            if status == "running" and time.time() - b["started"] > 2700:
+                status = "failed"
+            labels = ["Blueprint", "Source code", "Checks"] if not b["base_id"] else ["Change request", "Revised source", "Checks"]
+            done = 3 if status == "succeeded" else 1
+            title = ("Change: " + b["change_request"]) if b["change_request"] else b["description"].replace("Build a web application named ", "Build ")
+            items.append({"kind": "build", "id": b["id"], "title": title[:140], "source": "App Builder", "agent": "App Builder",
+                          "status": status, "started_at": _ms(b["started"]), "finished_at": None, "error": b["error"],
+                          "steps": [{"label": l, "state": s} for l, s in zip(labels, _step_states(3, done, "running" if status == "running" else status))],
+                          "detail_url": f"/api/tenants/{tenant}/builds/{b['id']}", "link": "/builder"})
+    for run in agent_builder.list_runs(uid, tenant, limit=40):
+        status = {"awaiting_approval": "needs_approval", "no_action": "succeeded", "completed": "succeeded", "approved": "succeeded",
+                  "rejected": "cancelled", "cancelled": "cancelled"}.get(run["status"], run["status"])
+        items.append({"kind": "agent_run", "id": run["id"], "title": run["summary"][:140], "source": "Agent Builder",
+                      "agent": run.get("agent_name", "Built agent"), "status": status, "started_at": run["created_at"],
+                      "finished_at": run.get("decided_at"), "error": None,
+                      "steps": [{"label": "Review data", "state": "done"}, {"label": "Approval", "state": "done" if status == "succeeded" else ("running" if status == "needs_approval" else status)}],
+                      "detail_url": f"/api/tenants/{tenant}/custom-agents/runs/{run['id']}", "link": "/agent-builder"})
+    for action in agent_actions.list_actions(uid, tenant):
+        status = {"awaiting_approval": "needs_approval", "queued": "queued", "running": "running", "succeeded": "succeeded",
+                  "partial": "failed", "failed": "failed", "rejected": "cancelled"}.get(action["status"], action["status"])
+        steps = [{"label": "Prepare records", "state": "done"},
+                 {"label": "Approval", "state": "running" if status == "needs_approval" else ("cancelled" if status == "cancelled" else "done")}]
+        for i, record in enumerate(action["records"]):
+            result = next((r for r in action["results"] if r["index"] == i), None)
+            label = next((str(v) for k, v in record.items() if "name" in k.lower()), f"Record {i + 1}")
+            steps.append({"label": label[:40], "state": "waiting" if result is None else ("done" if result["ok"] else "failed"),
+                          "message": result["message"] if result else None})
+        items.append({"kind": "action", "id": action["id"], "title": action["instruction"][:140],
+                      "source": f"{action['connector_name']} · {action['tool_title']}", "agent": action["agent_name"],
+                      "status": status, "started_at": action["created_at"], "finished_at": action["finished_at"],
+                      "error": action["error"], "steps": steps, "posted": action["posted"], "total": action["total"],
+                      "detail_url": f"/api/tenants/{tenant}/agent-actions/{action['id']}", "link": "/actions"})
+    items.sort(key=lambda i: i["started_at"] or 0, reverse=True)
+    counts = {}
+    for item in items:
+        counts[item["status"]] = counts.get(item["status"], 0) + 1
+    return {"items": items[:limit], "counts": counts, "total": len(items)}
+
+
+def approvals(uid, tenant, names):
+    pending = []
+    with connection() as db:
+        role = require_membership(db, uid, tenant)
+        rows = db.execute("""SELECT p.id,p.body,j.description,j.source,j.created_at FROM plans p
+                             JOIN jobs j ON j.id=p.job_id AND j.tenant_id=p.tenant_id
+                             WHERE p.tenant_id=? AND p.status='requires_review' ORDER BY j.created_at DESC LIMIT 50""", (tenant,)).fetchall()
+    for r in rows:
+        steps = json.loads(r["body"])
+        agents = [names.get(str(s.get("agent_id")), f"Agent {s.get('agent_id')}") for s in steps]
+        source = r["source"] if "source" in r.keys() else "tasks"
+        title = "ERP operations review" if source == "erp" else r["description"][:160]
+        pending.append({"kind": "plan", "id": r["id"], "title": title, "agent": ", ".join(dict.fromkeys(agents)),
+                        "source": SOURCE_LABEL.get(source, source), "created_at": r["created_at"],
+                        "summary": f"{len(steps)} step plan: " + " → ".join(agents), "link": {"erp": "/erp", "builder": "/builder"}.get(source, "/tasks")})
+    for run in agent_builder.list_runs(uid, tenant, limit=50):
+        if run["status"] != "awaiting_approval":
+            continue
+        acts = [i for i in run["items"] if i.get("recommendation") == "act"]
+        pending.append({"kind": "agent_run", "id": run["id"], "title": run["summary"][:160], "agent": run.get("agent_name", "Built agent"),
+                        "source": "Agent Builder", "created_at": run["created_at"],
+                        "summary": f"{len(acts)} recommended actions", "link": "/agent-builder"})
+    for action in agent_actions.list_actions(uid, tenant):
+        if action["status"] != "awaiting_approval":
+            continue
+        pending.append({"kind": "action", "id": action["id"], "title": action["instruction"][:160], "agent": action["agent_name"],
+                        "source": f"{action['connector_name']} · {action['tool_title']}", "created_at": action["created_at"],
+                        "summary": f"Post {action['total']} records to {action['connector_name']}", "records": action["records"][:10],
+                        "link": "/actions"})
+    return {"items": pending, "can_decide": role in ("owner", "admin")}
+
+
+def decide(uid, tenant, kind, item_id, approve):
+    if kind == "plan":
+        return plans.review(uid, tenant, item_id, "approved" if approve else "rejected")
+    if kind == "agent_run":
+        run = agent_builder.get_run(uid, tenant, item_id)
+        ids = [i["id"] for i in run["items"] if i.get("recommendation") == "act"]
+        return agent_builder.decide(uid, tenant, item_id, ids if approve else [], reject=not approve)
+    if kind == "action":
+        return agent_actions.decide(uid, tenant, item_id, approve)
+    raise ValueError("Unknown approval type")
