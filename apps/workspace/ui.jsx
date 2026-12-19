@@ -57,7 +57,7 @@ export const STATUS = {
   succeeded: ['Succeeded', 'good'], running: ['Running', 'info'], queued: ['Queued', 'info'],
   failed: ['Failed', 'bad'], cancelled: ['Cancelled', 'muted'], needs_approval: ['Needs approval', 'warn'],
   awaiting_approval: ['Needs approval', 'warn'], partial: ['Partly done', 'warn'], rejected: ['Rejected', 'muted'],
-  draft: ['Draft', 'muted'], requires_review: ['Needs approval', 'warn'], approved: ['Approved', 'good'],
+  draft: ['Draft', 'muted'], scheduled: ['Scheduled', 'info'], requires_review: ['Needs approval', 'warn'], approved: ['Approved', 'good'],
 };
 
 export function Status({value}) {

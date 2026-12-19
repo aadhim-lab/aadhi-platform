@@ -18,7 +18,7 @@ export function ApprovalsInbox({limit, compact, active = true, onChange}) {
     setBusy(item.kind + item.id); setMessage('');
     try {
       await api(tenant, `/approvals/${item.kind}/${encodeURIComponent(item.id)}`, 'POST', {approve});
-      setMessage(`${approve ? 'Approved' : 'Rejected'}: ${item.title}` + (approve && item.kind === 'action' ? '. The agent is posting the records now.' : ''));
+      setMessage(`${approve ? 'Approved' : 'Rejected'}: ${item.title}` + (approve && item.kind === 'action' ? '. The agent is posting the records now.' : approve && item.runs_on_approval ? '. It is running now; you will be notified when it finishes.' : ''));
       await reload(); onChange?.();
     } catch (e) { setMessage(e.message); }
     finally { setBusy(''); }
@@ -47,7 +47,7 @@ export function ApprovalsInbox({limit, compact, active = true, onChange}) {
         </div>
         <div className="ax-approval-actions">
           {canDecide ? <>
-            <button type="button" className="ax-primary" disabled={Boolean(busy)} onClick={() => decide(item, true)}>{busy === item.kind + item.id ? 'Working…' : 'Approve'}</button>
+            <button type="button" className="ax-primary" disabled={Boolean(busy)} onClick={() => decide(item, true)}>{busy === item.kind + item.id ? 'Working…' : item.runs_on_approval ? 'Approve and run' : 'Approve'}</button>
             <button type="button" disabled={Boolean(busy)} onClick={() => decide(item, false)}>Reject</button>
           </> : <span className="erp-muted">Owner or admin approves</span>}
           <a href={item.link} data-page className="ax-link">Open</a>

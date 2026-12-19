@@ -195,8 +195,9 @@ TEMPLATES = {
 }
 
 from . import agent_templates_more as _more
+from . import agent_live as _live
 
-TEMPLATES = {**{k: v for k, v in TEMPLATES.items() if k != "custom"}, **_more.TEMPLATES, "custom": TEMPLATES["custom"]}
+TEMPLATES = {**{k: v for k, v in TEMPLATES.items() if k != "custom"}, **_more.TEMPLATES, **_live.TEMPLATES, "custom": TEMPLATES["custom"]}
 
 BILL_CATEGORIES = {
     "power": ["electricity", "power", "energy"],
@@ -217,6 +218,8 @@ def _words(text):
 def classify(text):
     words = _words(text)
     scores = {key: sum(t["keywords"].get(w, 0) for w in words) for key, t in TEMPLATES.items() if t["keywords"]}
+    if _live._urls(text):  # web addresses in the request point at the website monitor
+        scores["web_monitor"] += 3
     best = max(scores, key=lambda k: scores[k])
     return best if scores[best] >= 3 else "custom"
 
@@ -277,9 +280,19 @@ def parse_schedule(text):
     at = re.search(r"\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", lowered)
     if at:
         hour = int(at.group(1)) % 12 + (12 if at.group(3) == "pm" else 0)
+    every = re.search(r"\b(?:every|each)\s+(\d{1,3})\s*(?:minutes|mins|min)\b", lowered)
+    if every and 5 <= int(every.group(1)) <= 720:
+        return {"kind": "interval", "minutes": int(every.group(1))}
+    hours = re.search(r"\b(?:every|each)\s+(\d{1,2})\s*hours?\b", lowered)
+    if hours and 1 <= int(hours.group(1)) <= 12:
+        return {"kind": "interval", "minutes": int(hours.group(1)) * 60}
+    if re.search(r"\b(?:every|each)\s+hour\b|\bhourly\b", lowered):
+        return {"kind": "interval", "minutes": 60}
     for i, day in enumerate(WEEKDAYS):
         if re.search(rf"\b(?:every|each|on)\s+{day}s?\b", lowered) or re.search(rf"\b{day}s\b", lowered):
             return {"kind": "weekly", "weekday": i, "hour": hour}
+    if re.search(r"\b(?:every|each|on)\s+(?:weekday|working day|business day)s?\b|\bweekdays\b", lowered):
+        return {"kind": "weekdays", "hour": hour}
     if re.search(r"\b(?:every|each)\s+day\b|\bdaily\b|\bevery morning\b", lowered):
         return {"kind": "daily", "hour": hour}
     if re.search(r"\b(?:every|each)\s+week\b|\bweekly\b", lowered):
@@ -304,10 +317,15 @@ def parse_categories(text):
 def describe_schedule(schedule):
     if not schedule:
         return "On demand"
+    if schedule["kind"] == "interval":
+        minutes = schedule["minutes"]
+        return "Every hour" if minutes == 60 else f"Every {minutes // 60} hours" if minutes % 60 == 0 else f"Every {minutes} minutes"
     hour = schedule.get("hour", 9)
     clock = f"{hour % 12 or 12}:00 {'AM' if hour < 12 else 'PM'} IST"
     if schedule["kind"] == "daily":
         return f"Every day at {clock}"
+    if schedule["kind"] == "weekdays":
+        return f"Every weekday at {clock}"
     if schedule["kind"] == "weekly":
         return f"Every {WEEKDAYS[schedule['weekday']].title()} at {clock}"
     day = schedule["day"]
@@ -320,10 +338,15 @@ def next_run(schedule, after=None):
     if not schedule:
         return None
     now = datetime.fromtimestamp(after if after is not None else time.time(), IST)
+    if schedule["kind"] == "interval":
+        step = schedule["minutes"] * 60
+        return int((now.timestamp() // step + 1) * step)
     hour = schedule.get("hour", 9)
     candidate = now.replace(hour=hour, minute=0, second=0, microsecond=0)
-    if schedule["kind"] == "daily":
+    if schedule["kind"] in ("daily", "weekdays"):
         if candidate <= now:
+            candidate += timedelta(days=1)
+        while schedule["kind"] == "weekdays" and candidate.weekday() >= 5:
             candidate += timedelta(days=1)
     elif schedule["kind"] == "weekly":
         candidate += timedelta(days=(schedule["weekday"] - candidate.weekday()) % 7)
@@ -383,6 +406,11 @@ def design(text):
     elif template in _more.TEMPLATES:
         settings, extra = _more.design_settings(template, limit, window)
         guardrails[1:1] = extra
+    elif template in _live.TEMPLATES:
+        settings, extra = _live.design_settings(template, text)
+        guardrails[0] = "Works live on the public internet: it only reads public pages and data, and alerts only after your approval."
+        guardrails[1:1] = extra
+        autopilot = None
     if autopilot:
         settings["auto_approve_limit"] = autopilot
         guardrails.insert(1, f"Autopilot: routine items up to {_inr(autopilot)} are actioned by policy and reported; everything else waits for approval.")
@@ -401,7 +429,8 @@ def design(text):
         "schedule_label": describe_schedule(schedule),
         "guardrails": guardrails,
         "action": spec["action"],
-        "mode": MODE,
+        "mode": "live" if spec.get("live") else MODE,
+        "requirements": [{**{k: n[k] for k in ("key", "label", "why", "required", "templates")}, "connect": n["templates"][0]} for n in _live.REQUIREMENTS.get(template, [])],
         "preview": template == "custom",
     }
 
@@ -463,11 +492,11 @@ def _erp_bills(as_of):
     return bills
 
 
-def _bill_run(settings, as_of):
+def _bill_run(settings, as_of, live_bills=None):
     window = settings.get("due_within_days", 10)
     limit = settings.get("per_item_limit")
     categories = set(settings.get("categories") or BILL_CATEGORIES)
-    bills = [b for b in sample_bills(as_of) + _erp_bills(as_of) if b["category"] in categories]
+    bills = live_bills if live_bills is not None else [b for b in sample_bills(as_of) + _erp_bills(as_of) if b["category"] in categories]
     items = []
     for bill in bills:
         due = date.fromisoformat(bill["due_date"])
@@ -485,8 +514,12 @@ def _bill_run(settings, as_of):
             checks.append("Amount in line with last cycle")
         if not bill["payee_verified"]:
             holds.append(bill.get("bank_change") or "Payee not verified")
-        else:
+        elif live_bills is None:
             checks.append("Payee verified")
+        elif bill.get("fund_account_id"):
+            checks.append("Payout account on file")
+        else:
+            checks.append("No payout account: will be approved for manual payment")
         if bill.get("match_issues"):
             holds.extend(bill["match_issues"])
         elif bill["category"] == "vendor":
@@ -502,7 +535,7 @@ def _bill_run(settings, as_of):
             "due_date": bill["due_date"], "due_label": ("Overdue by %d days" % -days) if overdue else ("Due today" if days == 0 else f"Due in {days} days"),
             "late_fee": bill["late_fee"], "recommendation": "hold" if holds else "act",
             "reasons": holds, "checks": checks, "priority": "high" if days <= 3 else "normal",
-            "overridable": over_limit,
+            "overridable": over_limit, "fund_account_id": bill.get("fund_account_id"),
         })
     items.sort(key=lambda i: (i["recommendation"] != "act", i["due_date"], -i["amount"]))
     ready = [i for i in items if i["recommendation"] == "act"]
@@ -527,11 +560,11 @@ def sample_receivables(as_of):
     ]
 
 
-def _collections_run(settings, as_of):
+def _collections_run(settings, as_of, live_rows=None, source=None):
     minimum = settings.get("min_days_overdue", 1)
     escalate = settings.get("escalate_after_days", 60)
     items = []
-    for number, customer, contact, amount, due, dispute in sample_receivables(as_of):
+    for number, customer, contact, amount, due, dispute in (live_rows if live_rows is not None else sample_receivables(as_of)):
         days = (as_of - date.fromisoformat(due)).days
         if days < minimum:
             continue
@@ -546,9 +579,9 @@ def _collections_run(settings, as_of):
         draft = (f"Dear {customer} team, invoice {number} for {_inr(amount)} was due on {due} and is now {days} days overdue. "
                  + ("Please arrange payment this week to avoid escalation." if days > 30 else "Could you let us know when we can expect payment?"))
         items.append({"id": number, "title": customer, "subtitle": f"Invoice {number} · {tone}", "category": "Receivable",
-                      "source": "Accounts receivable", "amount": amount, "currency": "INR", "due_date": due,
+                      "source": source or "Accounts receivable", "amount": amount, "currency": "INR", "due_date": due,
                       "due_label": f"{days} days overdue", "recommendation": rec, "reasons": reasons,
-                      "checks": ["Contact on file"] + (["No dispute"] if not dispute else []), "draft": draft, "to": contact,
+                      "checks": (["Contact on file"] if contact else ["No email on file"]) + (["No dispute"] if not dispute else []), "draft": draft, "to": contact,
                       "priority": "high" if days > 30 else "normal"})
     items.sort(key=lambda i: (i["recommendation"] != "act", -i["amount"]))
     ready = [i for i in items if i["recommendation"] == "act"]
@@ -630,10 +663,30 @@ RUNNERS = {"bill_pay": _bill_run, "collections": _collections_run, "procurement"
 RUNNERS.update(_more.RUNNERS)
 
 
+def _live_prepare(blueprint, uid, tenant, source, as_of=None):
+    from . import agent_sources
+    as_of = as_of or datetime.now(IST).date()
+    try:
+        records = agent_sources.read(uid, tenant, source)
+    except Exception as error:  # noqa: BLE001 - reported on the run, retried on the next schedule
+        return f"Could not read {source['connector']} ({source['tool_title']}): {str(error)[:200]}. Nothing was prepared.", [], {"error": str(error)[:200]}
+    settings = blueprint.get("settings") or {}
+    label = f"{source['connector']} · {source['tool_title']}"
+    if blueprint["template"] == "bill_pay":
+        summary, items, totals = _bill_run(settings, as_of, agent_sources.bills_from(records, as_of, label))
+    else:
+        summary, items, totals = _collections_run(settings, as_of, agent_sources.receivables_from(records, as_of), label)
+    return f"Read {len(records)} rows from {label}. " + summary, items, {**totals, "source_rows": len(records)}
+
+
 def prepare(blueprint, as_of=None, model_call=None):
     as_of = as_of or datetime.now(IST).date()
     if blueprint["template"] == "custom":
         return _custom_run(blueprint, model_call)
+    if blueprint["template"] == "web_monitor":
+        return _live.web_monitor_run(blueprint.get("settings") or {}, as_of, blueprint.get("_previous"))
+    if blueprint["template"] == "fx_watch":
+        return _live.fx_watch_run(blueprint.get("settings") or {}, as_of)
     return RUNNERS[blueprint["template"]](blueprint.get("settings") or {}, as_of)
 
 
@@ -645,6 +698,11 @@ def _agent_view(row, tenant, stats=None):
             "status": row["status"], "version": row["version"], "blueprint": blueprint,
             "schedule_label": describe_schedule(blueprint.get("schedule")), "next_run_at": row["next_run_at"],
             "created_at": row["created_at"], "updated_at": row["updated_at"], "channels": channels(tenant, row["id"])}
+    try:
+        with connection() as db:
+            view["connections"] = _live.connections(db, tenant, row["template"])
+    except Exception:  # noqa: BLE001 - the checklist is advisory
+        view["connections"] = []
     if stats is not None:
         view.update(stats)
     return view
@@ -678,7 +736,9 @@ def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channe
         blueprint["schedule"] = _validate_schedule(schedule)
         blueprint["schedule_label"] = describe_schedule(blueprint["schedule"])
     if settings:
+        settings, live = _split_live(uid, tenant, blueprint["template"], settings)
         blueprint["settings"] = _merge_settings(blueprint["template"], blueprint["settings"], settings)
+        _apply_live(blueprint, live)
     now = _now()
     agent_id = str(uuid.uuid4())
     with connection() as db:
@@ -697,8 +757,13 @@ def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channe
 def _validate_schedule(schedule):
     if schedule in (None, {}):
         return None
-    if not isinstance(schedule, dict) or schedule.get("kind") not in ("daily", "weekly", "monthly"):
-        raise ValueError("Schedule must be daily, weekly or monthly")
+    if not isinstance(schedule, dict) or schedule.get("kind") not in ("interval", "daily", "weekdays", "weekly", "monthly"):
+        raise ValueError("Schedule must be an interval, daily, weekly or monthly")
+    if schedule["kind"] == "interval":
+        minutes = schedule.get("minutes")
+        if type(minutes) is not int or not 5 <= minutes <= 720:
+            raise ValueError("Interval schedules run every 5 to 720 minutes")
+        return {"kind": "interval", "minutes": minutes}
     hour = schedule.get("hour", 9)
     if type(hour) is not int or not 0 <= hour <= 23:
         raise ValueError("Schedule hour must be 0 to 23")
@@ -714,17 +779,50 @@ def _validate_schedule(schedule):
     return clean
 
 
+LIVE_KEYS = {"bill_pay": ("data_source", "payout"), "collections": ("data_source", "email")}
+
+
+def _split_live(uid, tenant, template, changes):
+    """Validate connection settings (data source, payout, email) against the organization's connections."""
+    changes = dict(changes or {})
+    live = {}
+    for key in ("data_source", "payout", "email"):
+        if key in changes:
+            if key not in LIVE_KEYS.get(template, ()):
+                raise ValueError(f"This agent does not use a {key.replace('_', ' ')} setting")
+            from . import agent_sources
+            live[key] = agent_sources.validate(uid, tenant, key, changes.pop(key))
+    return changes, live
+
+
+def _apply_live(blueprint, live):
+    settings = blueprint.setdefault("settings", {})
+    for key, value in live.items():
+        if value is None:
+            settings.pop(key, None)
+        else:
+            settings[key] = value
+    if settings.get("data_source"):
+        blueprint["mode"] = "live"
+        settings.pop("auto_approve_limit", None)  # live money and messages always wait for a person
+    elif blueprint.get("template") in ("bill_pay", "collections"):
+        blueprint["mode"] = MODE
+
+
 def _merge_settings(template, current, changes):
     allowed = {"bill_pay": {"categories", "due_within_days", "per_item_limit"},
                "collections": {"min_days_overdue", "escalate_after_days"},
                "procurement": {"per_item_limit"}, "expense_audit": {"unused_after_days", "per_item_limit"},
-               **_more.SETTINGS_KEYS}.get(template, set())
-    if template != "custom":
+               **_more.SETTINGS_KEYS, **_live.SETTINGS_KEYS}.get(template, set())
+    if template not in ("custom", *_live.TEMPLATES):
         allowed = set(allowed) | {"auto_approve_limit"}
     merged = dict(current)
     for key, value in (changes or {}).items():
         if key not in allowed:
             raise ValueError(f"Unknown setting: {key}")
+        if template in _live.TEMPLATES:
+            merged[key] = _live.validate_setting(key, value)
+            continue
         if key == "categories":
             if not isinstance(value, list) or not value or any(v not in BILL_CATEGORIES for v in value):
                 raise ValueError("Unknown bill category")
@@ -743,6 +841,13 @@ def _merge_settings(template, current, changes):
 
 
 def update(uid, tenant, agent_id, changes, channel="workspace"):
+    live = {}
+    if changes.get("settings"):
+        with connection() as db:
+            _admin(db, uid, tenant)
+            template = _load_agent(db, tenant, agent_id)["template"]
+        settings, live = _split_live(uid, tenant, template, changes["settings"])
+        changes = {**changes, "settings": settings}
     with connection() as db:
         _admin(db, uid, tenant)
         agent = _load_agent(db, tenant, agent_id)
@@ -762,6 +867,13 @@ def update(uid, tenant, agent_id, changes, channel="workspace"):
             blueprint["schedule_label"] = describe_schedule(blueprint["schedule"])
         if changes.get("settings"):
             blueprint["settings"] = _merge_settings(blueprint["template"], blueprint.get("settings") or {}, changes["settings"])
+        if live:
+            if (blueprint.get("settings") or {}).get("auto_approve_limit") and "auto_approve_limit" in (changes.get("settings") or {}) and \
+                    (blueprint["settings"].get("data_source") or live.get("data_source")):
+                raise ValueError("Autopilot is off for agents that work on your own systems; every item waits for approval")
+            _apply_live(blueprint, live)
+        elif (blueprint.get("settings") or {}).get("data_source") and (changes.get("settings") or {}).get("auto_approve_limit"):
+            raise ValueError("Autopilot is off for agents that work on your own systems; every item waits for approval")
         next_at = next_run(blueprint.get("schedule")) if status == "active" else None
         db.execute("""UPDATE custom_agents SET name=?,blueprint=?,status=?,version=version+1,next_run_at=?,updated_at=?
                       WHERE tenant_id=? AND id=?""",
@@ -820,8 +932,16 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
         if agent["status"] != "active":
             raise PermissionError("This agent is paused")
         blueprint = json.loads(agent["blueprint"])
-    summary, items, totals = prepare(blueprint, as_of, model_call)
-    limit = (blueprint.get("settings") or {}).get("auto_approve_limit")
+        if blueprint["template"] == "web_monitor":
+            last = db.execute("SELECT proposals FROM custom_agent_runs WHERE tenant_id=? AND agent_id=? ORDER BY created_at DESC LIMIT 1",
+                              (tenant, agent_id)).fetchone()
+            blueprint["_previous"] = (json.loads(last["proposals"]).get("totals") or {}).get("fingerprints") if last else None
+    source = (blueprint.get("settings") or {}).get("data_source")
+    if source and blueprint["template"] in LIVE_KEYS:
+        summary, items, totals = _live_prepare(blueprint, uid or agent["created_by"], tenant, source, as_of)
+    else:
+        summary, items, totals = prepare(blueprint, as_of, model_call)
+    limit = (blueprint.get("settings") or {}).get("auto_approve_limit") if not source else None
     auto = []
     if limit and blueprint["template"] != "custom":
         # Autopilot: routine items within the policy limit are approved by the agent's own policy.
@@ -934,13 +1054,17 @@ def decide(uid, tenant, run_id, approve_ids, reject=False, channel="workspace", 
         if held:
             raise ValueError("Held items cannot be approved: " + ", ".join(held[:5]))
         action = TEMPLATES[agent["template"]]["action_done"]
+        live = bool(TEMPLATES[agent["template"]].get("live"))
         for item_id in dict.fromkeys(approve_ids):
             item = items[item_id]
-            confirmation = "SBX-" + uuid.uuid4().hex[:10].upper()
+            confirmation = ("ALR-" if live else "SBX-") + uuid.uuid4().hex[:10].upper()
+            if live:
+                notifications.notify(db, tenant, "failure", f"{agent['name']}: {item['title'][:120]}",
+                                     "; ".join(item.get("reasons") or [])[:500] or item.get("due_label", ""), "/agent-builder?agent=" + agent["id"])
             db.execute("""INSERT INTO custom_agent_actions(id,tenant_id,agent_id,run_id,item_id,action,target,amount,currency,status,confirmation,approved_by,created_at)
                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                        (str(uuid.uuid4()), tenant, agent["id"], run_id, item_id, action, item["title"][:200],
-                        item.get("amount"), item.get("currency"), "completed_in_sandbox", confirmation, uid, now))
+                        item.get("amount"), item.get("currency"), "completed" if live else "completed_in_sandbox", confirmation, uid, now))
             item["outcome"] = {"status": action, "confirmation": confirmation, "override": item["recommendation"] != "act"}
         for item in items.values():
             if item["id"] not in approve_ids:
@@ -951,8 +1075,43 @@ def decide(uid, tenant, run_id, approve_ids, reject=False, channel="workspace", 
         overridden = [i for i in set(approve_ids) if items[i]["recommendation"] != "act"]
         _event(db, tenant, uid, channel, "run.approved", agent=agent["id"], run=run_id,
                detail=f"{len(set(approve_ids))} items" + (f", {len(overridden)} over limit by explicit override" if overridden else ""))
-        notifications.notify(db, tenant, "success", f"{agent['name']}: {len(set(approve_ids))} approved items done",
-                             f"{action} for {len(set(approve_ids))} items.", "/agent-builder?agent=" + agent["id"])
+        settings = (json.loads(agent["blueprint"]).get("settings") or {})
+        live_channel = settings.get("payout") if agent["template"] == "bill_pay" else settings.get("email") if agent["template"] == "collections" else None
+        if settings.get("data_source") and live_channel:
+            approved = [items[i] for i in dict.fromkeys(approve_ids)]
+        else:
+            approved = None
+            notifications.notify(db, tenant, "success", f"{agent['name']}: {len(set(approve_ids))} approved items done",
+                                 f"{action} for {len(set(approve_ids))} items.", "/agent-builder?agent=" + agent["id"])
+            return get_run_in(db, tenant, run_id, agent["name"])
+    return _act_live(uid, tenant, agent, run_id, approved, live_channel)
+
+
+def _act_live(uid, tenant, agent, run_id, approved, channel):
+    """Carry out approved items on the organization's own systems (after the approval is committed)."""
+    from . import agent_sources
+    results = {}
+    for item in approved:
+        try:
+            if agent["template"] == "bill_pay":
+                results[item["id"]] = agent_sources.pay(uid, tenant, channel, item)
+            else:
+                results[item["id"]] = agent_sources.send_reminder(uid, tenant, channel, item)
+        except Exception as error:  # noqa: BLE001 - each item reports its own outcome
+            results[item["id"]] = ("Failed", str(error)[:200])
+    with connection() as db:
+        row = db.execute("SELECT proposals FROM custom_agent_runs WHERE id=?", (run_id,)).fetchone()
+        proposals = json.loads(row["proposals"])
+        for item in proposals["items"]:
+            if item["id"] in results:
+                status, detail = results[item["id"]]
+                item["outcome"] = {**item.get("outcome", {}), "status": status, "confirmation": detail, "live": True}
+                db.execute("UPDATE custom_agent_actions SET status=?,confirmation=? WHERE run_id=? AND item_id=?",
+                           ("failed" if "fail" in status.lower() else "completed", detail[:200], run_id, item["id"]))
+        db.execute("UPDATE custom_agent_runs SET proposals=? WHERE id=?", (json.dumps(proposals), run_id))
+        failed = sum(1 for s, _ in results.values() if "fail" in s.lower())
+        notifications.notify(db, tenant, "failure" if failed else "success", f"{agent['name']}: {len(results) - failed} of {len(results)} done",
+                             "; ".join(f"{s}" for s, _ in list(results.values())[:5])[:500], "/agent-builder?agent=" + agent["id"])
         return get_run_in(db, tenant, run_id, agent["name"])
 
 
@@ -1032,4 +1191,4 @@ EXAMPLES = [
     {"title": "Cut wasted spend", "template": "expense_audit",
      "text": "Every month on the 1st, audit card expenses and software subscriptions for duplicate charges, unused seats and out-of-policy spend, and propose what to cancel or recover."},
 ]
-EXAMPLES += _more.EXAMPLES
+EXAMPLES += _more.EXAMPLES + _live.EXAMPLES

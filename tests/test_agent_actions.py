@@ -16,7 +16,7 @@ LOGIN = """<html><title>Acme ERP</title><body><form action="/login" method="post
 <label for="em">Email</label><input id="em" type="email" name="email"><input type="password" name="password">
 <input type="hidden" name="token" value="t1"><button>Login</button></form></body></html>"""
 HOME = """<html><title>Dashboard</title><body><a href="/add_customer">Add Customer</a><a href="/customers">Customers</a>
-<a href="/logout">Logout</a><a href="/backup">Backup</a></body></html>"""
+<a href="/customer_list">Manage Customers</a><a href="/logout">Logout</a><a href="/backup">Backup</a></body></html>"""
 FORM = """<html><body><h1>Add Customer</h1><form id="cf" action="/add_customer" method="post">
 <input type="hidden" name="csrf" value="fresh"><label for="n">Customer name</label><input id="n" name="customer_name" required>
 <input name="city"><select name="group"><option value="retail">Retail</option><option value="wholesale">Wholesale</option></select>
@@ -50,6 +50,11 @@ class FakeErp(BaseHTTPRequestHandler):
         if self.path == "/customers":
             rows = "".join(f"<tr><td>{c['customer_name'][0]}</td></tr>" for c in self.customers)
             return self._send(200, f"<table><tr><th>Name</th></tr>{rows}</table>")
+        if self.path == "/customer_list":
+            return self._send(200, "<h1>Customers</h1><table><tr><th>Sl</th><th>Customer Name</th><th>Email</th><th>City</th><th>Action</th></tr>"
+                              "<tr><td>1</td><td>Vetri Automation</td><td>buy@vetri.example</td><td>Chennai</td><td>Edit</td></tr>"
+                              "<tr><td>2</td><td>Nova Packaging</td><td>ops@nova.example</td><td>Pune</td><td>Edit</td></tr>"
+                              "<tr><td>3</td><td>No Mail Traders</td><td></td><td>Delhi</td><td>Edit</td></tr></table>")
         self._send(404, "missing")
 
     def do_POST(self):
@@ -135,6 +140,42 @@ class AgentActionTests(unittest.TestCase):
             self.assertIn("not allowed", failed["error"])
             read = client.post(f"{base}/connectors/{conn['id']}/tools/read_page/call", json={"arguments": {"path": "/customers"}}, headers=h).json()
             self.assertIn("Vetri Automation", json.dumps(read))
+
+    def test_list_existing_records_and_email_each_after_approval(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db", "AADHI_CONNECTOR_ALLOW_PRIVATE": "1"}), TestClient(app) as client:
+            creds = {"email": "owner@example.test", "password": "long-password-owner"}
+            tenant = client.post("/api/register", json={**creds, "tenant_name": "Acme"}).json()["tenant_id"]
+            h = {"Authorization": "Bearer " + client.post("/api/login", json=creds).json()["access_token"]}
+            base = f"/api/tenants/{tenant}"
+            url = f"http://127.0.0.1:{self.server.server_port}"
+            conn = client.post(base + "/connectors", json={"template": "webapp_forms", "name": "Acme ERP", "base_url": url, "auth_type": "basic", "secret": "admin@acme.test:pw"}, headers=h).json()
+            tested = client.post(f"{base}/connectors/{conn['id']}/test", headers=h).json()
+            lists = [t for t in tested["tools"] if t["access"] == "read" and t["name"].startswith("list_")]
+            self.assertEqual([t["title"] for t in lists], ["Manage Customers"])
+            target = next(t for t in client.get(base + "/agent-actions/targets", headers=h).json() if t["tool"] == lists[0]["name"])
+            self.assertTrue(target["enabled"])
+            self.assertEqual(target["access"], "read")
+            with patch.object(agent_actions, "_answer", return_value="2 customers have email addresses."):
+                read = client.post(base + "/agent-actions", json={"agent": "erp", "instruction": "How many customers do we have?",
+                                                                  "connector_id": conn["id"], "tool": target["tool"]}, headers=h).json()
+            self.assertEqual(read["kind"], "read")
+            self.assertEqual(read["status"], "succeeded")
+            self.assertEqual(len(read["records"]), 3)
+            self.assertNotIn("Action", read["records"][0])
+            self.assertEqual(read["records"][0]["Customer Name"], "Vetri Automation")
+            with patch.object(agent_actions, "_draft_emails", wraps=lambda agent, text, people, model_call=None: [
+                    {**p, "subject": "New price list", "body": f"Dear {p['name']}, our new price list is attached."} for p in people]):
+                drafted = client.post(base + "/agent-actions", json={"agent": "erp", "instruction": "List our customers and email each one about the new price list",
+                                                                     "connector_id": conn["id"], "tool": target["tool"]}, headers=h).json()
+            self.assertEqual(drafted["kind"], "email")
+            self.assertEqual(drafted["status"], "awaiting_approval")
+            self.assertEqual([r["to"] for r in drafted["records"]], ["buy@vetri.example", "ops@nova.example"])
+            self.assertEqual(drafted["channel"]["tool"], "outbox")
+            client.post(f"{base}/approvals/action/{drafted['id']}", json={"approve": True}, headers=h)
+            self.assertTrue(agent_actions.run_due())
+            done = client.get(f"{base}/agent-actions/{drafted['id']}", headers=h).json()
+            self.assertEqual(done["status"], "succeeded", done)
+            self.assertIn("outbox", done["results"][0]["message"])
 
 
 if __name__ == "__main__":

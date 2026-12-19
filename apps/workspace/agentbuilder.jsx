@@ -4,7 +4,97 @@ const session = () => window.aadhiSession;
 const inr = value => value == null ? '' : '₹' + Math.round(value).toLocaleString('en-IN');
 const when = seconds => seconds ? new Date(seconds * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'}) : '—';
 const STEP_ICON = {read: '⇣', check: '✓', plan: '◇', approve: '✋', act: '▶', report: '▤'};
-const TEMPLATE_LABEL = {bill_pay: 'Payments', collections: 'Receivables', procurement: 'Procurement', expense_audit: 'Spend control', gst_compliance: 'Tax & compliance', cashflow: 'Treasury', sales_followup: 'Sales', support_triage: 'Customer support', payroll_audit: 'Payroll', custom: 'Custom (preview)'};
+const TEMPLATE_LABEL = {bill_pay: 'Payments', collections: 'Receivables', procurement: 'Procurement', expense_audit: 'Spend control', gst_compliance: 'Tax & compliance', cashflow: 'Treasury', sales_followup: 'Sales', support_triage: 'Customer support', payroll_audit: 'Payroll', web_monitor: 'Websites (live)', fx_watch: 'Exchange rates (live)', custom: 'Custom (preview)'};
+const CONNECT_NAMES = {rest_razorpayx: 'RazorpayX', sample_erp: 'an ERP', smtp_email: 'email (SMTP)', rest_salesforce: 'a CRM', rest_servicenow: 'a helpdesk',
+  rest_slack: 'Slack', rest_whatsapp: 'WhatsApp', rest_google_sheets: 'Google Sheets'};
+
+// What the agent needs connected to work on the organization's own systems, with what is connected now.
+function Connections({needs, live, own}) {
+  if (!needs?.length) return null;
+  const missing = needs.filter(n => n.required && !n.ready);
+  return <section className="agb-connections" aria-label="Systems this agent needs">
+    <h3>{live ? 'Optional connections' : 'Connect your systems'}</h3>
+    <p className="erp-muted">{own ? `Works on your data from ${own.connector} (${own.tool_title}). Every item still waits for your approval.` : live ? 'This agent already works on live public data.' : missing.length
+      ? `Runs on sample data in the sandbox now. To run on your own systems, connect the ${missing.length === 1 ? 'one item' : missing.length + ' items'} marked Required.`
+      : 'Every required system is connected. Every item still waits for your approval before anything is done.'}</p>
+    <ul>{needs.map(n => <li key={n.key} data-ready={n.ready}>
+      <span className="agb-conn-icon" aria-hidden="true">{n.ready ? '✓' : n.required ? '!' : '○'}</span>
+      <div><strong>{n.label}</strong>{n.required ? <Badge tone={n.ready ? 'good' : 'warn'}>{n.ready ? 'Connected' : 'Required'}</Badge> : <Badge tone="info">{n.ready ? 'Connected' : 'Optional'}</Badge>}
+        <small>{n.why}{n.connected?.length ? ' · Using ' + n.connected.map(c => c.name).join(', ') : ''}</small></div>
+      {!n.ready && <a className="agb-conn-link" data-page href={'/integrations?connect=' + n.connect}>Connect {CONNECT_NAMES[n.connect] || ''}</a>}
+    </li>)}</ul>
+    <p className="agb-responsibility">You stay in control and responsible for actions on accounts you connect: agents act only on items you approve (or within an autopilot limit you set), and every step is in the audit log. Credentials are encrypted and only used for this organization. See the <a href="/privacy" target="_blank" rel="noopener">privacy and data policy</a>.</p>
+  </section>;
+}
+
+const EMAIL_TEMPLATES = ['smtp_email', 'rest_resend', 'rest_brevo', 'rest_sendgrid', 'rest_microsoft_graph'];
+
+// Point a finance agent at the organization's own data and payout/email account.
+function OwnData({agent, connectors, base, onSaved}) {
+  const settings = agent.blueprint?.settings || {};
+  const active = (connectors || []).filter(c => c.status === 'active');
+  const [source, setSource] = useState(settings.data_source?.connector_id || '');
+  const [tools, setTools] = useState([]);
+  const [tool, setTool] = useState(settings.data_source?.tool || '');
+  const [payout, setPayout] = useState(settings.payout?.connector_id || '');
+  const [account, setAccount] = useState(settings.payout?.account_number || '');
+  const [email, setEmail] = useState(settings.email?.connector_id || '');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!source) { setTools([]); return; }
+    session().api(`${base}/connectors/${source}`).then(c => setTools(c.tools.filter(t => t.access === 'read' && t.enabled))).catch(() => setTools([]));
+  }, [source]);
+  const isBills = agent.template === 'bill_pay';
+  async function save(change) {
+    setBusy(true); setMessage('');
+    try { await session().api(`${base}/custom-agents/${agent.id}`, 'PATCH', {settings: change}); setMessage('Saved.'); onSaved(); }
+    catch (e) { setMessage(e.message); } finally { setBusy(false); }
+  }
+  function submit(event) {
+    event.preventDefault();
+    const change = {data_source: {connector_id: source, tool}};
+    if (isBills && payout) change.payout = {connector_id: payout, account_number: account.trim()};
+    if (!isBills && email) change.email = {connector_id: email};
+    save(change);
+  }
+  return <details className="agb-own" open={!settings.data_source}>
+    <summary>{settings.data_source ? <>Working on your data: <strong>{settings.data_source.connector} · {settings.data_source.tool_title}</strong></> : 'Use your own data instead of the sample data'}</summary>
+    <form onSubmit={submit} className="agb-own-form">
+      <label>{isBills ? 'Where your bills are' : 'Where your customer invoices are'}
+        <select required value={source} onChange={e => { setSource(e.target.value); setTool(''); }}>
+          <option value="">Choose a connected system</option>
+          {active.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+      <label>List to read
+        <select required value={tool} onChange={e => setTool(e.target.value)} disabled={!tools.length}>
+          <option value="">{source && !tools.length ? 'No enabled read tools' : 'Choose a list'}</option>
+          {tools.map(t => <option key={t.name} value={t.name}>{t.title || t.name}</option>)}</select></label>
+      {isBills ? <>
+        <label>Pay from (RazorpayX)
+          <select value={payout} onChange={e => setPayout(e.target.value)}>
+            <option value="">Approve only, we pay manually</option>
+            {active.filter(c => c.template === 'rest_razorpayx').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        {payout && <label>RazorpayX account number<input inputMode="numeric" pattern="[0-9]{6,20}" required value={account} onChange={e => setAccount(e.target.value)} /></label>}
+      </> : <label>Send reminders from
+        <select value={email} onChange={e => setEmail(e.target.value)}>
+          <option value="">Approve only, we send them ourselves</option>
+          {active.filter(c => EMAIL_TEMPLATES.includes(c.template)).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+      <div className="erp-row">
+        <button type="submit" className="erp-primary" disabled={busy || !source || !tool}>{busy ? 'Saving…' : 'Use this data'}</button>
+        {settings.data_source && <button type="button" disabled={busy} onClick={() => save({data_source: null, ...(isBills ? {payout: null} : {email: null})})}>Back to sample data</button>}
+      </div>
+      <p className="erp-muted">Rows are matched by their column names ({isBills ? 'vendor or payee, amount, due date, bill number, and a fund_account_id column for payouts' : 'customer, amount, due date, invoice number and email'}). Every item waits for your approval; autopilot is off when an agent works on your own systems.{isBills ? ' Bills without a fund account are approved for manual payment.' : ''}</p>
+      {message && <p className="erp-muted" role="status">{message}</p>}
+    </form>
+  </details>;
+}
+
+function needsFor(requirements, connectors) {
+  return (requirements || []).map(r => {
+    const matches = (connectors || []).filter(c => c.status === 'active' && (r.templates || []).includes(c.template));
+    return {...r, connected: matches, ready: matches.length > 0, connect: r.connect || (r.templates || [])[0]};
+  });
+}
 const EVENT_LABEL = {'agent.deployed': 'Deployed', 'agent.updated': 'Settings changed', 'agent.paused': 'Paused', 'agent.resumed': 'Resumed',
   'agent.retired': 'Retired', 'run.started': 'Run started', 'run.approved': 'Approved', 'run.rejected': 'Rejected'};
 const RUN_LABEL = {awaiting_approval: ['Awaiting approval', 'warn'], completed: ['Completed', 'good'], rejected: ['Rejected', 'bad'],
@@ -40,7 +130,12 @@ function Blueprint({blueprint}) {
         {blueprint.settings.auto_approve_limit && <div><dt>Autopilot</dt><dd>Acts on its own up to {inr(blueprint.settings.auto_approve_limit)} per item</dd></div>}
         {'per_item_limit' in blueprint.settings && <div><dt>Amount limit</dt><dd>{blueprint.settings.per_item_limit ? inr(blueprint.settings.per_item_limit) + ' per item' : 'None set'}</dd></div>}
         {blueprint.settings.escalate_after_days != null && <div><dt>Escalate after</dt><dd>{blueprint.settings.escalate_after_days} days overdue</dd></div>}
-        <div><dt>Mode</dt><dd>Sandbox: no real money or messages</dd></div>
+        {blueprint.settings.urls && <div><dt>Checks</dt><dd>{blueprint.settings.urls.join(', ')}</dd></div>}
+        {blueprint.settings.must_contain && <div><dt>Must show</dt><dd>“{blueprint.settings.must_contain}”</dd></div>}
+        {blueprint.settings.slow_ms && <div><dt>Slow above</dt><dd>{(blueprint.settings.slow_ms / 1000).toFixed(1)} s</dd></div>}
+        {blueprint.settings.currencies && <div><dt>Currencies</dt><dd>{blueprint.settings.currencies.join(', ')} against {blueprint.settings.base}</dd></div>}
+        {blueprint.settings.threshold_percent != null && <div><dt>Alert on a move of</dt><dd>{blueprint.settings.threshold_percent}% or more in a day</dd></div>}
+        <div><dt>Mode</dt><dd>{blueprint.mode === 'live' ? 'Live: reads real public data, alerts after your approval' : 'Sandbox: sample data, no real money or messages'}</dd></div>
       </dl></section>
     </div>
   </div>;
@@ -88,7 +183,7 @@ function ForecastChart({weeks}) {
   </figure>;
 }
 
-function RunView({run, canManage, busy, onDecide}) {
+function RunView({run, canManage, busy, onDecide, live}) {
   const actionable = run.items.filter(i => i.recommendation === 'act');
   const [picked, setPicked] = useState(() => new Set(actionable.map(i => i.id)));
   const [overrides, setOverrides] = useState(() => new Set());
@@ -120,10 +215,10 @@ function RunView({run, canManage, busy, onDecide}) {
     {open && (canManage ? <div className="erp-approve-row agb-approve">
       <p><strong>{chosen.length}</strong> selected · <strong>{inr(total)}</strong>{overrides.size > 0 && <> · {overrides.size} over your limit</>}</p>
       <button type="button" className="erp-primary" disabled={!chosen.length || Boolean(busy)}
-        onClick={() => onDecide({approve: chosen.map(i => i.id), override: [...overrides]})}>{busy === 'decide' ? 'Approving…' : `Approve ${chosen.length} selected · ${run.action || 'act'} (sandbox)`}</button>
+        onClick={() => onDecide({approve: chosen.map(i => i.id), override: [...overrides]})}>{busy === 'decide' ? 'Approving…' : `Approve ${chosen.length} selected · ${run.action || 'act'}${live ? '' : ' (sandbox)'}`}</button>
       <button type="button" disabled={Boolean(busy)} onClick={() => onDecide({reject: true})}>Reject run</button>
     </div> : <p className="erp-muted">An owner or admin approves this run in the workspace.</p>)}
-    {run.status === 'completed' && run.actions?.length > 0 && <p className="erp-muted">{run.actions.length} actions completed in the Aadhi sandbox. No real money moved and no message left the platform.</p>}
+    {run.status === 'completed' && run.actions?.length > 0 && <p className="erp-muted">{live ? `${run.actions.length} alerts raised to your organization.` : `${run.actions.length} actions completed in the Aadhi sandbox. No real money moved and no message left the platform.`}</p>}
   </div>;
 }
 
@@ -172,6 +267,7 @@ export function AgentBuilder() {
   const [tower, setTower] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [connectors, setConnectors] = useState([]);
   const role = ready ? session()?.role() : '';
   const canManage = role === 'owner' || role === 'admin';
   const base = 'tenants/' + encodeURIComponent(tenant);
@@ -204,6 +300,7 @@ export function AgentBuilder() {
     try {
       const [list, t] = await Promise.all([session().api(base + '/custom-agents'), session().api(base + '/custom-agents/tower')]);
       setAgents(list); setTower(t);
+      session().api(base + '/connectors').then(setConnectors).catch(() => setConnectors([]));
       const wanted = keep || new URLSearchParams(location.search).get('agent');
       if (wanted && list.some(a => a.id === wanted)) setSelected(wanted);
     } catch (e) { setError(e.message); }
@@ -283,7 +380,7 @@ export function AgentBuilder() {
       </div>
       <ul className="erp-trust">
         <li><Badge tone="info">Approval gate</Badge>Nothing happens until you approve the items</li>
-        <li><Badge tone="good">Sandbox</Badge>No real money moves and no message leaves Aadhi</li>
+        <li><Badge tone="good">Sandbox or live</Badge>Try on sample data, then connect your own systems</li>
         <li><Badge tone="good">Governed</Badge>Every agent is in the Agent Tower and audit log</li>
       </ul>
     </div>
@@ -305,12 +402,15 @@ export function AgentBuilder() {
       {blueprint && <Step number="2" title="Review and deploy" badge={<Badge tone={blueprint.preview ? 'ai' : 'info'}>{TEMPLATE_LABEL[blueprint.template]}</Badge>}>
         <label className="agb-name">Agent name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
         <Blueprint blueprint={blueprint} />
+        <Connections needs={needsFor(blueprint.requirements, connectors)} live={blueprint.mode === 'live'} />
         {canManage ? <div className="erp-row"><button type="button" className="erp-primary" onClick={deploy} disabled={Boolean(busy) || !name.trim()}>{busy === 'deploy' ? 'Deploying…' : 'Deploy agent'}</button>
           <span className="erp-muted">Deploys to the workspace, desktop app, mobile, API, MCP and its schedule.</span></div>
           : <p className="erp-muted">An owner or admin deploys agents.</p>}
       </Step>}
 
       {agent && <Step number={blueprint ? '3' : '2'} title={`${agent.name}: run and approve`} badge={<Badge tone={agent.status === 'active' ? 'good' : 'warn'}>{agent.status === 'active' ? 'Deployed' : 'Paused'}</Badge>}>
+        <Connections needs={agent.connections} live={agent.blueprint?.mode === 'live' && !agent.blueprint?.settings?.data_source} own={agent.blueprint?.settings?.data_source} />
+        {canManage && ['bill_pay', 'collections'].includes(agent.template) && <OwnData key={agent.id + agent.version} agent={agent} connectors={connectors} base={base} onSaved={() => refresh(agent.id)} />}
         <details className="agb-details"><summary>What this agent does and where it runs</summary><Blueprint blueprint={agent.blueprint} /><h3>Available on</h3><Channels agent={agent} /></details>
         <div className="erp-row">
           <button type="button" className="erp-primary" onClick={runNow} disabled={Boolean(busy) || agent.status !== 'active'}>{busy === 'run' ? 'Running…' : 'Run now'}</button>
@@ -318,8 +418,8 @@ export function AgentBuilder() {
             {runs.map(r => <option key={r.id} value={r.id}>{when(r.created_at)} · {r.trigger} · {(RUN_LABEL[r.status] || [r.status])[0]}</option>)}
           </select></label>}
         </div>
-        {canManage && agent.template !== 'custom' && <Autopilot agent={agent} busy={busy} onSave={saveAutopilot} />}
-        {run ? <RunView run={run} canManage={canManage} busy={busy} onDecide={decide} /> : <p className="erp-muted">No runs yet. Run it now, or let the schedule start it.</p>}
+        {canManage && agent.template !== 'custom' && agent.blueprint?.mode !== 'live' && <Autopilot agent={agent} busy={busy} onSave={saveAutopilot} />}
+        {run ? <RunView run={run} canManage={canManage} busy={busy} onDecide={decide} live={agent.blueprint?.mode === 'live'} /> : <p className="erp-muted">No runs yet. Run it now, or let the schedule start it.</p>}
       </Step>}
     </ol>
 

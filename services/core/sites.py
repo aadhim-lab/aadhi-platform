@@ -200,4 +200,5 @@ def _lookup(files, path):
             raise LookupError("Not found")
         name = "index.html"
     suffix = PurePosixPath(name).suffix
-    return files[name].encode("utf-8"), CONTENT_TYPES.get(suffix) or mimetypes.guess_type(name)[0] or "application/octet-stream"
+    # Project sources (Dart, Kotlin, Solidity, Python...) are shown as text, never run in the browser.
+    return files[name].encode("utf-8"), CONTENT_TYPES.get(suffix) or "text/plain; charset=utf-8"

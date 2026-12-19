@@ -8,6 +8,8 @@ services:
     build: ../..
     network_mode: host
     env_file: /etc/aadhi/platform.env
+    environment:
+      AADHI_BUILDS_IN_WORKER: "1"
     command: ["uvicorn","services.core.main:app","--host","127.0.0.1","--port","18100","--proxy-headers","--forwarded-allow-ips","127.0.0.1","--workers","2"]
     volumes:
       - platform_data:/app/data
@@ -22,6 +24,8 @@ services:
     pull_policy: never
     network_mode: host
     env_file: /etc/aadhi/platform.env
+    environment:
+      AADHI_BUILDS_IN_WORKER: "1"
     command: ["python","-m","services.core.worker"]
     depends_on:
       api:

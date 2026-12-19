@@ -186,6 +186,9 @@ class ChatApiTests(unittest.TestCase):
             module.initialize()
         account = identity.register("chat@example.test", "long-test-password", "Chat")
         self.tenant = account["tenant_id"]
+        from services.core import ai_plans as real_plans
+        real_plans.initialize()
+        real_plans.set_plan(self.tenant, "pro")  # cloud modes are part of the paid plans
         self.client = TestClient(main.app)
         token = self.client.post("/api/login", json={"email": "chat@example.test", "password": "long-test-password"}).json()["access_token"]
         self.auth = {"Authorization": "Bearer " + token}

@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {Empty, PageHeader, Status, api, session, useRoute, useSession, useTenantData, when} from './ui.jsx';
+import {Markdown, download} from './results.jsx';
 
 function QuickConnect({tenant, onConnected}) {
   const [form, setForm] = useState({name: '', base_url: 'https://', username: '', password: ''});
@@ -45,6 +46,21 @@ function RecordsTable({records, editable, onChange}) {
   </table></div>;
 }
 
+function EmailDrafts({drafts, editable, onChange}) {
+  const set = (i, key, value) => onChange(drafts.map((d, j) => j === i ? {...d, [key]: value} : d));
+  return <ol className="ax-emails">{drafts.map((d, i) => <li key={i}>
+    <div className="ax-row"><strong>{d.name || d.to}</strong><span className="erp-muted">{d.to}</span>
+      {editable && <button type="button" className="ax-link" onClick={() => onChange(drafts.filter((_, j) => j !== i))}>Remove</button>}</div>
+    {editable ? <>
+      <label>Subject<input value={d.subject} onChange={e => set(i, 'subject', e.target.value)} maxLength={200} /></label>
+      <label>Message<textarea rows={5} value={d.body} onChange={e => set(i, 'body', e.target.value)} maxLength={5000} /></label>
+    </> : <><p><strong>{d.subject}</strong></p><p className="ax-email-body">{d.body}</p></>}
+  </li>)}</ol>;
+}
+
+const EMAIL_INTENT = /\b(e-?mail|mail|send (them|each|every|a message|an? (note|reminder|update))|notify|remind)\b/i;
+const toCsv = rows => { const cols = [...new Set(rows.flatMap(r => Object.keys(r)))]; const q = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? ''); return [cols.join(','), ...rows.map(r => cols.map(c => q(r[c])).join(','))].join('\n'); };
+
 export function AgentActions({fixedAgent, embedded}) {
   const path = useRoute();
   const active = embedded ? path.startsWith('/erp') : path === '/actions';
@@ -55,7 +71,6 @@ export function AgentActions({fixedAgent, embedded}) {
   const [agent, setAgent] = useState(fixedAgent || 'erp');
   const [target, setTarget] = useState('');
   const [instruction, setInstruction] = useState('');
-  const [count, setCount] = useState(3);
   const [draft, setDraft] = useState(null);
   const [records, setRecords] = useState([]);
   const [busy, setBusy] = useState('');
@@ -66,28 +81,47 @@ export function AgentActions({fixedAgent, embedded}) {
   const list = targets.data || [];
   const chosen = list.find(t => t.connector_id + '|' + t.tool === target);
   const [picked, setPicked] = useState(false);
-  const bestFor = text => {
-    const words = (text || '').toLowerCase().match(/[a-z]+/g) || [];
+  // Pick the action that fits the words and the agent: "list/show/how many/email them" reads a list,
+  // "add/create/new" fills a form; the agent's own subjects (CRM: leads, HR: employees...) break ties.
+  const bestFor = (text, forAgent = agent) => {
+    const lowered = (text || '').toLowerCase();
+    const words = lowered.match(/[a-z]+/g) || [];
     const stems = words.filter(w => w.length > 3).map(w => w.replace(/(ies|es|s)$/, ''));
+    const hints = agents.find(a => a.id === forAgent)?.hints || [];
+    const wantsRead = /\b(list|show|find|how many|which|existing|all our|report|summar|analy|email|mail|remind|notify|send)\b/.test(lowered) && !/\b(add|create|register|enter|insert)\b/.test(lowered);
     let best = null, bestScore = 0;
     for (const t of list) {
       const title = t.title.toLowerCase();
-      const score = stems.reduce((n, w) => n + (title.includes(w) ? 2 : 0), 0) + (/^(add|new|create)/.test(title) ? 1 : 0) + (t.enabled ? 0.5 : 0);
+      const read = t.access === 'read';
+      const score = stems.reduce((n, w) => n + (title.includes(w) ? 2 : 0), 0) + hints.reduce((n, h) => n + (title.includes(h) ? 1.5 : 0), 0)
+        + (wantsRead ? (read ? 2 : -1) : (read ? -1 : (/^(add|new|create)/.test(title) ? 1 : 0))) + (t.enabled ? 0.5 : 0);
       if (score > bestScore) { best = t; bestScore = score; }
     }
-    return bestScore >= 2 ? best : null;
+    return bestScore >= 1.5 ? best : null;
   };
+  const choose = t => t && setTarget(t.connector_id + '|' + t.tool);
   useEffect(() => {
-    if (!target && list.length) {
-      const preferred = bestFor(suggestionsOf(agent)[0]) || list.find(t => /customer|lead|contact|client/i.test(t.title)) || list.find(t => t.enabled) || list[0];
-      setTarget(preferred.connector_id + '|' + preferred.tool);
-    }
-  }, [list.length]);
+    if (!target && list.length) choose(bestFor(suggestionsOf(agent)[0]) || list.find(t => t.access === 'write' && t.enabled) || list[0]);
+  }, [list.length, agents.length]);
   useEffect(() => {
     if (picked || !instruction.trim()) return;
-    const match = bestFor(instruction);
-    if (match) setTarget(match.connector_id + '|' + match.tool);
+    choose(bestFor(instruction));
   }, [instruction]);
+  function changeAgent(id) {
+    setAgent(id); setPicked(false); setDraft(null);
+    choose(bestFor(instruction || suggestionsOf(id)[0], id) || bestFor((agents.find(a => a.id === id)?.hints || []).join(' '), id));
+  }
+  useEffect(() => {
+    const take = idea => {
+      if (!idea?.instruction) return;
+      if (idea.agent && !fixedAgent) setAgent(idea.agent);
+      setInstruction(idea.instruction); setPicked(false);
+    };
+    try { const saved = sessionStorage.getItem('aadhi-action-idea'); if (saved) { take(JSON.parse(saved)); sessionStorage.removeItem('aadhi-action-idea'); } } catch {}
+    const onIdea = event => { take(event.detail); try { sessionStorage.removeItem('aadhi-action-idea'); } catch {} };
+    document.addEventListener('aadhi-action-idea', onIdea);
+    return () => document.removeEventListener('aadhi-action-idea', onIdea);
+  }, []);
   const live = draft && (history.data || []).find(a => a.id === draft.id);
   const current = live || draft;
   function suggestionsOf(id) { return (agents.find(a => a.id === id)?.suggestions) || []; }
@@ -101,7 +135,7 @@ export function AgentActions({fixedAgent, embedded}) {
   async function prepare(event) {
     event.preventDefault(); setBusy('prepare'); setError(''); setDraft(null);
     try {
-      const created = await api(tenant, '/agent-actions', 'POST', {agent, instruction: instruction.trim(), connector_id: chosen.connector_id, tool: chosen.tool, count: Number(count)});
+      const created = await api(tenant, '/agent-actions', 'POST', {agent, instruction: instruction.trim(), connector_id: chosen.connector_id, tool: chosen.tool});
       setDraft(created); setRecords(created.records); history.reload();
     } catch (e) { setError(e.message); } finally { setBusy(''); }
   }
@@ -131,44 +165,52 @@ export function AgentActions({fixedAgent, embedded}) {
     {list.length > 0 && <form className="ax-panel" onSubmit={prepare} method="post">
       <div className="ax-panel-head"><h2>{embedded ? 'Act in your connected system' : 'Give an agent work'}</h2></div>
       <div className="ax-grid-2">
-        {!fixedAgent && <label>Agent<select value={agent} onChange={e => setAgent(e.target.value)}>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
+        {!fixedAgent && <label>Agent<select value={agent} onChange={e => changeAgent(e.target.value)}>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
         <label>System and action<select value={target} onChange={e => { setTarget(e.target.value); setPicked(true); }} required>
           {Object.entries(grouped).map(([name, tools]) => <optgroup key={name} label={name}>
-            {tools.map(t => <option key={t.tool} value={t.connector_id + '|' + t.tool}>{t.title}{t.enabled ? '' : ' (not enabled yet)'}</option>)}
+            {tools.map(t => <option key={t.tool} value={t.connector_id + '|' + t.tool}>{t.access === 'read' ? 'Read: ' : 'Add: '}{t.title}{t.enabled ? '' : ' (not enabled yet)'}</option>)}
           </optgroup>)}
         </select></label>
       </div>
       {chosen && !chosen.enabled && <p className="ax-note">Agents can only write through actions an admin has enabled. {canDecide
         ? <button type="button" className="ax-link" onClick={enable} disabled={busy === 'enable'}>Enable “{chosen.title}”</button> : 'Ask an owner or admin to enable it.'}</p>}
-      {chosen && <p className="erp-muted ax-fields">Fields the agent fills: {Object.keys(chosen.fields).slice(0, 14).join(', ')}{Object.keys(chosen.fields).length > 14 ? '…' : ''}</p>}
+      {chosen && chosen.access === 'write' && <p className="erp-muted ax-fields">Fields the agent fills: {Object.keys(chosen.fields).slice(0, 14).join(', ')}{Object.keys(chosen.fields).length > 14 ? '…' : ''}</p>}
+      {chosen && chosen.access === 'read' && <p className="erp-muted ax-fields">The agent reads this list now (nothing changes in your system){chosen.columns?.length ? ': ' + chosen.columns.slice(0, 10).join(', ') : ''}. Ask a question about it, or ask it to email the people in it; emails wait for your approval.</p>}
       <label>What should the {agentName} do?<textarea rows={3} value={instruction} onChange={e => setInstruction(e.target.value)} required minLength={3} maxLength={2000}
         placeholder={suggestions[0] || 'Describe the records to create'} /></label>
       {suggestions.length > 0 && <div className="mk-chips" role="group" aria-label="Examples">{suggestions.map(s => <button key={s} type="button" onClick={() => setInstruction(s)}>{s}</button>)}</div>}
       <div className="ax-row">
-        <label className="ax-count">Records<input type="number" min={1} max={25} value={count} onChange={e => setCount(e.target.value)} /></label>
-        <button className="ax-primary" disabled={!chosen?.enabled || Boolean(busy)}>{busy === 'prepare' ? 'The agent is preparing records…' : 'Prepare records'}</button>
+        <span className="erp-muted">{chosen?.access === 'write' ? 'The agent decides how many records from your request (say “5 customers” to set it).' : ''}</span>
+        <button className="ax-primary" disabled={!chosen?.enabled || Boolean(busy)}>{busy === 'prepare' ? (chosen?.access === 'read' ? 'Reading your system…' : 'The agent is preparing records…')
+          : chosen?.access === 'read' ? (EMAIL_INTENT.test(instruction) ? 'Read the list and draft emails' : 'Read and answer') : 'Prepare records'}</button>
       </div>
       {error && <p className="erp-error" role="alert">{error}</p>}
     </form>}
     {current && <section className="ax-panel" aria-live="polite">
       <div className="ax-panel-head ax-row"><h2>{current.agent_name}: {current.tool_title} in {current.connector_name}</h2><Status value={current.status} /></div>
-      <p className="erp-muted">{current.instruction} · prepared by {current.generated_by === 'model' ? 'the AI model' : current.generated_by === 'rules' ? 'the rules engine (model unavailable)' : 'you'}</p>
-      <RecordsTable records={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />
+      <p className="erp-muted">{current.instruction} · {current.kind === 'read' ? `read ${current.total} records just now` : 'prepared by ' + (current.generated_by === 'model' ? 'the AI model' : current.generated_by === 'rules' ? 'the rules engine (model unavailable)' : 'you')}
+        {current.kind === 'email' && ` · ${current.total} emails from ${current.source_total} records · sending through ${current.channel?.connector || 'email'}`}</p>
+      {current.kind === 'email' && current.channel?.tool === 'outbox' && <p className="ax-note">No email provider is connected, so approved emails go to the Aadhi outbox (sandbox). <a href="/integrations" data-page>Connect Gmail, Zoho or any mailbox</a> to send for real.</p>}
+      {current.kind === 'read' && current.answer && <div className="rx-result"><Markdown text={current.answer} /></div>}
+      {current.kind === 'email' ? <EmailDrafts drafts={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />
+        : <RecordsTable records={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />}
+      {current.kind === 'read' && current.records.length > 0 && <div className="ax-row"><button type="button" onClick={() => download('records.csv', toCsv(current.records), 'text/csv')}>Download CSV</button>
+        <button type="button" onClick={() => setInstruction('Email each of these about ')}>Email these people…</button></div>}
       {current.status === 'awaiting_approval' && (canDecide ? <div className="ax-row">
-        <button type="button" className="ax-primary" onClick={() => approve(true)} disabled={Boolean(busy) || !records.length}>Approve and post {records.length} records</button>
+        <button type="button" className="ax-primary" onClick={() => approve(true)} disabled={Boolean(busy) || !records.length}>{current.kind === 'email' ? `Approve and send ${records.length} emails` : `Approve and post ${records.length} records`}</button>
         <button type="button" onClick={() => approve(false)} disabled={Boolean(busy)}>Reject</button>
         <span className="erp-muted">Also waiting in Control Tower → Approvals.</span></div>
         : <p className="ax-note">Sent for approval. An owner or admin approves it in Control Tower; you'll get a notification when it's done.</p>)}
-      {['queued', 'running'].includes(current.status) && <p className="ax-note"><span className="erp-spinner" aria-hidden="true" /> Posting record {current.results.length + 1} of {current.total}…</p>}
-      {current.results?.length > 0 && <ul className="ax-results">{current.results.map(r => <li key={r.index} data-ok={r.ok}>
+      {['queued', 'running'].includes(current.status) && <p className="ax-note"><span className="erp-spinner" aria-hidden="true" /> {current.kind === 'email' ? 'Sending email' : 'Posting record'} {current.results.length + 1} of {current.total}…</p>}
+      {current.kind !== 'read' && current.results?.length > 0 && <ul className="ax-results">{current.results.map(r => <li key={r.index} data-ok={r.ok}>
         <Status value={r.ok ? 'succeeded' : 'failed'} /> Record {r.index + 1}: {r.message}</li>)}</ul>}
-      {['succeeded', 'partial', 'failed'].includes(current.status) && <p className="ax-note">{current.posted} of {current.total} records posted. Everyone in your organization was notified. <a href="/runs" data-page>See it in Execution Monitoring</a></p>}
+      {current.kind !== 'read' && ['succeeded', 'partial', 'failed'].includes(current.status) && <p className="ax-note">{current.posted} of {current.total} {current.kind === 'email' ? 'emails sent' : 'records posted'}. Everyone in your organization was notified. <a href="/runs" data-page>See it in Execution Monitoring</a></p>}
     </section>}
     {(history.data || []).length > 0 && <section className="ax-panel">
       <div className="ax-panel-head"><h2>Recent agent work in your systems</h2></div>
       <ul className="ax-list">{history.data.filter(a => !fixedAgent || a.agent === fixedAgent).slice(0, 10).map(a => <li key={a.id} className="ax-history">
         <span><span className="ax-kind">{a.agent_name} · {a.connector_name} · {a.tool_title}</span><strong>{a.instruction}</strong>
-          <small>{when(a.created_at)} · {a.posted}/{a.total} posted{a.error ? ' · ' + a.error : ''}</small></span>
+          <small>{when(a.created_at)} · {a.kind === 'read' ? `${a.total} records read` : `${a.posted}/${a.total} ${a.kind === 'email' ? 'emails sent' : 'posted'}`}{a.error ? ' · ' + a.error : ''}</small></span>
         <span className="ax-row"><Status value={a.status} /><button type="button" className="ax-link" onClick={() => { setDraft(a); setRecords(a.records); }}>Open</button></span>
       </li>)}</ul>
     </section>}

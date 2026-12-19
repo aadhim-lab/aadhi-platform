@@ -103,7 +103,7 @@ def approvals(uid, tenant, names):
     pending = []
     with connection() as db:
         role = require_membership(db, uid, tenant)
-        rows = db.execute("""SELECT p.id,p.body,j.description,j.source,j.created_at FROM plans p
+        rows = db.execute("""SELECT p.id,p.body,p.job_id,j.description,j.source,j.created_at FROM plans p
                              JOIN jobs j ON j.id=p.job_id AND j.tenant_id=p.tenant_id
                              WHERE p.tenant_id=? AND p.status='requires_review' ORDER BY j.created_at DESC LIMIT 50""", (tenant,)).fetchall()
     for r in rows:
@@ -113,7 +113,8 @@ def approvals(uid, tenant, names):
         title = "ERP operations review" if source == "erp" else r["description"][:160]
         pending.append({"kind": "plan", "id": r["id"], "title": title, "agent": ", ".join(dict.fromkeys(agents)),
                         "source": SOURCE_LABEL.get(source, source), "created_at": r["created_at"],
-                        "summary": f"{len(steps)} step plan: " + " → ".join(agents), "link": {"erp": "/erp", "builder": "/builder"}.get(source, "/tasks")})
+                        "summary": f"{len(steps)} step plan: " + " → ".join(agents), "link": {"erp": "/erp", "builder": "/builder"}.get(source, "/tasks?task=" + r["job_id"]),
+                        "runs_on_approval": source == "tasks"})
     for run in agent_builder.list_runs(uid, tenant, limit=50):
         if run["status"] != "awaiting_approval":
             continue
@@ -126,14 +127,30 @@ def approvals(uid, tenant, names):
             continue
         pending.append({"kind": "action", "id": action["id"], "title": action["instruction"][:160], "agent": action["agent_name"],
                         "source": f"{action['connector_name']} · {action['tool_title']}", "created_at": action["created_at"],
-                        "summary": f"Post {action['total']} records to {action['connector_name']}", "records": action["records"][:10],
+                        "summary": (f"Send {action['total']} emails via {(action.get('channel') or {}).get('connector', 'email')}" if action.get("kind") == "email"
+                                    else f"Post {action['total']} records to {action['connector_name']}"), "records": action["records"][:10],
                         "link": "/actions"})
     return {"items": pending, "can_decide": role in ("owner", "admin")}
 
 
+def _source_of_plan(tenant, plan_id):
+    with connection() as db:
+        row = db.execute("SELECT j.source FROM plans p JOIN jobs j ON j.id=p.job_id WHERE p.id=? AND p.tenant_id=?", (plan_id, tenant)).fetchone()
+    return row["source"] if row else None
+
+
 def decide(uid, tenant, kind, item_id, approve):
     if kind == "plan":
-        return plans.review(uid, tenant, item_id, "approved" if approve else "rejected")
+        result = plans.review(uid, tenant, item_id, "approved" if approve else "rejected")
+        if approve and _source_of_plan(tenant, item_id) == "tasks":
+            # A task approved from Control Tower runs straight away; its result and notification follow.
+            from . import runtime
+            try:
+                queued = runtime.enqueue(uid, tenant, item_id)
+                result = {**(result if isinstance(result, dict) else {}), "execution": queued}
+            except (PermissionError, ValueError, LookupError):
+                pass
+        return result
     if kind == "agent_run":
         run = agent_builder.get_run(uid, tenant, item_id)
         ids = [i["id"] for i in run["items"] if i.get("recommendation") == "act"]

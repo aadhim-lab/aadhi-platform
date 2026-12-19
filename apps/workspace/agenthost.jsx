@@ -4,9 +4,46 @@ const session = () => window.aadhiSession;
 
 // On an agent address (acme-erp.aadhi.online) the workspace opens scoped to that
 // agent: it selects the right organization after sign-in and goes to the agent.
+// Open an agent address already signed in: a one-time code travels in the URL fragment.
+export async function openAgentAddress(url) {
+  const win = window.open('about:blank', '_blank');
+  try {
+    const {code} = await session().api('session/handoff', 'POST', {host: new URL(url).hostname});
+    if (win) { win.opener = null; win.location.href = url + '#aadhi-handoff=' + code; } else location.href = url + '#aadhi-handoff=' + code;
+  } catch {
+    if (win) { win.opener = null; win.location.href = url; } else location.href = url;
+  }
+}
+
+function AgentConsole({tenant, label}) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    if (!tenant) return undefined;
+    const load = () => session().api(`tenants/${encodeURIComponent(tenant)}/agent-hosts/${encodeURIComponent(label)}/summary`).then(setData).catch(() => {});
+    load();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [tenant, label]);
+  if (!data) return null;
+  const c = data.counts;
+  const waiting = (c.awaiting_approval || 0) + (c.needs_approval || 0) + (c.requires_review || 0);
+  return <div className="agent-console" aria-label={`${data.agent.title} at a glance`}>
+    <div className="agent-console-tiles">
+      <a href={data.agent.path} data-page><span>Running</span><strong>{(c.running || 0) + (c.queued || 0)}</strong></a>
+      <a href="/control-tower" data-page data-tone={waiting ? 'warn' : ''}><span>Waiting for approval</span><strong>{waiting}</strong></a>
+      <a href="/runs" data-page><span>Succeeded</span><strong>{(c.succeeded || 0) + (c.partial || 0)}</strong></a>
+      <a href="/runs" data-page data-tone={c.failed ? 'bad' : ''}><span>Failed</span><strong>{c.failed || 0}</strong></a>
+    </div>
+    {data.recent.length > 0 && <ul className="agent-console-recent">{data.recent.slice(0, 4).map(i => <li key={i.kind + i.id}>
+      <span className="at-status" data-tone={i.status === 'failed' ? 'bad' : i.status === 'succeeded' ? 'good' : 'info'}>{i.status.replaceAll('_', ' ')}</span>
+      <span>{i.title}</span></li>)}</ul>}
+  </div>;
+}
+
 export function AgentHostBanner() {
   const [host, setHost] = useState(null);
   const [member, setMember] = useState(null);
+  const [tenant, setTenant] = useState('');
 
   useEffect(() => {
     let info = null;
@@ -25,6 +62,7 @@ export function AgentHostBanner() {
         const mine = await session().api('agent-host');
         setMember(Boolean(mine.member));
         if (!mine.member) return;
+        setTenant(mine.tenant_id);
         const select = document.getElementById('tenant');
         if (select && select.value !== mine.tenant_id && [...select.options].some(o => o.value === mine.tenant_id)) {
           select.value = mine.tenant_id;
@@ -44,7 +82,8 @@ export function AgentHostBanner() {
     <span className="agent-host-dot" aria-hidden="true" />
     <div><strong>{host.title}</strong><span>{host.workspace} workspace · {location.hostname}</span></div>
     {member === false && <em>You are signed in, but not a member of this workspace.</em>}
-    <a href={`https://${root}/app`}>Full workspace</a>
+    <a href={`https://${root}/app`} onClick={event => { if (session()?.signedIn()) { event.preventDefault(); openAgentAddress(`https://${root}/app`); } }}>Full workspace</a>
+    {member && tenant && <AgentConsole tenant={tenant} label={host.label} />}
   </div>;
 }
 
@@ -92,7 +131,7 @@ export function AgentAddresses({tenant, canManage}) {
         <span className="at-status" data-tone={h.kind === 'custom' ? 'info' : 'good'}>{h.kind === 'custom' ? 'Your agent' : 'Aadhi agent'}</span>
         <div className="aa-actions">
           {h.url ? <><button type="button" onClick={() => copy(h.url)}>{copied === h.url ? 'Copied' : 'Copy link'}</button>
-            <a href={h.url} target="_blank" rel="noopener">Open</a></> : <a href={h.path} data-page>Open</a>}
+            <a href={h.url} target="_blank" rel="noopener" onClick={event => { event.preventDefault(); openAgentAddress(h.url); }}>Open</a></> : <a href={h.path} data-page>Open</a>}
         </div>
       </li>)}
     </ul>}

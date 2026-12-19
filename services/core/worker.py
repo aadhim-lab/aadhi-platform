@@ -1,6 +1,7 @@
+import os
 import time
 import logging
-from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, mailer, accounts, billing
+from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing
 
 def main():
     logging.basicConfig(level=logging.INFO)
@@ -13,6 +14,7 @@ def main():
     notifications.initialize()
     from . import ai_plans; ai_plans.initialize()
     agent_actions.initialize()
+    artifacts.initialize()
     mailer.initialize()
     accounts.initialize()
     billing.initialize()
@@ -24,6 +26,8 @@ def main():
                 next_sweep = time.time() + 300
                 accounts.sweep()
             scheduling.tick()
+            if os.environ.get("AADHI_BUILDS_IN_WORKER") == "1":
+                artifacts.run_queued_builds()
             agent_builder.run_due()
             acted = agent_actions.run_due()
             if not runtime.run_once() and not acted:

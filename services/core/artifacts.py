@@ -51,6 +51,9 @@ def initialize():
         plan_id TEXT NOT NULL REFERENCES plans(id), user_id TEXT NOT NULL,
         base_id TEXT, change_request TEXT, status TEXT NOT NULL,
         artifact_id TEXT, digest TEXT, error TEXT, started REAL NOT NULL)""")
+        from .scheduling import add_columns
+        add_columns(db, "artifact_builds", {"heartbeat": "REAL", "attempts": "INTEGER NOT NULL DEFAULT 0", "finished": "REAL"})
+        add_columns(db, "artifacts", {"created_at": "REAL"})
 
 def activate_preview(uid, tenant, plan_id, artifact_id):
     with connection() as db:
@@ -121,7 +124,7 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
             "SELECT 1 FROM plans WHERE id=? AND tenant_id=? AND status='approved'", (pid,tenant)
         ).fetchone():
             raise LookupError("Approved plan required")
-        db.execute("INSERT INTO artifacts VALUES (?,?,?,?,?,?,?)",(aid,tenant,pid,json.dumps(design),payload,digest,"untrusted_source"))
+        db.execute("INSERT INTO artifacts(id,tenant_id,plan_id,blueprint,files,digest,status,created_at) VALUES (?,?,?,?,?,?,?,?)",(aid,tenant,pid,json.dumps(design),payload,digest,"untrusted_source",time.time()))
         if base_id is not None:
             db.execute("INSERT INTO artifact_revisions VALUES (?,?,?)",(aid,base_id,change_request))
             _write_validation(db,tenant,aid,digest,validation_code)
@@ -270,18 +273,68 @@ def start_build(uid, tenant, pid, *, base_id=None, change_request=None, runner=N
         ).fetchone()
         if running:
             return {"id": running["id"], "status": "running"}
+        queued = db.execute(
+            "SELECT id FROM artifact_builds WHERE tenant_id=? AND plan_id=? AND status='queued' ORDER BY started DESC LIMIT 1", (tenant, pid)).fetchone()
+        if queued:
+            return {"id": queued["id"], "status": "running"}
         bid = str(uuid.uuid4())
+        in_worker = runner is None and os.environ.get("AADHI_BUILDS_IN_WORKER") == "1"
         db.execute(
-            "INSERT INTO artifact_builds (id,tenant_id,plan_id,user_id,base_id,change_request,status,started) VALUES (?,?,?,?,?,?,?,?)",
-            (bid, tenant, pid, uid, base_id, change_request, "running", time.time()),
+            "INSERT INTO artifact_builds (id,tenant_id,plan_id,user_id,base_id,change_request,status,started,heartbeat) VALUES (?,?,?,?,?,?,?,?,?)",
+            (bid, tenant, pid, uid, base_id, change_request, "queued" if in_worker else "running", time.time(), time.time()),
         )
+    if in_worker:
+        # The worker process runs the build, so it survives page changes, sign-outs and API restarts.
+        return {"id": bid, "status": "running"}
     work = runner or _run_build
     threading.Thread(target=work, args=(bid, uid, tenant, pid, base_id, change_request), daemon=True, name="build-" + bid[:8]).start()
     return {"id": bid, "status": "running"}
 
 
+_active = set()
+_active_lock = threading.Lock()
+MAX_PARALLEL_BUILDS = int(os.environ.get("AADHI_PARALLEL_BUILDS", "2"))
+
+
+def run_queued_builds():
+    """Worker: restart builds whose process died, and start queued builds (a few in parallel)."""
+    now = time.time()
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""UPDATE artifact_builds SET status='queued' WHERE status='running' AND COALESCE(heartbeat,started)<? AND COALESCE(attempts,0)<2""", (now - 120,))
+        db.execute("""UPDATE artifact_builds SET status='failed',error='The build was interrupted twice. Please retry.' WHERE status='running'
+                      AND COALESCE(heartbeat,started)<? AND COALESCE(attempts,0)>=2""", (now - 120,))
+        with _active_lock:
+            free = MAX_PARALLEL_BUILDS - len(_active)
+        rows = db.execute("SELECT * FROM artifact_builds WHERE status='queued' ORDER BY started LIMIT ?", (max(0, free),)).fetchall() if free > 0 else []
+        for row in rows:
+            db.execute("UPDATE artifact_builds SET status='running',heartbeat=?,attempts=COALESCE(attempts,0)+1 WHERE id=?", (now, row["id"]))
+    for row in rows:
+        with _active_lock:
+            _active.add(row["id"])
+        def work(r=dict(row)):
+            try:
+                _run_build(r["id"], r["user_id"], r["tenant_id"], r["plan_id"], r["base_id"], r["change_request"])
+            finally:
+                with _active_lock:
+                    _active.discard(r["id"])
+        threading.Thread(target=work, daemon=True, name="build-" + row["id"][:8]).start()
+    return bool(rows)
+
+
+def _heartbeat(bid, stop):
+    while not stop.wait(20):
+        try:
+            with connection() as db:
+                db.execute("UPDATE artifact_builds SET heartbeat=? WHERE id=? AND status='running'", (time.time(), bid))
+        except Exception:
+            _log.warning("Build heartbeat failed", exc_info=True)
+
+
 def _run_build(bid, uid, tenant, pid, base_id, change_request):
     status, artifact_id, digest, error = "failed", None, None, None
+    stop = threading.Event()
+    threading.Thread(target=_heartbeat, args=(bid, stop), daemon=True).start()
     try:
         result = create(uid, tenant, pid, base_id=base_id, change_request=change_request)
         status, artifact_id, digest = "succeeded", result["id"], result["digest"]
@@ -294,11 +347,20 @@ def _run_build(bid, uid, tenant, pid, base_id, change_request):
     except Exception:
         _log.exception("Build %s failed", bid)
         error = "The model did not finish the app. Please retry."
+    finally:
+        stop.set()
     with connection() as db:
         db.execute(
-            "UPDATE artifact_builds SET status=?, artifact_id=?, digest=?, error=? WHERE id=?",
-            (status, artifact_id, digest, error, bid),
+            "UPDATE artifact_builds SET status=?, artifact_id=?, digest=?, error=?, finished=? WHERE id=?",
+            (status, artifact_id, digest, error, time.time(), bid),
         )
+        try:
+            from . import notifications
+            title = "Your app is ready" if status == "succeeded" else "An app build did not finish"
+            notifications.notify(db, tenant, "success" if status == "succeeded" else "failure", title,
+                                 "Open App Builder to preview it." if status == "succeeded" else (error or "Please retry."), f"/builder?app={pid}")
+        except Exception:
+            _log.warning("Could not record the build notification", exc_info=True)
 
 
 def build_status(uid, tenant, bid):
@@ -312,6 +374,9 @@ def build_status(uid, tenant, bid):
         raise LookupError("Build not found")
     result = dict(row)
     elapsed = time.time() - result.pop("started")
+    result["phase"] = result["status"]
+    if result["status"] == "queued":
+        result["status"] = "running"  # waiting for a free builder; clients keep polling
     if result["status"] == "running" and elapsed > _stale_after():
         result["status"], result["error"] = "failed", "The build was interrupted. Please retry."
     result["elapsed_seconds"] = int(elapsed)
