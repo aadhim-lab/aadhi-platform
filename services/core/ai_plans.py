@@ -61,8 +61,11 @@ def initialize():
 def plan_of(tenant):
     if not tenant:
         return "free"
-    with storage.connection() as db:
-        row = db.execute("SELECT plan FROM tenant_ai_plan WHERE tenant_id=?", (tenant,)).fetchone()
+    try:
+        with storage.connection() as db:
+            row = db.execute("SELECT plan FROM tenant_ai_plan WHERE tenant_id=?", (tenant,)).fetchone()
+    except Exception:  # noqa: BLE001 - tables not created yet (e.g. before start-up): defaults apply
+        row = None
     return row["plan"] if row and row["plan"] in PLANS else "free"
 
 
@@ -70,8 +73,11 @@ def settings_of(tenant):
     """The organization's model choice and whether its data may go to cloud model providers."""
     row = None
     if tenant:
-        with storage.connection() as db:
-            row = db.execute("SELECT mode,allow_cloud,updated_at FROM tenant_ai_settings WHERE tenant_id=?", (tenant,)).fetchone()
+        try:
+            with storage.connection() as db:
+                row = db.execute("SELECT mode,allow_cloud,updated_at FROM tenant_ai_settings WHERE tenant_id=?", (tenant,)).fetchone()
+        except Exception:  # noqa: BLE001 - tables not created yet: defaults apply
+            row = None
     mode = row["mode"] if row and row["mode"] in MODES else os.environ.get("AADHI_AI_DEFAULT_MODE", "auto")
     allow_cloud = bool(row["allow_cloud"]) if row else True
     plan = plan_of(tenant)
