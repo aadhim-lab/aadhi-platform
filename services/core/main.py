@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from typing import Any
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, accounts, billing, mailer
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,6 +32,9 @@ async def lifespan(app):
     ai_plans.initialize()
     agent_actions.initialize()
     agent_hosts.initialize()
+    mailer.initialize()
+    accounts.initialize()
+    billing.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -72,6 +75,50 @@ def _site_response(loader, shim=True):
         return Response("Not found", status_code=404, media_type="text/plain")
     return Response(body, media_type=content_type.split(";")[0], headers={"Cache-Control": "no-cache"})
 
+_TENANT_WRITE = __import__("re").compile(r"^/api/tenants/([^/]+)(/.*)?$")
+_ALWAYS_WRITABLE = ("/billing", "/notifications/read")
+
+def _account_guard(request):
+    """Workspace-wide write rules: read-only roles, unverified email, and lapsed trials or plans.
+    Reads stay open so people can see their data and pay."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    match = _TENANT_WRITE.match(request.url.path)
+    if not match:
+        return None
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("bearer "):
+        return None
+    uid = identity.authenticate(header[7:].strip())
+    if not uid:
+        return None
+    tenant, rest = match.group(1), match.group(2) or ""
+    if rest.startswith(_ALWAYS_WRITABLE):
+        return None
+    with storage.connection() as db:
+        row = db.execute("SELECT role FROM memberships WHERE user_id=? AND tenant_id=?", (uid, tenant)).fetchone()
+    if not row:
+        return None  # the endpoint answers 403 itself
+    if not identity.can(row["role"], "write") and not rest.startswith("/assistant"):
+        return JSONResponse({"detail": "Your role in this organization is read-only", "code": "read_only_role"}, status_code=403)
+    if accounts.verification_required() and not accounts.is_verified(uid):
+        return JSONResponse({"detail": "Verify your email address to continue. Check your inbox or resend the link.", "code": "email_unverified"}, status_code=403)
+    if not accounts.writable(tenant):
+        return JSONResponse({"detail": "This workspace is read-only because the trial or plan has ended. Choose a plan on the Billing page to continue.", "code": "subscription_expired"}, status_code=402)
+    return None
+
+def _app_host(request):
+    hosts = os.environ.get("AADHI_APP_HOSTS", "aadhi.online,www.aadhi.online")
+    return _host(request) in {h.strip().lower() for h in hosts.split(",") if h.strip()}
+
+@app.middleware("http")
+async def account_guard(request, call_next):
+    blocked = _account_guard(request)
+    if blocked is not None:
+        blocked.headers["Cache-Control"] = "no-store"
+        return blocked
+    return await call_next(request)
+
 @app.middleware("http")
 async def security_headers(request, call_next):
     slug = _site_host(request)
@@ -103,7 +150,9 @@ class Credentials(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 class Registration(Credentials):
-    tenant_name: str = Field(min_length=1, max_length=120)
+    tenant_name: str | None = Field(default=None, max_length=120)
+    accept_terms: bool | None = None
+    invite_code: str | None = Field(default=None, min_length=43, max_length=64)
 
 class Draft(BaseModel):
     description: str = Field(min_length=1, max_length=10000)
@@ -152,8 +201,26 @@ def agent_capabilities():
 
 @app.post("/api/register", status_code=201)
 def register(body: Registration):
+    if body.accept_terms is False:
+        raise HTTPException(400,"Accept the terms of service and privacy policy to create an account")
+    terms=accounts.TERMS_VERSION if body.accept_terms else None
     try:
-        return identity.register(body.email,body.password,body.tenant_name)
+        if body.invite_code:
+            # Joining a team: no new organization; the invitation proves the email address.
+            invite=identity.peek_invitation(body.invite_code)
+            if invite["email"]!=body.email.strip().lower():
+                raise HTTPException(409,"This invitation was sent to a different email address")
+            created=identity.register(body.email,body.password,None,accepted_terms=terms,create_tenant=False)
+            accounts.on_registered(created["user_id"],None,body.email)
+            joined=identity.accept_invitation(created["user_id"],body.invite_code)
+            return {"user_id":created["user_id"],"tenant_id":joined["tenant_id"],"email_verified":True}
+        if not body.tenant_name or not body.tenant_name.strip():
+            raise HTTPException(400,"Invalid registration")
+        created=identity.register(body.email,body.password,body.tenant_name,accepted_terms=terms)
+        accounts.on_registered(created["user_id"],created["tenant_id"],body.email)
+        return {**created,"email_verified":accounts.is_verified(created["user_id"])}
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
     except ValueError as exc:
         raise HTTPException(400,str(exc))
     except sqlite3.IntegrityError:
@@ -165,7 +232,49 @@ def login(body: Credentials, response: Response):
     token=identity.login(body.email,body.password)
     if not token:
         raise HTTPException(401,"Invalid credentials")
-    return {"access_token":token,"token_type":"bearer","expires_in":3600}
+    return {"access_token":token,"token_type":"bearer","expires_in":identity.session_idle_seconds()}
+
+@app.get("/api/session")
+def session_status(auth: HTTPAuthorizationCredentials = Depends(bearer), uid=Depends(current_user)):
+    return identity.session_info(auth.credentials)
+
+@app.post("/api/session/refresh")
+def session_refresh(response: Response, auth: HTTPAuthorizationCredentials = Depends(bearer), uid=Depends(current_user)):
+    """Keep a session alive (any authenticated request also does). The token stays the same."""
+    response.headers["Cache-Control"]="no-store"
+    info=identity.session_info(auth.credentials)
+    return {"access_token":auth.credentials,"token_type":"bearer",**info}
+
+class VerifyEmail(BaseModel):
+    token: str = Field(min_length=20, max_length=128)
+
+@app.post("/api/verify-email")
+def verify_email(body: VerifyEmail):
+    try:
+        return {"verified":accounts.verify_email(body.token)["verified"]}
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
+
+@app.post("/api/verify-email/resend")
+def resend_verification(uid=Depends(current_user)):
+    try:
+        return accounts.send_verification(uid)
+    except OverflowError as exc:
+        raise HTTPException(429,str(exc))
+
+@app.post("/api/terms/accept")
+def accept_terms(uid=Depends(current_user)):
+    return accounts.accept_terms(uid)
+
+class InvitationCode(BaseModel):
+    code: str = Field(min_length=43,max_length=64)
+
+@app.post("/api/invitations/peek")
+def peek_invitation(body: InvitationCode):
+    try:
+        return identity.peek_invitation(body.code)
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
 
 @app.post("/api/logout",status_code=204)
 def logout(auth: HTTPAuthorizationCredentials = Depends(bearer), uid=Depends(current_user)):
@@ -175,8 +284,14 @@ def logout(auth: HTTPAuthorizationCredentials = Depends(bearer), uid=Depends(cur
 @app.get("/api/me")
 def me(uid=Depends(current_user)):
     with storage.connection() as db:
-        rows=db.execute("SELECT t.id,t.name,m.role FROM tenants t JOIN memberships m ON t.id=m.tenant_id WHERE m.user_id=?",(uid,))
-        return {"user_id":uid,"tenants":[dict(row) for row in rows]}
+        rows=[dict(row) for row in db.execute("SELECT t.id,t.name,m.role FROM tenants t JOIN memberships m ON t.id=m.tenant_id WHERE m.user_id=?",(uid,))]
+    details={}
+    for row in rows:
+        sub=accounts.describe(row["id"])
+        details[row["id"]]={"permissions":sorted(identity.PERMISSIONS.get(row["role"],())),
+            "subscription":{k:sub.get(k) for k in ("plan","status","ends_at","days_left","read_only","reset_on")},
+            "environment":accounts.environment(row["id"])["environment"]}
+    return {"user_id":uid,**accounts.profile(uid),"tenants":rows,"organizations":details}
 
 @app.get("/api/tenants/{tenant_id}/members")
 def organization_members(tenant_id:str,uid=Depends(current_user)):
@@ -187,7 +302,7 @@ def organization_members(tenant_id:str,uid=Depends(current_user)):
 
 class MemberRoleChange(BaseModel):
     email: str = Field(min_length=3,max_length=254)
-    role: Literal["member","admin"]
+    role: Literal["member","admin","billing","viewer"]
 
 @app.patch("/api/tenants/{tenant_id}/members",status_code=204)
 def update_member_role(tenant_id:str,body:MemberRoleChange,uid=Depends(current_user)):
@@ -201,6 +316,34 @@ def update_member_role(tenant_id:str,body:MemberRoleChange,uid=Depends(current_u
 
 class InviteTeammate(BaseModel):
     email: str = Field(min_length=3,max_length=254)
+    role: Literal["admin","member","billing","viewer"] = "member"
+
+class TeammateEmail(BaseModel):
+    email: str = Field(min_length=3,max_length=254)
+
+@app.post("/api/tenants/{tenant_id}/members/remove",status_code=204)
+def remove_member(tenant_id:str,body:TeammateEmail,uid=Depends(current_user)):
+    try:
+        identity.remove_member(uid,tenant_id,body.email)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc))
+    except LookupError:
+        raise HTTPException(404,"Team member not found")
+    return Response(status_code=204)
+
+@app.post("/api/tenants/{tenant_id}/owner",status_code=204)
+def transfer_owner(tenant_id:str,body:TeammateEmail,uid=Depends(current_user)):
+    try:
+        identity.transfer_ownership(uid,tenant_id,body.email)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc))
+    except LookupError:
+        raise HTTPException(404,"Team member not found")
+    return Response(status_code=204)
+
+@app.get("/api/roles")
+def roles():
+    return {"roles":[{"id":r,"permissions":sorted(identity.PERMISSIONS[r])} for r in identity.ROLES],"invitable":identity.INVITABLE}
 
 class RedeemInvitation(BaseModel):
     code: str = Field(min_length=43,max_length=64)
@@ -208,11 +351,20 @@ class RedeemInvitation(BaseModel):
 @app.post("/api/tenants/{tenant_id}/invitations",status_code=201)
 def invite_teammate(tenant_id:str,body:InviteTeammate,uid=Depends(current_user)):
     try:
-        return identity.create_invitation(uid,tenant_id,body.email)
+        invitation=identity.create_invitation(uid,tenant_id,body.email,body.role)
     except PermissionError:
         raise HTTPException(403,"Invitation creation denied")
     except ValueError as exc:
         raise HTTPException(409,str(exc))
+    with storage.connection() as db:
+        org=db.execute("SELECT name FROM tenants WHERE id=?",(tenant_id,)).fetchone()["name"]
+        inviter=db.execute("SELECT email FROM users WHERE id=?",(uid,)).fetchone()["email"]
+    link=f"{mailer.public_url()}/workspace?invite={invitation['code']}"
+    delivery=mailer.send(body.email.strip().lower(),f"{inviter} invited you to {org} on Aadhi","Join your team on Aadhi",[
+        f"<b>{inviter}</b> invited you to join <b>{org}</b> as <b>{invitation['role']}</b>.",
+        f"Open the link to sign in or create your account with this email address. The invitation works for {identity.invitation_seconds()//86400} days and only once.",
+    ],("Accept invitation",link),kind="invitation",tenant=tenant_id)
+    return {**invitation,"link":link,"email_sent":delivery=="sent"}
 
 @app.get("/api/tenants/{tenant_id}/invitations")
 def pending_invitations(tenant_id:str,uid=Depends(current_user)):
@@ -537,9 +689,14 @@ def close_browser_session(tenant_id:str,session_id:str,uid=Depends(current_user)
 def browser_reports(tenant_id:str,session_id:str,uid=Depends(current_user)):
     return automation_call(browser_sessions.list_reports,uid,tenant_id,session_id)
 
+class AssistantTurn(BaseModel):
+    role: Literal["user","assistant"]
+    content: str = Field(max_length=8000)
+
 class AssistantRequest(BaseModel):
     prompt: str = Field(min_length=1,max_length=4000)
     model: str | None = Field(default=None,max_length=200)
+    history: list[AssistantTurn] | None = Field(default=None,max_length=24)
 
 class PlanRequest(BaseModel):
     plan: str = Field(pattern="^(pro|enterprise)$")
@@ -599,7 +756,8 @@ def assistant_status(tenant_id:str,uid=Depends(current_user)):
 @app.post("/api/tenants/{tenant_id}/assistant")
 def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user)):
     try:
-        return assistant.ask(uid,tenant_id,body.prompt,body.model)
+        history=[turn.model_dump() for turn in body.history] if body.history else None
+        return assistant.ask(uid,tenant_id,body.prompt,body.model,history) if history else assistant.ask(uid,tenant_id,body.prompt,body.model)
     except PermissionError:
         raise HTTPException(403,"Assistant access denied")
     except RuntimeError:
@@ -838,11 +996,167 @@ def create_access_request(body:AccessRequest,request:Request):
 
 @app.get("/",include_in_schema=False)
 def public_home(request:Request):
+    """aadhi.io is the company site, aadhi.online is the app, aadhi.shop is the marketplace."""
     if _agent_host(request):
         return FileResponse(ROOT / "apps/workspace/index.html")
     if _is_shop_host(request):
         return FileResponse(ROOT / "apps/workspace/public/marketplace.html")
+    if _app_host(request):
+        return RedirectResponse("/workspace", status_code=302)
     return FileResponse(ROOT / "apps/workspace/public/home.html")
+
+@app.get("/manifest.webmanifest",include_in_schema=False)
+def web_manifest():
+    return FileResponse(ROOT / "apps/workspace/public/manifest.webmanifest", media_type="application/manifest+json")
+
+@app.get("/favicon.ico",include_in_schema=False)
+def favicon():
+    return FileResponse(ROOT / "apps/workspace/public/favicon.ico", media_type="image/x-icon")
+
+@app.get("/pricing",include_in_schema=False)
+def pricing_page():
+    return RedirectResponse("https://aadhi.io/#pricing", status_code=302)
+
+# ---------------------------------------------------------------- Accounts, billing and environments
+
+def account_call(fn,*args,**kwargs):
+    try:
+        return fn(*args,**kwargs)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc) or "Access denied")
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
+    except OverflowError as exc:
+        raise HTTPException(429,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+    except ConnectionError as exc:
+        raise HTTPException(502,str(exc))
+
+def _email_of(uid):
+    with storage.connection() as db:
+        row=db.execute("SELECT email FROM users WHERE id=?",(uid,)).fetchone()
+    return row["email"] if row else ""
+
+def _member(uid,tenant):
+    with storage.connection() as db:
+        try:
+            return identity.require_membership(db,uid,tenant)
+        except PermissionError:
+            raise HTTPException(403,"Tenant access denied")
+
+@app.get("/api/tenants/{tenant_id}/subscription")
+def tenant_subscription(tenant_id:str,uid=Depends(current_user)):
+    _member(uid,tenant_id)
+    return accounts.describe(tenant_id)
+
+@app.get("/api/tenants/{tenant_id}/environment")
+def tenant_environment(tenant_id:str,uid=Depends(current_user)):
+    _member(uid,tenant_id)
+    return accounts.environment(tenant_id)
+
+class EnvironmentChange(BaseModel):
+    environment: Literal["sandbox","dev","test","prod"]
+    acknowledge: bool = False
+
+@app.put("/api/tenants/{tenant_id}/environment")
+def change_environment(tenant_id:str,body:EnvironmentChange,uid=Depends(current_user)):
+    return account_call(accounts.set_environment,uid,tenant_id,body.environment,body.acknowledge)
+
+@app.get("/api/tenants/{tenant_id}/billing")
+def billing_overview(tenant_id:str,uid=Depends(current_user)):
+    return account_call(billing.overview,uid,tenant_id)
+
+class OrderRequest(BaseModel):
+    plan: Literal["pro","business","enterprise"]
+    cycle: Literal["monthly","yearly"] = "monthly"
+    method: Literal["gateway","upi","invoice"]
+    name: str | None = Field(default=None,max_length=200)
+    gstin: str | None = Field(default=None,max_length=20)
+    address: str | None = Field(default=None,max_length=500)
+    note: str | None = Field(default=None,max_length=1000)
+
+@app.post("/api/tenants/{tenant_id}/billing/orders",status_code=201)
+def billing_order(tenant_id:str,body:OrderRequest,uid=Depends(current_user)):
+    return account_call(billing.create_order,uid,tenant_id,body.plan,body.cycle,body.method,body.model_dump(include={"name","gstin","address","note"}))
+
+class UpiReference(BaseModel):
+    reference: str = Field(min_length=6,max_length=40)
+
+@app.post("/api/tenants/{tenant_id}/billing/orders/{order_id}/upi-reference")
+def billing_upi_reference(tenant_id:str,order_id:str,body:UpiReference,uid=Depends(current_user)):
+    return account_call(billing.submit_upi_reference,uid,tenant_id,order_id,body.reference)
+
+@app.get("/api/tenants/{tenant_id}/billing/orders/{order_id}/upi")
+def billing_upi(tenant_id:str,order_id:str,uid=Depends(current_user)):
+    order=account_call(billing.invoice,uid,tenant_id,order_id)
+    if order["method"]!="upi" or not billing.upi_details():
+        raise HTTPException(404,"Not a UPI order")
+    return billing.upi_payload(order_id,order["total"])
+
+@app.post("/api/tenants/{tenant_id}/billing/orders/{order_id}/cancel",status_code=204)
+def billing_cancel(tenant_id:str,order_id:str,uid=Depends(current_user)):
+    account_call(billing.cancel_order,uid,tenant_id,order_id)
+    return Response(status_code=204)
+
+@app.get("/api/tenants/{tenant_id}/billing/orders/{order_id}/invoice")
+def billing_invoice(tenant_id:str,order_id:str,uid=Depends(current_user)):
+    return account_call(billing.invoice,uid,tenant_id,order_id)
+
+@app.get("/api/billing/razorpay/return",include_in_schema=False)
+def billing_gateway_return(request:Request):
+    try:
+        result=billing.verify_return(dict(request.query_params))
+    except (PermissionError,LookupError):
+        return RedirectResponse("/billing?payment=failed",status_code=302)
+    return RedirectResponse("/billing?payment="+("paid" if result.get("status")=="paid" else "pending"),status_code=302)
+
+@app.post("/api/billing/razorpay/webhook",include_in_schema=False)
+async def billing_gateway_webhook(request:Request):
+    body=await request.body()
+    try:
+        return billing.handle_webhook(body,request.headers.get("x-razorpay-signature"))
+    except PermissionError as exc:
+        raise HTTPException(401,str(exc))
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
+
+@app.get("/api/admin/organizations")
+def admin_organizations(uid=Depends(current_user)):
+    return account_call(accounts.list_organizations,_email_of(uid))
+
+class SubscriptionChange(BaseModel):
+    status: Literal["trial","active","expired","complimentary"] | None = None
+    plan: Literal["trial","pro","business","enterprise","complimentary"] | None = None
+    extend_days: int | None = Field(default=None,ge=1,le=730)
+
+@app.post("/api/admin/organizations/{tenant_id}/subscription")
+def admin_subscription(tenant_id:str,body:SubscriptionChange,uid=Depends(current_user)):
+    return account_call(accounts.admin_set_subscription,_email_of(uid),tenant_id,body.status,body.extend_days,body.plan)
+
+@app.get("/api/admin/orders")
+def admin_orders(uid=Depends(current_user)):
+    return account_call(billing.admin_orders,_email_of(uid))
+
+class ManualPayment(BaseModel):
+    reference: str = Field(min_length=1,max_length=80)
+    amount: int | None = Field(default=None,ge=100)
+
+@app.post("/api/admin/orders/{order_id}/paid")
+def admin_order_paid(order_id:str,body:ManualPayment,uid=Depends(current_user)):
+    return account_call(billing.admin_mark_paid,_email_of(uid),order_id,body.reference,body.amount)
+
+@app.get("/api/admin/emails")
+def admin_emails(uid=Depends(current_user)):
+    if _email_of(uid) not in accounts.platform_admins():
+        raise HTTPException(403,"Platform administrator required")
+    return {"smtp_configured":mailer.configured(),"emails":mailer.recent()}
+
+@app.post("/api/admin/lifecycle/run")
+def admin_lifecycle(uid=Depends(current_user)):
+    if _email_of(uid) not in accounts.platform_admins():
+        raise HTTPException(403,"Platform administrator required")
+    return accounts.sweep()
 
 @app.get("/shop",include_in_schema=False)
 def public_shop():
@@ -850,6 +1164,10 @@ def public_shop():
 
 @app.get("/privacy",include_in_schema=False)
 @app.get("/terms",include_in_schema=False)
+@app.get("/data-policy",include_in_schema=False)
+@app.get("/refunds",include_in_schema=False)
+@app.get("/acceptable-use",include_in_schema=False)
+@app.get("/legal",include_in_schema=False)
 def legal_page():
     return FileResponse(ROOT / "apps/workspace/public/legal.html")
 
@@ -1106,6 +1424,9 @@ def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
 @app.get("/team",include_in_schema=False)
 @app.get("/integrations",include_in_schema=False)
 @app.get("/connectors",include_in_schema=False)
+@app.get("/billing",include_in_schema=False)
+@app.get("/admin",include_in_schema=False)
+@app.get("/security",include_in_schema=False)
 def workspace_page():
     return FileResponse(ROOT / "apps/workspace/index.html")
 

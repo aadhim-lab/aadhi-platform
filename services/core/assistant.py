@@ -32,7 +32,7 @@ def reserve_usage(uid,tenant):
         else:
             db.execute("INSERT INTO assistant_usage(tenant_id,day,requests) VALUES(?,?,1)",(tenant,day))
 
-def ask(uid,tenant,prompt,model=None):
+def ask(uid,tenant,prompt,model=None,history=None):
     authorize(uid,tenant)
     if not enabled():
         raise RuntimeError("Assistant disabled")
@@ -42,7 +42,18 @@ def ask(uid,tenant,prompt,model=None):
         raise RuntimeError("Assistant busy")
     try:
         reserve_usage(uid,tenant)
-        messages=[{"role":"system","content":"You are AADHI's text assistant. You have no browser access or execution tools. Do not claim to perform actions."},{"role":"user","content":prompt}]
+        messages=[{"role":"system","content":"You are AADHI's text assistant. You have no browser access or execution tools. Do not claim to perform actions. Format answers in Markdown when it helps (short headings, lists, tables, code blocks)."}]
+        # Earlier turns of the same conversation, newest last, trimmed to a safe size.
+        turns=[t for t in (history or []) if isinstance(t,dict) and t.get("role") in ("user","assistant") and isinstance(t.get("content"),str) and t["content"].strip()][-12:]
+        budget=12000
+        kept=[]
+        for turn in reversed(turns):
+            text=turn["content"][:4000]
+            if budget-len(text)<0:
+                break
+            budget-=len(text)
+            kept.append({"role":turn["role"],"content":text})
+        messages+=list(reversed(kept))+[{"role":"user","content":prompt}]
         answer=ai_gateway.generate(messages) if model is None else ai_gateway.generate(messages,model=model)
         if not isinstance(answer,str) or not answer.strip() or len(answer)>32000:
             raise ValueError("Invalid model response")

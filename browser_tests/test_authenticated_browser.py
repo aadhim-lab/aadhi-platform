@@ -59,6 +59,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         register.locator("[name=tenant_name]").fill("Browser acceptance")
         register.locator("[name=email]").fill(email)
         register.locator("[name=password]").fill(password)
+        register.locator("[name=accept_terms]").check()
         with page.expect_response(lambda response: response.url.endswith("/api/register")) as registration:
             register.get_by_role("button").click()
         account = registration.value.json()
@@ -196,10 +197,12 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         email = uuid.uuid4().hex + "@example.test"
         identity.register(email, "browser-test-password", "Role change fixture")
         team.get_by_label("Teammate email").fill(email)
-        team.get_by_role("button", name="Create invitation").click()
-        code_field = team.get_by_label("Invitation code")
+        team.get_by_role("button", name="Send invitation").click()
+        code_field = team.get_by_label("Invitation link (also works as a code)")
         expect(code_field).to_be_visible()
-        recipient = page.context.new_page()
+        # A separate browser profile: the owner's sign-in is shared by every tab of its own profile.
+        other = page.context.browser.new_context(viewport=page.viewport_size)
+        recipient = other.new_page()
         try:
             recipient.goto(BASE + '/workspace')
             login = recipient.locator("#login")
@@ -210,16 +213,16 @@ class AuthenticatedBrowserTests(unittest.TestCase):
             if recipient.locator("#account-toggle").is_visible():
                 recipient.locator("#account-toggle").click()
             recipient.get_by_text("Join an organization", exact=True).click()
-            recipient.locator("#join-team").get_by_label("Invitation code").fill(code_field.input_value())
+            recipient.locator("#join-team").get_by_label("Invitation link or code").fill(code_field.input_value())
             recipient.get_by_role("button", name="Join organization").click()
             expect(recipient.locator("#tenant")).to_have_value(tenant)
         finally:
-            recipient.close()
+            other.close()
         team.get_by_role("button", name="Refresh team").click()
         row = team.locator("li").filter(has_text=email)
         expect(row.locator("strong")).to_have_text("member")
         page.once("dialog", lambda dialog: dialog.accept())
-        row.get_by_role("button", name=f"Change {email} to admin").click()
+        row.get_by_label(f"Role for {email}").select_option("admin")
         expect(row.locator("strong")).to_have_text("admin")
 
 

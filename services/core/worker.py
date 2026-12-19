@@ -1,6 +1,6 @@
 import time
 import logging
-from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications
+from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, mailer, accounts, billing
 
 def main():
     logging.basicConfig(level=logging.INFO)
@@ -13,8 +13,16 @@ def main():
     notifications.initialize()
     from . import ai_plans; ai_plans.initialize()
     agent_actions.initialize()
+    mailer.initialize()
+    accounts.initialize()
+    billing.initialize()
+    next_sweep = 0
     while True:
         try:
+            if time.time() >= next_sweep:
+                # Trial reminders, read-only on expiry and the announced reset; every 5 minutes.
+                next_sweep = time.time() + 300
+                accounts.sweep()
             scheduling.tick()
             agent_builder.run_due()
             acted = agent_actions.run_due()
