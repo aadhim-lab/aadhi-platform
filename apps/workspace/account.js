@@ -1477,6 +1477,13 @@ form('login',async body=>{
 });
 // Keep the sign-in for this browser tab across reloads and direct links (cleared on sign-out or expiry).
 (async()=>{
+ // Opened from the workspace on an agent address: redeem the one-time sign-in code from the URL fragment.
+ const handoff=location.hash.match(/aadhi-handoff=([A-Za-z0-9_-]{20,100})/);
+ if(handoff&&!token){
+  history.replaceState(null,'',location.pathname+location.search);
+  try{const result=await api('session/handoff/redeem','POST',{code:handoff[1]});token=result.access_token;try{sessionStorage.setItem(sessionKey,token);}catch{}await openSession(false);return;}
+  catch(err){token=null;status.textContent=err.message||'Sign in to continue.';}
+ }
  let saved=null;try{saved=sessionStorage.getItem(sessionKey);}catch{}
  if(!saved||token)return;
  token=saved;

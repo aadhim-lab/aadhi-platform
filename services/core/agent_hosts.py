@@ -39,6 +39,9 @@ def initialize():
             label TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), kind TEXT NOT NULL,
             agent_key TEXT NOT NULL, created_at BIGINT NOT NULL)""")
         db.execute("CREATE INDEX IF NOT EXISTS agent_hosts_tenant ON agent_hosts(tenant_id)")
+        db.execute("""CREATE TABLE IF NOT EXISTS session_handoffs (
+            code_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), session_expires BIGINT NOT NULL,
+            target_host TEXT NOT NULL, expires_at BIGINT NOT NULL)""")
 
 
 def domain():
@@ -201,3 +204,86 @@ def resolve(label, uid=None):
             except Exception:
                 pass
     return view
+
+
+# ---------------------------------------------------------------- single sign-on across agent addresses
+# Each agent address is its own browser origin, so the workspace sign-in (kept per origin) does not
+# carry over. Opening an address from the workspace hands over a one-time code in the URL fragment
+# (never sent to servers or logs); the agent address redeems it once, within a minute, for a new
+# session that ends when the original session ends.
+
+HANDOFF_TTL = 60
+
+
+def create_handoff(token, uid, host):
+    import hashlib
+    import secrets
+    host = (host or "").strip().lower()
+    root = bool(domain()) and host == domain()  # back to the main workspace from an agent address
+    label = "" if root else host.split(".", 1)[0]
+    if not root and (not LABEL.match(label) or (domain() and host != f"{label}.{domain()}")):
+        raise ValueError("Unknown agent address")
+    with connection() as db:
+        if not root:
+            row = db.execute("SELECT tenant_id FROM agent_hosts WHERE label=?", (label,)).fetchone()
+            if not row:
+                raise LookupError("Unknown agent address")
+            require_membership(db, uid, row["tenant_id"])
+        session = db.execute("SELECT expires_at FROM sessions WHERE token_hash=?", (hashlib.sha256(token.encode()).hexdigest(),)).fetchone()
+        if not session:
+            raise PermissionError("Session expired")
+        code = secrets.token_urlsafe(32)
+        now = int(time.time())
+        db.execute("DELETE FROM session_handoffs WHERE expires_at<?", (now,))
+        db.execute("INSERT INTO session_handoffs VALUES (?,?,?,?,?)",
+                   (hashlib.sha256(code.encode()).hexdigest(), uid, session["expires_at"], label, now + HANDOFF_TTL))
+    return {"code": code, "expires_in": HANDOFF_TTL}
+
+
+def redeem_handoff(code, label):
+    import hashlib
+    import secrets
+    if not isinstance(code, str) or not 20 <= len(code) <= 100:
+        raise PermissionError("Invalid sign-in link")
+    now = int(time.time())
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        digest = hashlib.sha256(code.encode()).hexdigest()
+        row = db.execute("SELECT * FROM session_handoffs WHERE code_hash=?", (digest,)).fetchone()
+        db.execute("DELETE FROM session_handoffs WHERE code_hash=?", (digest,))
+        if not row or row["expires_at"] < now or row["target_host"] != (label or "") or row["session_expires"] <= now:
+            raise PermissionError("This sign-in link has expired. Open the agent again from the workspace.")
+        token = secrets.token_urlsafe(32)
+        db.execute("INSERT INTO sessions VALUES (?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), row["user_id"], row["session_expires"]))
+    return {"access_token": token, "token_type": "bearer", "expires_in": row["session_expires"] - now}
+
+
+# ---------------------------------------------------------------- what an agent address shows
+
+ACTIVITY_KINDS = {"erp": ("run",), "apps": ("build",), "agents": ("agent_run",), "systems": ("action",), "tasks": ("run",), "tower": None}
+
+
+def summary(uid, tenant, label, activity):
+    """This agent's own work: counts, approvals waiting and recent runs (not the whole workspace)."""
+    with connection() as db:
+        require_membership(db, uid, tenant)
+        row = db.execute("SELECT * FROM agent_hosts WHERE label=? AND tenant_id=?", (label, tenant)).fetchone()
+        if not row:
+            raise LookupError("Unknown agent address")
+        handle = db.execute("SELECT handle FROM workspace_handles WHERE tenant_id=?", (tenant,)).fetchone()
+        view = _view(db, row, handle["handle"] if handle else "")
+    items = activity.get("items", [])
+    if row["kind"] == "custom":
+        items = [i for i in items if i["kind"] == "agent_run" and i.get("agent") == view["title"]]
+    else:
+        kinds = ACTIVITY_KINDS.get(row["agent_key"])
+        if kinds:
+            items = [i for i in items if i["kind"] in kinds]
+        if row["agent_key"] == "erp":
+            items = [i for i in items if "ERP" in (i.get("source") or "") + (i.get("agent") or "")]
+        elif row["agent_key"] == "tasks":
+            items = [i for i in items if (i.get("source") or "").lower().startswith("task")]
+    counts = {}
+    for item in items:
+        counts[item["status"]] = counts.get(item["status"], 0) + 1
+    return {"agent": view, "counts": counts, "recent": items[:8]}

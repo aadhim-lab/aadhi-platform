@@ -634,6 +634,39 @@ def agent_host_lookup(request:Request, auth: HTTPAuthorizationCredentials = Depe
         raise HTTPException(404, "No agent at this address")
     return found
 
+class HandoffRequest(BaseModel):
+    host: str = Field(min_length=3, max_length=253)
+
+class HandoffRedeem(BaseModel):
+    code: str = Field(min_length=20, max_length=100)
+
+@app.post("/api/session/handoff")
+def session_handoff(body:HandoffRequest, response:Response, auth: HTTPAuthorizationCredentials = Depends(bearer), uid=Depends(current_user)):
+    response.headers["Cache-Control"]="no-store"
+    try:
+        return agent_hosts.create_handoff(auth.credentials, uid, body.host)
+    except (ValueError, LookupError):
+        raise HTTPException(404,"Unknown agent address")
+    except PermissionError:
+        raise HTTPException(403,"Not a member of this workspace")
+
+@app.post("/api/session/handoff/redeem")
+def session_handoff_redeem(body:HandoffRedeem, request:Request, response:Response):
+    response.headers["Cache-Control"]="no-store"
+    try:
+        return agent_hosts.redeem_handoff(body.code, _agent_host(request) or "")
+    except PermissionError as exc:
+        raise HTTPException(401,str(exc))
+
+@app.get("/api/tenants/{tenant_id}/agent-hosts/{label}/summary")
+def agent_host_summary(tenant_id:str,label:str,uid=Depends(current_user)):
+    try:
+        return agent_hosts.summary(uid,tenant_id,label,platform_views.activity(uid,tenant_id,_agent_names()))
+    except PermissionError:
+        raise HTTPException(403,"Tenant access denied")
+    except LookupError:
+        raise HTTPException(404,"Unknown agent address")
+
 @app.get("/api/tenants/{tenant_id}/agent-hosts")
 def agent_host_list(tenant_id:str,uid=Depends(current_user)):
     try:

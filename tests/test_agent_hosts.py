@@ -59,6 +59,26 @@ class AgentHostTests(unittest.TestCase):
             self.assertEqual(client.get("/api/agent-host", headers={"host": "acme-erp.aadhi.online"}).status_code, 200)
             self.assertEqual(client.get("/api/agent-host", headers=agent_host).status_code, 404)
 
+    def test_opening_an_agent_address_from_the_workspace_signs_in_once(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db", "AADHI_SITES_DOMAIN": "aadhi.online"}), TestClient(app) as client:
+            creds = {"email": "owner@acme.test", "password": "a-long-password-1"}
+            tenant = client.post("/api/register", json={**creds, "tenant_name": "Acme"}).json()["tenant_id"]
+            h = {"Authorization": "Bearer " + client.post("/api/login", json=creds).json()["access_token"]}
+            other = {"email": "other@globex.test", "password": "a-long-password-2"}
+            client.post("/api/register", json={**other, "tenant_name": "Globex"})
+            oh = {"Authorization": "Bearer " + client.post("/api/login", json=other).json()["access_token"]}
+            client.get(f"/api/tenants/{tenant}/agent-hosts", headers=h)
+            self.assertEqual(client.post("/api/session/handoff", json={"host": "acme-erp.aadhi.online"}, headers=oh).status_code, 403)
+            code = client.post("/api/session/handoff", json={"host": "acme-erp.aadhi.online"}, headers=h).json()["code"]
+            # Only the address it was made for can redeem it, and only once.
+            self.assertEqual(client.post("/api/session/handoff/redeem", json={"code": code}, headers={"Host": "acme-apps.aadhi.online"}).status_code, 401)
+            code = client.post("/api/session/handoff", json={"host": "acme-erp.aadhi.online"}, headers=h).json()["code"]
+            token = client.post("/api/session/handoff/redeem", json={"code": code}, headers={"Host": "acme-erp.aadhi.online"}).json()["access_token"]
+            self.assertEqual(client.get("/api/me", headers={"Authorization": "Bearer " + token}).status_code, 200)
+            self.assertEqual(client.post("/api/session/handoff/redeem", json={"code": code}, headers={"Host": "acme-erp.aadhi.online"}).status_code, 401)
+            summary = client.get(f"/api/tenants/{tenant}/agent-hosts/acme-erp/summary", headers=h).json()
+            self.assertEqual(summary["agent"]["title"], "ERP Operations Agent")
+
 
 if __name__ == "__main__":
     unittest.main()
