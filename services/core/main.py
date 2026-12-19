@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from typing import Any
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -472,6 +472,52 @@ def start_build(tenant_id: str, plan_id: str, body: BuildRequest | None = None, 
     except LookupError:
         raise HTTPException(404, "Approved plan not found")
 
+
+@app.get("/api/tenants/{tenant_id}/builder/apps")
+def builder_app_list(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return builder_apps.list_apps(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Tenant access denied")
+
+@app.delete("/api/tenants/{tenant_id}/builder/apps/{plan_id}")
+def builder_app_remove(tenant_id:str,plan_id:str,uid=Depends(current_user)):
+    try:
+        return builder_apps.archive(uid,tenant_id,plan_id)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc))
+    except LookupError:
+        raise HTTPException(404,"App not found")
+    except ValueError as exc:
+        raise HTTPException(409,str(exc))
+
+@app.get("/api/tenants/{tenant_id}/github/connections")
+def github_connections(tenant_id:str,uid=Depends(current_user)):
+    try:
+        return builder_apps.github_connections(uid,tenant_id)
+    except PermissionError:
+        raise HTTPException(403,"Tenant access denied")
+
+class GithubPush(BaseModel):
+    connector_id: str = Field(min_length=1,max_length=64)
+    repo: str = Field(min_length=3,max_length=140)
+    branch: str = Field(default="main",min_length=1,max_length=100)
+    message: str | None = Field(default=None,max_length=500)
+    private: bool = True
+    create: bool = True
+
+@app.post("/api/tenants/{tenant_id}/artifacts/{artifact_id}/github")
+def push_github(tenant_id:str,artifact_id:str,body:GithubPush,uid=Depends(current_user)):
+    try:
+        return builder_apps.push_to_github(uid,tenant_id,artifact_id,body.connector_id,body.repo.strip(),body.branch.strip(),body.message,body.private,body.create)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc))
+    except LookupError as exc:
+        raise HTTPException(404,str(exc))
+    except (ValueError,connector_http.EgressError) as exc:
+        raise HTTPException(422,str(exc))
+    except ConnectionError:
+        raise HTTPException(502,"GitHub could not be reached")
 
 @app.get("/api/tenants/{tenant_id}/builds/{build_id}")
 def get_build(tenant_id: str, build_id: str, uid=Depends(current_user)):
