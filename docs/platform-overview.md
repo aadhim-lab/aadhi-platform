@@ -196,6 +196,18 @@ Application Factory and agents preparing records use `AADHI_PREMIUM_MODEL` (a ro
 that route and its key are configured; otherwise they stay on the default model. Claude and ChatGPT have no
 free API tier, which is why premium models come with a paid package.
 
+## AI models and Integrations pages
+
+- **How Aadhi picks models** (AI models & plan): one organization-wide choice that matches the AI router modes in
+  [ai-routing.md](ai-routing.md): Auto, Aadhi LLM, Claude, OpenAI, DeepSeek and Local. Auto, Aadhi LLM and Local are
+  included in Aadhi Free; Claude, OpenAI and DeepSeek come with Pro. Each choice shows whether the operator has set
+  up that provider. `ai_plans.mode_of(tenant)` gives the router the effective mode.
+- **Allow cloud model providers**: turning it off keeps every request (assistant, agents, App Builder) on the
+  Aadhi-hosted model; `model_for` then never returns a premium cloud route. Owners and admins only.
+- **Integrations & MCP**: the directory shows which connectors are already connected and what each needs
+  (token, API key, user name and password); the Connected tab lists connections that need attention and has a
+  "Test all connections" health check. `/integrations?connect=<template>` opens a connector's setup directly.
+
 ## Key API endpoints
 
 - `GET /api/agent-host` · `GET /api/tenants/{t}/agent-hosts` · `PUT /api/tenants/{t}/agent-hosts/workspace` (agent addresses)
@@ -213,5 +225,5 @@ free API tier, which is why premium models come with a paid package.
 | App Builder | `GET /api/tenants/{t}/builder/apps`, `DELETE /builder/apps/{plan}`, `GET /github/connections`, `POST /artifacts/{a}/github`, `GET /artifacts/{a}/archive` |
 | Agent addresses sign-in | `POST /api/session/handoff`, `POST /api/session/handoff/redeem`, `GET /api/tenants/{t}/agent-hosts/{label}/summary` |
 | Approvals, activity, notifications | `GET /api/tenants/{t}/approvals`, `POST /approvals/{kind}/{id}`, `GET /activity`, `GET /notifications`, `POST /notifications/read` |
-| AI plan | `GET /api/tenants/{t}/ai-plan`, `POST /ai-plan/requests` |
+| AI plan | `GET /api/tenants/{t}/ai-plan`, `POST /ai-plan/requests`, `PUT /ai-plan/settings` (`mode`, `allow_cloud`) |
 | Connectors & MCP | see [integrations-and-mcp.md](integrations-and-mcp.md) |

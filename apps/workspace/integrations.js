@@ -1,7 +1,8 @@
 (() => {
 // Integrations & MCP: connector directory, connected systems, tool permissions, AI client access and audit.
 const $ = id => document.getElementById(id);
-let ctx = null, dirty = true, directory = null, serverInfo = null, lastToken = null, view = 'connected';
+let ctx = null, dirty = true, directory = null, serverInfo = null, lastToken = null, view = 'connected', connectedList = [];
+const AUTH_LABEL = {none: 'no sign-in', bearer: 'token', api_key: 'API key', basic: 'user name and password'};
 
 function h(tag, attrs = {}, ...children) {
  const el = document.createElement(tag);
@@ -51,6 +52,11 @@ function statusPill(connector) {
 }
 
 // ------------------------------------------------------------ directory
+function needs(auth) {
+ const real = auth.filter(a => a !== 'none').map(a => AUTH_LABEL[a] || a);
+ return !real.length ? 'No sign-in needed' : (auth.includes('none') ? 'Sign-in optional: ' : 'You need: ') + real.join(' or ');
+}
+
 function renderDirectory(container) {
  const search = h('input', {type: 'search', placeholder: 'Search connectors', 'aria-label': 'Search connectors'});
  const categories = ['All', ...new Set(directory.map(t => t.category))];
@@ -59,14 +65,19 @@ function renderDirectory(container) {
  const grid = h('div', {class: 'int-grid'});
  function draw() {
   const q = search.value.trim().toLowerCase();
+  const mine = new Map();
+  for (const c of connectedList) mine.set(c.template, (mine.get(c.template) || 0) + 1);
   grid.replaceChildren(...directory
    .filter(t => (category === 'All' || t.category === category) && (!q || (t.name + ' ' + t.description + ' ' + t.category).toLowerCase().includes(q)))
-   .map(t => h('article', {class: 'int-card'},
+   .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)))
+   .map(t => h('article', {class: 'int-card', 'data-connected': String(mine.has(t.id))},
     h('div', {class: 'int-card-head'}, monogram(t.name), h('div', {}, h('h3', {}, t.name), h('span', {class: 'int-kind', 'data-kind': t.kind}, kindLabel[t.kind]), ' ', h('span', {class: 'int-category'}, t.category))),
     h('p', {}, t.description),
+    h('p', {class: 'int-needs'}, mine.has(t.id) ? '✓ Connected' + (mine.get(t.id) > 1 ? ' (' + mine.get(t.id) + ')' : '') + ' · ' : '',
+     t.kind === 'builtin' ? 'Sandbox data, nothing to enter' : needs(t.auth || [])),
     t.operations.length ? h('p', {class: 'int-ops'}, t.operations.map(o => o.title + (o.access === 'write' ? ' (write)' : '')).join(' · ')) : null,
     h('div', {class: 'int-actions'},
-     isAdmin() ? h('button', {type: 'button', class: 'int-primary', onclick: () => openConfigure(t)}, 'Connect') : h('span', {class: 'int-muted'}, 'An owner or admin can connect this'),
+     isAdmin() ? h('button', {type: 'button', class: 'int-primary', onclick: () => openConfigure(t)}, mine.has(t.id) ? 'Connect another' : 'Connect') : h('span', {class: 'int-muted'}, 'An owner or admin can connect this'),
      t.docs_url ? h('a', {href: t.docs_url, target: '_blank', rel: 'noopener noreferrer'}, 'Docs') : null))));
   if (!grid.children.length) grid.append(h('p', {class: 'int-muted'}, 'No connectors match your search.'));
  }
@@ -198,7 +209,22 @@ function renderConnected(container, connectors) {
     h('button', {type: 'button', class: 'int-secondary', onclick: () => { view = 'directory'; render(); }}, 'Browse directory')) : h('p', {class: 'int-muted'}, 'Ask an owner or admin to connect systems.')));
   return;
  }
- container.replaceChildren(h('div', {class: 'int-grid'}, connectors.map(connector => {
+ const failing = connectors.filter(c => c.status === 'active' && c.last_test.status && c.last_test.status !== 'ok');
+ const testAll = h('button', {type: 'button', class: 'int-secondary'}, 'Test all connections');
+ testAll.addEventListener('click', () => guard(async () => {
+  testAll.textContent = 'Testing…';
+  let ok = 0, bad = [];
+  for (const c of connectors.filter(x => x.status === 'active')) {
+   try { const r = await call('connectors/' + c.id + '/test', 'POST'); r.last_test.status === 'ok' ? ok++ : bad.push(c.name); }
+   catch { bad.push(c.name); }
+  }
+  say(ok + ' connection' + (ok === 1 ? '' : 's') + ' OK' + (bad.length ? '. Needs attention: ' + bad.join(', ') : ''), bad.length ? 'error' : 'ok');
+  await render();
+ }, testAll));
+ const head = h('div', {class: 'int-toolbar int-health'},
+  h('p', {class: failing.length ? 'int-attention' : 'int-muted'}, failing.length ? failing.length + ' connection' + (failing.length === 1 ? ' needs' : 's need') + ' attention: ' + failing.map(c => c.name).join(', ') : 'Credentials are stored encrypted. Write tools stay off until an owner or admin enables them.'),
+  isAdmin() ? testAll : null);
+ container.replaceChildren(head, h('div', {class: 'int-grid'}, connectors.map(connector => {
   const template = directory.find(t => t.id === connector.template) || {name: connector.name, auth: [connector.auth_type], kind: connector.kind};
   const panel = h('div', {class: 'int-tool-panel', hidden: true});
   const toolsButton = h('button', {type: 'button', class: 'int-secondary', 'aria-expanded': 'false'}, 'Tools (' + connector.enabled_tool_count + '/' + connector.tool_count + ')');
@@ -330,7 +356,7 @@ async function render() {
   isAdmin() ? call('connector-audit').catch(() => null) : null,
  ]);
  if (mine !== ctx) return;
- directory = dir; serverInfo = info;
+ directory = dir; serverInfo = info; connectedList = connectors;
  const today = Math.floor(Date.now() / 86400000);
  const callsToday = (audit || []).filter(a => a.action === 'tool.call' && Math.floor(a.occurred_at / 86400) === today).length;
  $('int-metrics').replaceChildren(

@@ -14,6 +14,13 @@ export function ModelPlans() {
   const data = overview.data;
   if (!overview.ready) return null;
 
+  async function saveSettings(change) {
+    setBusy(true); setMessage('');
+    try { await api(overview.tenant, '/ai-plan/settings', 'PUT', change); overview.reload(); setMessage('Saved. New requests from the assistant, agents and App Builder use this choice.'); }
+    catch (e) { setMessage(e.message); }
+    finally { setBusy(false); }
+  }
+
   async function request(event) {
     event.preventDefault();
     setBusy(true); setMessage('');
@@ -41,6 +48,33 @@ export function ModelPlans() {
         <div className="ax-meter" role="meter" aria-valuemin={0} aria-valuemax={usage.limit} aria-valuenow={usage.used} aria-label="AI requests used today">
           <span style={{width: pct + '%'}} /></div>
         <p className="ax-note">{usage.used} of {usage.limit} AI assistant requests used today · resets at midnight UTC</p>
+      </section>
+
+      <section className="ax-panel" aria-labelledby="plan-modes">
+        <div className="ax-panel-head"><h2 id="plan-modes">How Aadhi picks models</h2>
+          <p>One choice for the whole organization: the assistant, agents, App Builder and the desktop app follow it. Aadhi picks the exact model for each request.</p></div>
+        <div className="ai-modes" role="radiogroup" aria-label="Model choice">
+          {data.modes.map(m => {
+            const selected = data.settings.mode === m.id;
+            const blocked = !m.included || (!data.settings.allow_cloud && m.cloud);
+            return <button key={m.id} type="button" role="radio" aria-checked={selected} className="ai-mode" data-selected={selected}
+              disabled={busy || !data.can_manage || blocked} onClick={() => saveSettings({mode: m.id})}>
+              <span className="ai-mode-top"><strong>{m.name}</strong>
+                {selected ? <span className="at-status" data-tone="good">Selected</span>
+                  : !m.included ? <span className="at-status" data-tone="muted">With Pro</span>
+                  : !m.ready ? <span className="at-status" data-tone="warn">Not set up</span> : null}</span>
+              <small>{m.summary}</small>
+            </button>;
+          })}
+        </div>
+        {data.settings.effective_mode !== data.settings.mode && <p className="ax-note">Now using {data.modes.find(m => m.id === data.settings.effective_mode)?.name}: {data.settings.allow_cloud ? 'your plan does not include the model you picked.' : 'cloud models are turned off.'}</p>}
+        <label className="ai-cloud">
+          <input type="checkbox" checked={data.settings.allow_cloud} disabled={busy || !data.can_manage}
+            onChange={e => saveSettings(e.target.checked ? {allow_cloud: true} : {allow_cloud: false, mode: ['claude', 'openai', 'deepseek'].includes(data.settings.mode) ? 'local' : data.settings.mode})} />
+          <span><strong>Allow cloud model providers</strong>
+            <small>When on, requests may be processed by Anthropic, OpenAI or DeepSeek under their business terms (no training on your data). Turn it off to keep every request on Aadhi's own servers.</small></span>
+        </label>
+        {!data.can_manage && <p className="ax-note">Only an owner or admin can change these settings.</p>}
       </section>
 
       <div className="ax-plan-grid">

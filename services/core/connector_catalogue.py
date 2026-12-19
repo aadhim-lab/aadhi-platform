@@ -256,7 +256,7 @@ TEMPLATES = [
           "description": "Create a payment link. Amount in paise.", "params": {"link": _p("Payment link: amount, currency, description, customer, notify", True, kind="object")}},
      ]},
     # Developer
-    {"id": "rest_github", "kind": "rest", "category": "Developer", "name": "GitHub",
+    {"id": "rest_github", "kind": "rest", "category": "Developer", "name": "GitHub (code push)",
      "description": "Push App Builder source code to your repositories, and read repositories and issues.",
      "base_url": "https://api.github.com", "auth": ["bearer"], "featured": True,
      "auth_hint": "A fine-grained personal access token with Contents (read and write) and Administration (to create repositories) on the repositories you choose.",

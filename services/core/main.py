@@ -659,6 +659,19 @@ def ai_plan(tenant_id:str,uid=Depends(current_user)):
     except PermissionError:
         raise HTTPException(403,"Access denied")
 
+class AiSettings(BaseModel):
+    mode: Literal["auto","aadhi","claude","openai","deepseek","local"] | None = None
+    allow_cloud: bool | None = None
+
+@app.put("/api/tenants/{tenant_id}/ai-plan/settings")
+def ai_plan_settings(tenant_id:str,body:AiSettings,uid=Depends(current_user)):
+    try:
+        return ai_plans.set_settings(uid,tenant_id,body.mode,body.allow_cloud)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+
 @app.post("/api/tenants/{tenant_id}/ai-plan/requests",status_code=201)
 def ai_plan_request(tenant_id:str,body:PlanRequest,uid=Depends(current_user)):
     try:
