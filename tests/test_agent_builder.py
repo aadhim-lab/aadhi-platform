@@ -66,7 +66,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(totals["ready_total"], sum(i["amount"] for i in items if i["recommendation"] == "act"))
 
     def test_other_templates_produce_items(self):
-        for example in ab.EXAMPLES[1:]:
+        for example in [e for e in ab.EXAMPLES[1:] if not ab.TEMPLATES[e["template"]].get("live")]:
             summary, items, _ = ab.prepare(ab.design(example["text"]), AS_OF)
             self.assertTrue(items, example["title"])
             self.assertTrue(any(i["recommendation"] == "act" for i in items))
@@ -99,7 +99,7 @@ class ApiTests(unittest.TestCase):
             tenant, owner = self.account(client, "owner")
             base = f"/api/tenants/{tenant}/custom-agents"
             self.assertEqual(client.get("/agent-builder").status_code, 200)
-            self.assertEqual(len(client.get("/api/agent-builder/examples").json()), 9)
+            self.assertEqual(len(client.get("/api/agent-builder/examples").json()), 11)
             design = client.post("/api/agent-builder/design", json={"purpose": ab.EXAMPLES[0]["text"]}, headers=owner).json()
             self.assertEqual(design["template"], "bill_pay")
 

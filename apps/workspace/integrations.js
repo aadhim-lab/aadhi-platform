@@ -344,6 +344,14 @@ async function render() {
  else if (view === 'clients') renderClients(body, tokens);
  else if (view === 'activity') renderActivity(body, audit);
  else renderConnected(body, connectors);
+ // Links such as /integrations?connect=rest_razorpayx (from Agent Builder) open that connector's setup.
+ const wanted = new URLSearchParams(location.search).get('connect');
+ if (wanted) {
+  history.replaceState(null, '', '/integrations');
+  const template = directory.find(t => t.id === wanted);
+  if (template && isAdmin()) openConfigure(template);
+  else if (template) say('Ask an owner or admin to connect ' + template.name + '.');
+ }
 }
 
 function mount() {
