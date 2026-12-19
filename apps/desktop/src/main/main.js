@@ -183,8 +183,8 @@ app.whenReady().then(async () => {
       if (workspace.token && !workspace.me) { try { await workspace.profile(); } catch {} }
       return {...workspace.status(), health: await workspace.health()};
     },
-    'workspace:login': ({email, password, url}) => workspace.login(email, password, url),
-    'workspace:register': ({email, password, tenantName, url}) => workspace.register(email, password, tenantName, url),
+    'workspace:login': ({email, password, url, remember}) => workspace.login(email, password, url, remember !== false),
+    'workspace:register': ({email, password, tenantName, url, remember}) => workspace.register(email, password, tenantName, url, remember !== false),
     'workspace:logout': () => workspace.logout(),
     'workspace:set-tenant': id => { store.set('tenantId', id); return workspace.status(); },
     'workspace:agents': async () => {
@@ -252,6 +252,24 @@ app.whenReady().then(async () => {
     'browser:state': () => browser.tabsState(),
     'browser:read': () => browser.readPage(),
     'browser:screenshot': () => browser.screenshot(),
+    'result:save': async ({name, content}) => {
+      const result = await dialog.showSaveDialog(window, {title: 'Save result', defaultPath: path.join(app.getPath('documents'), path.basename(String(name || 'aadhi-result.txt')))});
+      if (result.canceled || !result.filePath) return null;
+      fs.writeFileSync(result.filePath, String(content ?? ''));
+      return result.filePath;
+    },
+    'result:preview-html': async html => {
+      const dir = path.join(app.getPath('temp'), 'aadhi-previews');
+      fs.mkdirSync(dir, {recursive: true});
+      const file = path.join(dir, `preview-${Date.now()}.html`);
+      fs.writeFileSync(file, String(html || ''));
+      const view = new BrowserWindow({width: 1100, height: 760, title: 'Aadhi preview', parent: window, autoHideMenuBar: true,
+        webPreferences: {sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: true, partition: 'aadhi-preview'}});
+      view.webContents.setWindowOpenHandler(({url}) => { if (/^https?:/.test(url)) shell.openExternal(url); return {action: 'deny'}; });
+      view.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('file:')) { event.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
+      await view.loadFile(file);
+      return true;
+    },
     'browser:menu': ({x, y}) => {
       const st = browser.tabsState();
       const tab = st.tabs.find(t => t.id === st.selected);
@@ -428,6 +446,7 @@ function friendlyModelError(error) {
   const message = String(error?.message || error);
   if (/401|invalid x-api-key|incorrect api key|authentication/i.test(message)) return 'The model provider rejected the API key. Check it in Settings → AI models.';
   if (/ECONNREFUSED|fetch failed/i.test(message)) return 'Could not reach the model. Check your connection, or that Ollama is running, then try again.';
+  if (/^Aadhi 50[234]/.test(message)) return 'The Aadhi Cloud model is busy or warming up (tried 3 times). Try again in a moment, or add a Claude, OpenAI or DeepSeek key in Settings → AI models for faster answers.';
   if (/429|rate limit/i.test(message)) return 'The model provider is rate limiting requests. Wait a moment and try again.';
   return message.slice(0, 500);
 }

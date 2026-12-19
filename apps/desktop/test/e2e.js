@@ -119,6 +119,11 @@ async function main() {
       if (await run.count()) { await run.click(); await page.waitForTimeout(4000); await page.click('button:has-text("Refresh")'); await page.waitForTimeout(1500); }
     }
     await shot('05-tasks-run');
+    await page.click('button:has-text("View result")', {timeout: 15000});
+    await page.waitForSelector('.result-view .kpi', {timeout: 10000});
+    await page.waitForTimeout(300);
+    await shot('05b-result');
+    await page.keyboard.press('Escape');
   });
 
   await step('chat with tool use', async () => {

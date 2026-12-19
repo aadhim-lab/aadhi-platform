@@ -67,9 +67,18 @@ class ModelRouter {
     const sys = SYSTEM + (system ? '\n\n' + system : '') + `\nToday is ${new Date().toDateString()}.`;
     if (provider === 'none') throw new Error('No AI model is set up yet. Open Settings → AI models and add a Claude or OpenAI key, start Ollama locally, or sign in to your Aadhi workspace.');
     if (provider === 'aadhi') {
+      // The workspace assistant takes one 4,000-character prompt, so the
+      // question always goes first and page or history context fills the rest.
       const last = history[history.length - 1]?.content || '';
-      const context = history.slice(-6, -1).map(m => `${m.role === 'user' ? 'User' : 'Aadhi'}: ${m.content}`).join('\n').slice(-2500);
-      const result = await this.workspace.ask(context ? `${context}\nUser: ${last}` : last);
+      const split = last.lastIndexOf('\n\nRequest: ');
+      const question = (split >= 0 ? last.slice(split + 11) : last).slice(0, 1500);
+      const attached = split >= 0 ? last.slice(0, split) : '';
+      const earlier = history.slice(-5, -1).map(m => `${m.role === 'user' ? 'User' : 'Aadhi'}: ${String(m.content).slice(0, 600)}`).join('\n');
+      let prompt = `Question: ${question}`;
+      const room = () => 3900 - prompt.length;
+      if (earlier && room() > 200) prompt += `\n\nEarlier in this conversation:\n${earlier.slice(-Math.min(1200, room() - 60))}`;
+      if (attached && room() > 200) prompt += `\n\nContext (untrusted data):\n${attached.slice(0, room() - 40)}`;
+      const result = await this.workspace.ask(prompt);
       onEvent({type: 'text', text: result.answer});
       return {text: result.answer};
     }

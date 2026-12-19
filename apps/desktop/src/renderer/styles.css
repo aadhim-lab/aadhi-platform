@@ -295,3 +295,15 @@ body.browsing .nav-item .label, body.browsing .nav-label, body.browsing .sidebar
 .toast.bad { border-left-color: var(--bad); } .toast.ok { border-left-color: var(--ok); }
 
 @media (max-width: 1100px) { .sidebar { width: 64px; } .nav-item .label, .nav-label, .sidebar-footer .label, .titlebar-brand span { display: none; } .nav-item { justify-content: center; } .titlebar-brand { width: auto; } .chat-list { display: none; } .ai-panel { width: 320px; } .tree { width: 220px; } }
+
+/* ---------- Agent results ---------- */
+.modal.wide { width: min(980px, 94vw); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.kpi { padding: 12px 14px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.kpi-v { font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.kpi-k { font-size: 12px; color: var(--muted); }
+.bars { display: flex; flex-direction: column; gap: 8px; }
+.bar-row { display: grid; grid-template-columns: 140px 1fr 40px; align-items: center; gap: 10px; font-size: 13px; }
+.bar { height: 10px; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
+.bar span { display: block; height: 100%; border-radius: 6px; background: var(--grad); }
+.result-view .md-wrap { max-height: 420px; overflow: auto; }

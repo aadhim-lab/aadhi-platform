@@ -295,7 +295,12 @@ function chatPane({conversationId, compact = false, includePage = false, onNew})
   const off = window.aadhi.on('chat:event', event => {
     if (event.conversationId !== id) return;
     if (event.type === 'start' && !compact) refreshChatList();
-    if (!live) return;
+    if (!live) {
+      // A reply finished while this pane was not the one that sent it (for
+      // example after switching views): unlock the composer and show it.
+      if (event.type === 'done' || event.type === 'error') { state.streaming.delete(id); setBusy(false); load(); }
+      return;
+    }
     if (event.type === 'text') {
       live.text += event.text;
       if (!renderTimer) renderTimer = setTimeout(() => {
@@ -621,6 +626,7 @@ async function viewAgents(main, options) {
     return;
   }
   const supported = new Set(data.supported.map(String));
+  state.supportedAgents = supported;
   const agents = (Array.isArray(data.agents) ? data.agents : data.agents.agents || []);
   [...new Set(agents.map(a => a.category).filter(Boolean))].sort().forEach(c => filter.append(h('option', {value: c}, c)));
   const render = () => {
@@ -631,7 +637,7 @@ async function viewAgents(main, options) {
         h('span', {class: 'spacer'}), supported.has(String(a.id)) ? h('span', {class: 'pill ok'}, 'Executable') : h('span', {class: 'pill'}, a.status || 'Planned')),
       a.description ? h('p', {class: 'muted small', style: {margin: 0}}, a.description) : null,
       h('div', {class: 'row', style: {marginTop: 'auto'}},
-        h('button', {class: 'btn sm primary', onclick: () => runAgent(a)}, '▷ Run task'),
+        supported.has(String(a.id)) ? h('button', {class: 'btn sm primary', onclick: () => runAgent(a)}, '▷ Run task') : h('button', {class: 'btn sm primary', onclick: () => runAgent(a)}, '✦ Run with AI'),
         h('button', {class: 'btn sm', onclick: () => go('chat', {newChat: true, prompt: `Use the Aadhi agent "${a.name}" (id ${a.id}) to `})}, '✦ Ask in chat')))));
     if (!list.length) grid.append(h('div', {class: 'empty'}, 'No agents match.'));
   };
@@ -639,26 +645,158 @@ async function viewAgents(main, options) {
   render();
 }
 
-const SAMPLES = {
-  26: ['Opportunity records with id and stage.', '[{"id":"OP-1","stage":"proposal"},{"id":"OP-2","stage":"negotiation"},{"id":"OP-3","stage":"proposal"},{"id":"OP-4","stage":"won"}]'],
-  27: ['Purchase-order records with id and status.', '[{"id":"PO-1001","status":"approved"},{"id":"PO-1002","status":"pending"},{"id":"PO-1003","status":"received"},{"id":"PO-1004","status":"pending"},{"id":"PO-1005","status":"overdue"}]'],
-  29: ['Cumulative invoice, receipt and purchase-order quantities; unit prices in minor currency units.', '[{"order":"FIN-100","line":"10","ordered":12,"received":9,"invoiced":9,"po_unit_minor":250,"invoice_unit_minor":250,"po_currency":"EUR","invoice_currency":"EUR"},{"order":"FIN-100","line":"20","ordered":12,"received":9,"invoiced":10,"po_unit_minor":250,"invoice_unit_minor":275,"po_currency":"EUR","invoice_currency":"EUR"}]'],
-  30: ['Records with sku, expected and counted quantities.', '[{"sku":"SKU-001","expected":12,"counted":9},{"sku":"SKU-002","expected":4,"counted":4}]'],
-  31: ['Purchase-order lines with order, line, ordered and cumulative received quantities.', '[{"order":"PO-100","line":"10","ordered":12,"received":9},{"order":"PO-100","line":"20","ordered":4,"received":5}]'],
-  56: ['An array of numbers.', '[12,15,9,22,18,30]'],
-  57: ['Numeric history and a forecast horizon.', '{"history":[4,6,8,9,11],"periods":3}'],
+// What each executable agent does, the input it needs, and a client-side
+// check so a bad input never creates an orphan draft or a 422.
+const isRecords = (v, keys) => Array.isArray(v) && v.length > 0 && v.every(r => r && typeof r === 'object' && keys.every(k => k in r));
+const AGENT_GUIDE = {
+  26: {what: 'Summarises a CRM pipeline: how many opportunities sit in each stage.', hint: 'Opportunity records with id and stage.', columns: ['id', 'stage'],
+    sample: '[{"id":"OP-1","stage":"proposal"},{"id":"OP-2","stage":"negotiation"},{"id":"OP-3","stage":"proposal"},{"id":"OP-4","stage":"won"}]',
+    check: v => isRecords(v, ['id', 'stage']) && v.every(r => Object.keys(r).length === 2) || 'Give a JSON array (or CSV) where every row has exactly the columns id and stage.'},
+  27: {what: 'Reviews purchase orders and counts them by status (approved, pending, overdue…). It reads the records you supply; it does not write into an ERP. To add products to your own ERP, use "Run with Aadhi AI" with an ERP connector.', hint: 'Purchase-order records with id and status.', columns: ['id', 'status'],
+    sample: '[{"id":"PO-1001","status":"approved"},{"id":"PO-1002","status":"pending"},{"id":"PO-1003","status":"received"},{"id":"PO-1004","status":"pending"},{"id":"PO-1005","status":"overdue"}]',
+    check: v => isRecords(v, ['id', 'status']) && v.every(r => Object.keys(r).length === 2) || 'Give a JSON array (or CSV) where every row has exactly the columns id and status.'},
+  29: {what: 'Three-way match: compares ordered, received and invoiced quantities and prices, and flags lines to hold.', hint: 'Cumulative invoice, receipt and purchase-order quantities; unit prices in minor currency units.',
+    columns: ['order', 'line', 'ordered', 'received', 'invoiced', 'po_unit_minor', 'invoice_unit_minor', 'po_currency', 'invoice_currency'],
+    sample: '[{"order":"FIN-100","line":"10","ordered":12,"received":9,"invoiced":9,"po_unit_minor":250,"invoice_unit_minor":250,"po_currency":"EUR","invoice_currency":"EUR"},{"order":"FIN-100","line":"20","ordered":12,"received":9,"invoiced":10,"po_unit_minor":250,"invoice_unit_minor":275,"po_currency":"EUR","invoice_currency":"EUR"}]',
+    check: v => isRecords(v, ['order', 'line', 'ordered', 'received', 'invoiced']) || 'Each row needs order, line, ordered, received, invoiced, po_unit_minor, invoice_unit_minor, po_currency and invoice_currency.'},
+  30: {what: 'Stock count reconciliation: finds shortages and surpluses per SKU.', hint: 'Records with sku, expected and counted quantities.', columns: ['sku', 'expected', 'counted'],
+    sample: '[{"sku":"SKU-001","expected":12,"counted":9},{"sku":"SKU-002","expected":4,"counted":4}]',
+    check: v => isRecords(v, ['sku', 'expected', 'counted']) || 'Each row needs sku, expected and counted.'},
+  31: {what: 'Goods receipt check: compares ordered and received quantities per purchase-order line.', hint: 'Purchase-order lines with order, line, ordered and cumulative received quantities.', columns: ['order', 'line', 'ordered', 'received'],
+    sample: '[{"order":"PO-100","line":"10","ordered":12,"received":9},{"order":"PO-100","line":"20","ordered":4,"received":5}]',
+    check: v => isRecords(v, ['order', 'line', 'ordered', 'received']) || 'Each row needs order, line, ordered and received.'},
+  55: {what: 'Keeps only the columns you choose from a set of records (clean exports before sharing).', hint: 'An object with records and the columns to keep.',
+    sample: '{"records":[{"name":"Asha","email":"asha@example.com","city":"Pune","phone":"9000000000"},{"name":"Ravi","email":"ravi@example.com","city":"Chennai","phone":"9000000001"}],"columns":["name","city"]}',
+    check: v => v && !Array.isArray(v) && Array.isArray(v.records) && Array.isArray(v.columns) || 'Give {"records": [...], "columns": ["col1", ...]}.'},
+  56: {what: 'Descriptive statistics: count, min, max, sum, mean and median.', hint: 'An array of numbers.', sample: '[12,15,9,22,18,30]',
+    check: v => Array.isArray(v) && v.length && v.every(n => typeof n === 'number') || 'Give a JSON array of numbers, for example [12, 15, 9].'},
+  57: {what: 'Baseline forecast from a linear trend of your history.', hint: 'Numeric history (3 or more values) and a forecast horizon (1 to 30).', sample: '{"history":[4,6,8,9,11],"periods":3}',
+    check: v => v && Array.isArray(v.history) && v.history.length >= 3 && Number.isInteger(v.periods) || 'Give {"history": [numbers…], "periods": 3}.'},
 };
+const ADVISORY = {2: 'Requirements analysis', 3: 'Business analysis', 4: 'Solution architecture', 5: 'Task breakdown', 18: 'UI/UX design', 20: 'Code review', 22: 'Refactoring advice', 23: 'API design', 24: 'Database design', 98: 'QA planning', 99: 'Test design'};
+
+function csvToRecords(text) {
+  const rows = text.trim().split(/\r?\n/).map(line => {
+    const out = []; let cur = ''; let q = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (q) { if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
+      else if (c === '"') q = true; else if (c === ',') { out.push(cur); cur = ''; } else cur += c;
+    }
+    out.push(cur);
+    return out.map(x => x.trim());
+  });
+  const [head, ...body] = rows;
+  return body.filter(r => r.some(Boolean)).map(r => Object.fromEntries(head.map((k, i) => [k, r[i] !== '' && !isNaN(Number(r[i])) && !/^(id|line|order|sku)$/i.test(k) ? Number(r[i]) : (r[i] ?? '')])));
+}
+
+function parseAgentInput(agentId, raw) {
+  const guide = AGENT_GUIDE[agentId];
+  if (!guide) return {text: raw.trim()};
+  let value;
+  try { value = JSON.parse(raw); } catch {
+    if (/,/.test(raw.split('\n')[0] || '') && raw.trim().split('\n').length > 1) value = csvToRecords(raw);
+    else return {error: 'This agent needs structured data. ' + guide.hint + ' Paste JSON or CSV with a header row, or use the sample.'};
+  }
+  const ok = guide.check(value);
+  if (ok !== true) return {error: ok};
+  return {text: JSON.stringify(value)};
+}
+
 async function runAgent(agent) {
   if (!state.info.workspace.signedIn) { toast('Sign in to your Aadhi workspace to run agents.', 'bad'); return go('settings', {tab: 'workspace'}); }
-  const [hint, sample] = SAMPLES[agent.id] || ['Describe the task for this agent.', ''];
-  const r = await prompt({title: `Run ${agent.name}`, body: 'Aadhi creates a task, generates a plan with this agent and sends it for review. ' + hint + (sample ? ' Sample data is filled in; replace it with a sanitized export in the same format.' : ''),
-    fields: [{name: 'description', label: 'Input', type: 'textarea', rows: 8, value: sample}], submit: 'Create plan'});
-  if (!r?.description) return;
-  try {
-    const result = await api('workspace:create-task', {description: r.description, agentId: String(agent.id)});
-    toast('Plan created. Review it in Tasks & Approvals.', 'ok');
-    go('tasks', {highlight: result.plan?.id});
-  } catch (error) { fail(error); }
+  const id = String(agent.id);
+  if (!state.supportedAgents) { try { state.supportedAgents = new Set((await api('workspace:agents')).supported.map(String)); } catch { state.supportedAgents = new Set(); } }
+  const executable = state.supportedAgents.has(id);
+  if (!executable) {
+    const m = overlay(h('div', {class: 'stack'}, h('h2', {}, agent.name),
+      h('p', {class: 'muted'}, agent.description || ''),
+      h('p', {}, 'This agent is not executable on the workspace server yet, so it cannot run as a reviewed task. Aadhi AI can still do this work for you on this computer, using your connectors, the AI browser and your shared folders. Every action that changes something asks for your approval first.'),
+      h('div', {class: 'row'},
+        h('button', {class: 'btn primary', onclick: () => { m.close(); go('chat', {newChat: true, prompt: `Act as the Aadhi "${agent.name}" agent (${agent.category || 'business'}): ${agent.description || ''}\n\nMy task: `}); }}, '✦ Run with Aadhi AI'),
+        h('button', {class: 'btn', onclick: () => { m.close(); go('connectors'); }}, 'Connect a system first'),
+        h('button', {class: 'btn ghost', onclick: () => m.close()}, 'Cancel'))));
+    return;
+  }
+  const guide = AGENT_GUIDE[id];
+  const input = h('textarea', {class: 'field mono', rows: guide ? 9 : 6, placeholder: guide ? guide.hint : `Describe what you need, for example: "${ADVISORY[id] === 'UI/UX design' ? 'Design a simple dashboard page for purchase approvals' : 'Plan a customer onboarding portal'}"`}, guide ? guide.sample : '');
+  const error = h('div', {class: 'pill bad', hidden: true, style: {whiteSpace: 'normal'}});
+  const file = h('input', {type: 'file', accept: '.csv,.json,.txt', hidden: true, onchange: async e => { const f = e.target.files[0]; if (f) input.value = await f.text(); }});
+  const submit = h('button', {class: 'btn primary'}, 'Create plan');
+  const m = overlay(h('div', {class: 'stack'}, h('h2', {}, `Run ${agent.name}`),
+    h('p', {class: 'muted', style: {margin: 0}}, guide ? guide.what : `${ADVISORY[id] || 'Advisory'} agent: writes a recommendation for you to review. It does not change any system.`),
+    guide ? h('p', {class: 'faint small', style: {margin: 0}}, `Input: ${guide.hint} Paste JSON or CSV (header row: ${(guide.columns || []).join(', ') || 'see sample'}), or load a file. The sample is filled in.`) : null,
+    input, error,
+    h('div', {class: 'row'}, guide ? h('button', {class: 'btn sm', onclick: () => file.click()}, '⤒ Load CSV or JSON') : null, guide ? h('button', {class: 'btn sm ghost', onclick: () => { input.value = guide.sample; }}, 'Use sample') : null, file,
+      h('span', {class: 'spacer'}), h('button', {class: 'btn ghost', onclick: () => m.close()}, 'Cancel'), submit),
+    h('p', {class: 'faint small', style: {margin: 0}}, 'Next: the plan appears in Tasks & Approvals. An admin approves it, then you run it and see the result here.')));
+  submit.addEventListener('click', async () => {
+    const parsed = parseAgentInput(id, input.value);
+    if (parsed.error || !parsed.text) { error.hidden = false; error.textContent = parsed.error || 'Enter the task first.'; return; }
+    submit.disabled = true; submit.textContent = 'Creating…';
+    try {
+      const result = await api('workspace:create-task', {description: parsed.text, agentId: id});
+      m.close();
+      toast('Plan created. Approve and run it here.', 'ok');
+      go('tasks', {highlight: result.plan?.id});
+    } catch (e) {
+      error.hidden = false; error.textContent = String(e.message || e).replace(/^.*?Error: /, '');
+      submit.disabled = false; submit.textContent = 'Create plan';
+    }
+  });
+}
+
+// Turns a run's JSON results into something a person can read and act on.
+const humanize = k => String(k).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).replace(/\b(Erp|Crm|Po|Sku|Ui|Ux|Api|Qa)\b/g, w => w.toUpperCase());
+function resultView(results, run) {
+  const steps = Array.isArray(results) ? results : [results];
+  const box = h('div', {class: 'stack result-view'});
+  steps.forEach((r, i) => {
+    const section = h('div', {class: 'card stack'});
+    if (steps.length > 1) section.append(h('div', {class: 'faint small'}, `Step ${i + 1}`));
+    if (r && typeof r === 'object' && !Array.isArray(r)) {
+      const text = r.output || r.analysis || r.answer;
+      if (r.scope) section.append(h('h3', {style: {margin: 0}}, humanize(r.scope)), r.source ? h('div', {class: 'faint small'}, 'Source: ' + humanize(r.source)) : null);
+      const scalars = Object.entries(r).filter(([k, v]) => !['scope', 'source'].includes(k) && (typeof v === 'number' || (typeof v === 'string' && v.length < 40 && k !== 'output')));
+      if (scalars.length) section.append(h('div', {class: 'kpis'}, scalars.map(([k, v]) => h('div', {class: 'kpi'}, h('div', {class: 'kpi-v'}, typeof v === 'number' ? (Number.isInteger(v) ? v.toLocaleString() : v.toFixed(2)) : v), h('div', {class: 'kpi-k'}, humanize(k))))));
+      if (r.counts && typeof r.counts === 'object') {
+        const max = Math.max(1, ...Object.values(r.counts));
+        section.append(h('div', {class: 'bars'}, Object.entries(r.counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => h('div', {class: 'bar-row'}, h('span', {class: 'bar-k'}, humanize(k)), h('span', {class: 'bar'}, h('span', {style: {width: (v / max * 100) + '%'}})), h('b', {}, v)))));
+      }
+      if (Array.isArray(r.forecast)) section.append(h('div', {class: 'kpis'}, r.forecast.map((v, j) => h('div', {class: 'kpi'}, h('div', {class: 'kpi-v'}, Number(v).toFixed(1)), h('div', {class: 'kpi-k'}, `Period +${j + 1}`)))));
+      const rows = Array.isArray(r.records) ? r.records : Array.isArray(r.lines) ? r.lines : Array.isArray(r.exceptions) ? r.exceptions : null;
+      if (rows?.length) section.append(recordsTable(rows));
+      if (typeof text === 'string') {
+        section.append(h('div', {class: 'md-wrap'}, md(text)));
+        const html = text.match(/```html\s*([\s\S]*?)```/i)?.[1] || (/<html[\s>]/i.test(text) ? text : null);
+        if (html) section.append(h('div', {class: 'row'}, h('button', {class: 'btn sm primary', onclick: () => api('result:preview-html', html).catch(fail)}, '▶ Preview the page'),
+          h('button', {class: 'btn sm', onclick: () => api('result:save', {name: 'aadhi-ui.html', content: html}).then(p => p && toast('Saved ' + p, 'ok')).catch(fail)}, '⤓ Save HTML')));
+      }
+    } else section.append(h('div', {class: 'codeblock'}, JSON.stringify(r, null, 2)));
+    box.append(section);
+  });
+  const json = JSON.stringify(results, null, 2);
+  const allRows = steps.flatMap(r => Array.isArray(r?.records) ? r.records : []);
+  box.append(h('div', {class: 'card stack'}, h('b', {}, 'Next steps'),
+    h('div', {class: 'row wrap'},
+      h('button', {class: 'btn sm primary', onclick: () => go('chat', {newChat: true, send: true, prompt: `Here is the result of an Aadhi agent run${run?.id ? ' (' + run.id.slice(0, 8) + ')' : ''}. Explain what it means for the business, what needs attention, and the next actions:\n\n${json.slice(0, 12000)}`})}, '✦ Explain and suggest next actions'),
+      allRows.length ? h('button', {class: 'btn sm', onclick: () => api('result:save', {name: 'aadhi-result.csv', content: toCsv(allRows)}).then(p => p && toast('Saved ' + p, 'ok')).catch(fail)}, '⤓ Export CSV') : null,
+      h('button', {class: 'btn sm', onclick: () => api('result:save', {name: 'aadhi-result.json', content: json}).then(p => p && toast('Saved ' + p, 'ok')).catch(fail)}, '⤓ Save JSON'),
+      h('button', {class: 'btn sm', onclick: () => { navigator.clipboard.writeText(json); toast('Copied', 'ok'); }}, 'Copy')),
+    h('details', {}, h('summary', {class: 'small faint'}, 'Raw data'), h('div', {class: 'codeblock'}, json))));
+  return box;
+}
+function recordsTable(rows) {
+  const cols = [...new Set(rows.slice(0, 200).flatMap(r => Object.keys(r || {})))].slice(0, 12);
+  const pill = v => /^(shortage|over|overdue|hold|mismatch|failed|exception|under)/i.test(String(v)) ? h('span', {class: 'pill bad'}, v) : /^(ok|matched|match|complete|received|approved|won)$/i.test(String(v)) ? h('span', {class: 'pill ok'}, v) : String(v ?? '');
+  return h('div', {style: {overflow: 'auto', maxHeight: '320px'}}, h('table', {class: 'table'}, h('thead', {}, h('tr', {}, cols.map(c => h('th', {}, humanize(c))))),
+    h('tbody', {}, rows.slice(0, 200).map(r => h('tr', {}, cols.map(c => h('td', {}, typeof r[c] === 'object' && r[c] !== null ? JSON.stringify(r[c]) : pill(r[c]))))))));
+}
+const toCsv = rows => { const cols = [...new Set(rows.flatMap(r => Object.keys(r)))]; const esc = v => /[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''); return [cols.join(','), ...rows.map(r => cols.map(c => esc(r[c])).join(','))].join('\n'); };
+function showResult(run) {
+  let data = run.results;
+  if (typeof data === 'string') { try { data = JSON.parse(data); } catch {} }
+  overlay(h('div', {}, h('div', {class: 'row'}, h('h2', {style: {margin: 0}}, 'Run result'), h('span', {class: 'spacer'}), statusPill(run.status)), h('div', {style: {marginTop: '12px'}}, resultView(data, run))), {className: 'modal wide'});
 }
 
 // ---------- Tasks & approvals ----------
@@ -700,8 +838,12 @@ async function viewTasks(main, options) {
   if (!runs.length) runRows.append(h('tr', {}, h('td', {colspan: 5, class: 'muted'}, 'No runs yet.')));
   runs.slice(0, 50).forEach(run => runRows.append(h('tr', {},
     h('td', {class: 'mono'}, String(run.id).slice(0, 8)), h('td', {}, statusPill(run.status)), h('td', {}, run.step ?? '—'),
-    h('td', {class: 'small'}, run.error ? h('span', {class: 'pill bad'}, run.error) : run.results ? h('details', {}, h('summary', {class: 'small'}, 'View results'), h('div', {class: 'codeblock'}, typeof run.results === 'string' ? run.results : JSON.stringify(run.results, null, 2))) : '—'),
+    h('td', {class: 'small'}, run.error ? h('span', {class: 'pill bad'}, run.error) : run.results && (Array.isArray(run.results) ? run.results.length : true) ? h('button', {class: 'btn sm primary', onclick: () => showResult(run)}, 'View result') : '—'),
     h('td', {}, ['queued', 'running'].includes(run.status) ? h('button', {class: 'btn sm', onclick: () => api('workspace:cancel-run', run.id).then(() => go('tasks')).catch(fail)}, 'Cancel') : null))));
+  if (runs.some?.(r => ['queued', 'running'].includes(r.status))) {
+    const timer = setTimeout(() => { if (state.view === 'tasks') go('tasks', {highlight: options.highlight}); }, 4000);
+    cleanupView = () => clearTimeout(timer);
+  }
   async function review(id, decision) {
     try { await api('workspace:review', {planId: id, decision}); toast(decision === 'approved' ? 'Plan approved' : 'Plan rejected', 'ok'); go('tasks'); } catch (e) { fail(e); }
   }
@@ -1082,13 +1224,15 @@ async function viewSettings(main, options) {
       const email = h('input', {class: 'field', type: 'email', placeholder: 'you@company.com', value: st.email || ''});
       const password = h('input', {class: 'field', type: 'password'});
       const org = h('input', {class: 'field', placeholder: 'Only for new accounts'});
+      const remember = h('input', {type: 'checkbox', checked: state.info.encryption});
       const submit = async register => {
         try {
-          await api(register ? 'workspace:register' : 'workspace:login', {email: email.value.trim(), password: password.value, tenantName: org.value.trim() || 'My organization', url: url.value.trim().replace(/\/+$/, '')});
+          await api(register ? 'workspace:register' : 'workspace:login', {email: email.value.trim(), password: password.value, tenantName: org.value.trim() || 'My organization', url: url.value.trim().replace(/\/+$/, ''), remember: remember.checked});
           await refreshInfo(); toast('Signed in', 'ok'); go('settings', {tab: 'workspace'});
         } catch (e) { fail(e); }
       };
       card.append(h('label', {class: 'lbl'}, 'Email'), email, h('label', {class: 'lbl'}, 'Password'), password, h('label', {class: 'lbl'}, 'Organization name (new account)'), org,
+        state.info.encryption ? h('label', {class: 'row small muted', style: {marginTop: '10px', gap: '8px'}}, remember, 'Stay signed in (kept encrypted by your operating system)') : null,
         h('div', {class: 'row', style: {marginTop: '14px'}}, h('button', {class: 'btn primary', onclick: () => submit(false)}, 'Sign in'), h('button', {class: 'btn', onclick: () => submit(true)}, 'Create account')));
       password.addEventListener('keydown', e => { if (e.key === 'Enter') submit(false); });
     }
@@ -1192,6 +1336,7 @@ async function boot() {
       go(event.view, {newChat: event.newChat, prompt: event.prompt});
     }
   });
+  window.aadhi.on('chat:event', e => { if (e.type === 'done' || e.type === 'error') state.streaming.delete(e.conversationId); });
   window.aadhi.on('connectors:state', list => { state.connectors = list; renderNav(); });
   setInterval(() => refreshInfo().catch(() => {}), 30000);
   go('home');

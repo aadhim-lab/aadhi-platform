@@ -11,24 +11,60 @@ class WorkspaceClient {
   get base() { return String(this.store.get('workspaceUrl') || '').replace(/\/+$/, ''); }
   get token() { return this.store.getSecret('workspace.token'); }
   get tenant() { return this.store.get('tenantId'); }
-  get connected() { return Boolean(this.token && this.tenant); }
+  get connected() { return Boolean((this.token || this.store.getSecret('workspace.password')) && this.tenant); }
 
-  async request(method, route, body, {auth = true, timeout = 30000} = {}) {
+  canRemember() {
+    try { return require('electron').safeStorage.isEncryptionAvailable(); } catch { return false; }
+  }
+
+  // The workspace issues one-hour sessions. With "stay signed in", the
+  // password is kept in the OS-encrypted store and used to renew quietly.
+  async renew() {
+    const email = this.store.get('workspaceEmail');
+    const password = this.store.getSecret('workspace.password');
+    if (!email || !password || !this.canRemember()) return false;
+    if (!this.renewing) {
+      this.renewing = this.request('POST', '/api/login', {email, password}, {auth: false, timeout: 20000})
+        .then(result => { this.store.setSecret('workspace.token', result.access_token); return true; })
+        .catch(error => { if (/Aadhi 40[013]/.test(error.message)) this.store.setSecret('workspace.password', ''); return false; })
+        .finally(() => { this.renewing = null; });
+    }
+    return this.renewing;
+  }
+
+  // Retries: always on a stale session; on 502/503/504 and network errors only
+  // for reads and the text assistant, so nothing is created twice.
+  async request(method, route, body, options = {}) {
+    const retryable = method === 'GET' || options.retry;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.send(method, route, body, options);
+      } catch (error) {
+        if (error.expired && attempt === 0 && await this.renew()) continue;
+        if (error.expired) { this.store.setSecret('workspace.token', ''); throw new Error('Your Aadhi session expired. Sign in again in Settings → Workspace (tick "Stay signed in" to avoid this).'); }
+        const transient = /^Aadhi 50[234]\b/.test(error.message) || error.name === 'TypeError' || error.name === 'TimeoutError';
+        if (!retryable || !transient || attempt >= 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, attempt === 0 ? 1500 : 4000));
+      }
+    }
+  }
+
+  async send(method, route, body, {auth = true, timeout = 30000} = {}) {
     if (!this.base) throw new Error('Set the Aadhi workspace address in Settings.');
     const headers = {'Accept': 'application/json'};
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (auth) {
-      if (!this.token) throw new Error('Sign in to your Aadhi workspace first (Settings → Workspace).');
+      if (!this.token) {
+        if (this.store.getSecret('workspace.password')) throw Object.assign(new Error('expired'), {expired: true});
+        throw new Error('Sign in to your Aadhi workspace first (Settings → Workspace).');
+      }
       headers.Authorization = 'Bearer ' + this.token;
     }
     const response = await fetch(this.base + route, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeout),
     });
-    if (response.status === 401 && auth) {
-      this.store.setSecret('workspace.token', '');
-      throw new Error('Your Aadhi session expired. Sign in again in Settings.');
-    }
+    if (response.status === 401 && auth) throw Object.assign(new Error('expired'), {expired: true});
     if (response.status === 204) return null;
     const text = await response.text();
     let data;
@@ -50,25 +86,27 @@ class WorkspaceClient {
     }
   }
 
-  async login(email, password, url) {
+  async login(email, password, url, remember = true) {
     if (url) this.store.set('workspaceUrl', url);
     const result = await this.request('POST', '/api/login', {email, password}, {auth: false});
     this.store.setSecret('workspace.token', result.access_token);
+    this.store.setSecret('workspace.password', remember && this.canRemember() ? password : '');
     this.store.set('workspaceEmail', email);
     const me = await this.profile();
     if (me.tenants?.length && !me.tenants.some(t => t.id === this.tenant)) this.store.set('tenantId', me.tenants[0].id);
     return this.status();
   }
 
-  async register(email, password, tenantName, url) {
+  async register(email, password, tenantName, url, remember = true) {
     if (url) this.store.set('workspaceUrl', url);
     await this.request('POST', '/api/register', {email, password, tenant_name: tenantName}, {auth: false});
-    return this.login(email, password);
+    return this.login(email, password, undefined, remember);
   }
 
   async logout() {
     try { if (this.token) await this.request('POST', '/api/logout', undefined, {timeout: 5000}); } catch {}
     this.store.setSecret('workspace.token', '');
+    this.store.setSecret('workspace.password', '');
     this.me = null;
     return this.status();
   }
@@ -79,7 +117,7 @@ class WorkspaceClient {
   }
 
   status() {
-    return {url: this.base, email: this.store.get('workspaceEmail'), signedIn: Boolean(this.token),
+    return {url: this.base, email: this.store.get('workspaceEmail'), signedIn: Boolean(this.token || this.store.getSecret('workspace.password')), remembered: Boolean(this.store.getSecret('workspace.password')),
       tenantId: this.tenant, tenants: this.me?.tenants || []};
   }
 
@@ -103,7 +141,7 @@ class WorkspaceClient {
   summary() { return this.request('GET', this.t('/control-summary')); }
   artifacts() { return this.request('GET', this.t('/artifacts')); }
   assistantStatus() { return this.request('GET', this.t('/assistant')); }
-  ask(prompt, model) { return this.request('POST', this.t('/assistant'), {prompt: prompt.slice(0, 4000), model: model || undefined}, {timeout: 120000}); }
+  ask(prompt, model) { return this.request('POST', this.t('/assistant'), {prompt: prompt.slice(0, 4000), model: model || undefined}, {timeout: 120000, retry: true}); }
 }
 
 module.exports = {WorkspaceClient};
