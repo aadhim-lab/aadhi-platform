@@ -1,6 +1,10 @@
 """Tenant-scoped immutable source artifacts. No generated code is executed."""
 import json
 import hashlib
+import logging
+import os
+import threading
+import time
 import uuid
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -41,6 +45,16 @@ def initialize():
         artifact_id TEXT NOT NULL REFERENCES artifacts(id),
         PRIMARY KEY (tenant_id, plan_id))""")
 
+    with connection() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS artifact_builds (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id),
+        plan_id TEXT NOT NULL REFERENCES plans(id), user_id TEXT NOT NULL,
+        base_id TEXT, change_request TEXT, status TEXT NOT NULL,
+        artifact_id TEXT, digest TEXT, error TEXT, started REAL NOT NULL)""")
+        from .scheduling import add_columns
+        add_columns(db, "artifact_builds", {"heartbeat": "REAL", "attempts": "INTEGER NOT NULL DEFAULT 0", "finished": "REAL"})
+        add_columns(db, "artifacts", {"created_at": "REAL"})
+
 def activate_preview(uid, tenant, plan_id, artifact_id):
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -69,6 +83,8 @@ def activate_preview(uid, tenant, plan_id, artifact_id):
     return {"plan_id": plan_id, "artifact_id": artifact_id}
 
 def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
+    from . import ai_plans
+    ai_plans.use_tenant(tenant)
     if restore and (base_id is None or change_request is not None):
         raise ValueError("Select one source bundle to restore")
     with connection() as db:
@@ -91,7 +107,9 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
         if restore:
             change_request="Restored this source bundle as a new version"
         else:
-            if len(base["files"].encode("utf-8"))>24000:
+            from . import app_kit
+            context=json.dumps(app_kit.revision_context(files)) if app_kit.is_kit(files) else base["files"]
+            if len(context.encode("utf-8"))>_revision_limit():
                 raise ValueError("Source bundle exceeds the revision context limit")
             files=revise_source(files,change_request)
     payload=base["files"] if restore else json.dumps(validate_files(files),sort_keys=True)
@@ -106,11 +124,16 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
             "SELECT 1 FROM plans WHERE id=? AND tenant_id=? AND status='approved'", (pid,tenant)
         ).fetchone():
             raise LookupError("Approved plan required")
-        db.execute("INSERT INTO artifacts VALUES (?,?,?,?,?,?,?)",(aid,tenant,pid,json.dumps(design),payload,digest,"untrusted_source"))
+        db.execute("INSERT INTO artifacts(id,tenant_id,plan_id,blueprint,files,digest,status,created_at) VALUES (?,?,?,?,?,?,?,?)",(aid,tenant,pid,json.dumps(design),payload,digest,"untrusted_source",time.time()))
         if base_id is not None:
             db.execute("INSERT INTO artifact_revisions VALUES (?,?,?)",(aid,base_id,change_request))
             _write_validation(db,tenant,aid,digest,validation_code)
     return {"id":aid,"digest":digest,"status":"untrusted_source"}
+
+def _revision_limit():
+    import os
+    large=os.environ.get("AADHI_FACTORY_MODEL") or os.environ.get("AADHI_AI_PROVIDER")=="anthropic"
+    return int(os.environ.get("AADHI_FACTORY_REVISION_LIMIT", "200000" if large else "24000"))
 
 def get(uid,tenant,aid):
     with connection() as db:
@@ -224,3 +247,137 @@ def list_validations(uid,tenant,aid):
                 report["issues"] = json.loads(issues)
             result.append(report)
         return result
+
+
+# Background builds: a local model can need many minutes to write an app, longer than
+# any proxy timeout, so the browser starts a build and polls for its result.
+_log = logging.getLogger("aadhi.builds")
+
+
+def _stale_after():
+    return float(os.environ.get("AADHI_FACTORY_BUILD_STALE", "2700"))
+
+
+def start_build(uid, tenant, pid, *, base_id=None, change_request=None, runner=None):
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if require_membership(db, uid, tenant) not in ("owner", "admin"):
+            raise PermissionError("Administrator required")
+        if not db.execute("SELECT 1 FROM plans WHERE id=? AND tenant_id=? AND status='approved'", (pid, tenant)).fetchone():
+            raise LookupError("Approved plan required")
+        if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?", (tenant,)).fetchone():
+            raise PermissionError("Tenant stopped")
+        running = db.execute(
+            "SELECT id FROM artifact_builds WHERE tenant_id=? AND plan_id=? AND status='running' AND started>? ORDER BY started DESC LIMIT 1",
+            (tenant, pid, time.time() - _stale_after()),
+        ).fetchone()
+        if running:
+            return {"id": running["id"], "status": "running"}
+        queued = db.execute(
+            "SELECT id FROM artifact_builds WHERE tenant_id=? AND plan_id=? AND status='queued' ORDER BY started DESC LIMIT 1", (tenant, pid)).fetchone()
+        if queued:
+            return {"id": queued["id"], "status": "running"}
+        bid = str(uuid.uuid4())
+        in_worker = runner is None and os.environ.get("AADHI_BUILDS_IN_WORKER") == "1"
+        db.execute(
+            "INSERT INTO artifact_builds (id,tenant_id,plan_id,user_id,base_id,change_request,status,started,heartbeat) VALUES (?,?,?,?,?,?,?,?,?)",
+            (bid, tenant, pid, uid, base_id, change_request, "queued" if in_worker else "running", time.time(), time.time()),
+        )
+    if in_worker:
+        # The worker process runs the build, so it survives page changes, sign-outs and API restarts.
+        return {"id": bid, "status": "running"}
+    work = runner or _run_build
+    threading.Thread(target=work, args=(bid, uid, tenant, pid, base_id, change_request), daemon=True, name="build-" + bid[:8]).start()
+    return {"id": bid, "status": "running"}
+
+
+_active = set()
+_active_lock = threading.Lock()
+MAX_PARALLEL_BUILDS = int(os.environ.get("AADHI_PARALLEL_BUILDS", "2"))
+
+
+def run_queued_builds():
+    """Worker: restart builds whose process died, and start queued builds (a few in parallel)."""
+    now = time.time()
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""UPDATE artifact_builds SET status='queued' WHERE status='running' AND COALESCE(heartbeat,started)<? AND COALESCE(attempts,0)<2""", (now - 120,))
+        db.execute("""UPDATE artifact_builds SET status='failed',error='The build was interrupted twice. Please retry.' WHERE status='running'
+                      AND COALESCE(heartbeat,started)<? AND COALESCE(attempts,0)>=2""", (now - 120,))
+        with _active_lock:
+            free = MAX_PARALLEL_BUILDS - len(_active)
+        rows = db.execute("SELECT * FROM artifact_builds WHERE status='queued' ORDER BY started LIMIT ?", (max(0, free),)).fetchall() if free > 0 else []
+        for row in rows:
+            db.execute("UPDATE artifact_builds SET status='running',heartbeat=?,attempts=COALESCE(attempts,0)+1 WHERE id=?", (now, row["id"]))
+    for row in rows:
+        with _active_lock:
+            _active.add(row["id"])
+        def work(r=dict(row)):
+            try:
+                _run_build(r["id"], r["user_id"], r["tenant_id"], r["plan_id"], r["base_id"], r["change_request"])
+            finally:
+                with _active_lock:
+                    _active.discard(r["id"])
+        threading.Thread(target=work, daemon=True, name="build-" + row["id"][:8]).start()
+    return bool(rows)
+
+
+def _heartbeat(bid, stop):
+    while not stop.wait(20):
+        try:
+            with connection() as db:
+                db.execute("UPDATE artifact_builds SET heartbeat=? WHERE id=? AND status='running'", (time.time(), bid))
+        except Exception:
+            _log.warning("Build heartbeat failed", exc_info=True)
+
+
+def _run_build(bid, uid, tenant, pid, base_id, change_request):
+    status, artifact_id, digest, error = "failed", None, None, None
+    stop = threading.Event()
+    threading.Thread(target=_heartbeat, args=(bid, stop), daemon=True).start()
+    try:
+        result = create(uid, tenant, pid, base_id=base_id, change_request=change_request)
+        status, artifact_id, digest = "succeeded", result["id"], result["digest"]
+    except PermissionError:
+        error = "Generation was stopped or is not allowed for your role."
+    except LookupError:
+        error = "The approved plan or source version was not found."
+    except ValueError as exc:
+        error = str(exc) if str(exc) == "Source bundle exceeds the revision context limit" else "The model did not return a usable app. Please retry."
+    except Exception:
+        _log.exception("Build %s failed", bid)
+        error = "The model did not finish the app. Please retry."
+    finally:
+        stop.set()
+    with connection() as db:
+        db.execute(
+            "UPDATE artifact_builds SET status=?, artifact_id=?, digest=?, error=?, finished=? WHERE id=?",
+            (status, artifact_id, digest, error, time.time(), bid),
+        )
+        try:
+            from . import notifications
+            title = "Your app is ready" if status == "succeeded" else "An app build did not finish"
+            notifications.notify(db, tenant, "success" if status == "succeeded" else "failure", title,
+                                 "Open App Builder to preview it." if status == "succeeded" else (error or "Please retry."), f"/builder?app={pid}")
+        except Exception:
+            _log.warning("Could not record the build notification", exc_info=True)
+
+
+def build_status(uid, tenant, bid):
+    with connection() as db:
+        require_membership(db, uid, tenant)
+        row = db.execute(
+            "SELECT id,plan_id,base_id,status,artifact_id,digest,error,started FROM artifact_builds WHERE id=? AND tenant_id=?",
+            (bid, tenant),
+        ).fetchone()
+    if not row:
+        raise LookupError("Build not found")
+    result = dict(row)
+    elapsed = time.time() - result.pop("started")
+    result["phase"] = result["status"]
+    if result["status"] == "queued":
+        result["status"] = "running"  # waiting for a free builder; clients keep polling
+    if result["status"] == "running" and elapsed > _stale_after():
+        result["status"], result["error"] = "failed", "The build was interrupted. Please retry."
+    result["elapsed_seconds"] = int(elapsed)
+    return result

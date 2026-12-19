@@ -1,42 +1,23 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-
-const iconPaths = {
-  "home": "M3 10l9-7 9 7M5 9v11h5v-6h4v6h5V9",
-  "workspace": "M3 4h18v16H3zM3 9h18M9 9v11",
-  "browser": "M3 5h18v14H3zM3 9h18M7 7h.01M10 7h.01M9 14h6",
-  "hub": "M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3z",
-  "agents": "M8 4h8v5H8zM4 15h6v5H4zM14 15h6v5h-6zM12 9v3M7 15v-3h10v3",
-  "schedule": "M4 6h16v14H4zM8 4v4M16 4v4M4 10h16M8 14h2M14 14h2",
-  "factory": "M12 3l9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5",
-  "tower": "M3 18h18M6 18v-7M12 18V6M18 18v-4",
-  "runs": "M3 12h4l3-6 4 12 3-6h4",
-  "team": "M14 19v-2c0-2-2-3-5-3s-5 1-5 3v2M16 14c2 0 4 1 4 3v2M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM16 5a3 3 0 0 1 0 6",
-  "agent": "M6 7h12v12H6zM12 4v3M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"
-};
-
-function Icon({name, className}) {
-  return <svg className={className} aria-hidden="true" focusable="false" viewBox="0 0 24 24"
-    fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-    <path d={iconPaths[name]} />
-  </svg>;
-}
-
-const navigationGroups = [
-  ['Workspace', [
-    ['/', 'Overview', 'home'], ['/app', 'Workspace', 'workspace', '/app', true],
-    ['/browser', 'AI Browser', 'browser'], ['/ai-hub', 'AI Hub', 'hub', '/ai-hub', true],
-  ]],
-  ['Build', [
-    ['/agents', 'Agent Studio', 'agents'], ['/automation', 'Tasks & schedules', 'schedule', '/tasks', true],
-    ['/factory', 'Application Factory', 'factory', '/applications', true],
-  ]],
-  ['Operate', [
-    ['/control-tower', 'Control Tower', 'tower', '/workspace'],
-    ['/runs', 'Execution Monitoring', 'runs', '/runs', true],
-    ['/settings', 'Team', 'team', '/team', true],
-  ]],
-];
+import {ErpAgent} from './erp.jsx';
+import {AppBuilder} from './builder.jsx';
+import {FactoryApps} from './factory.jsx';
+import {Marketplace} from './marketplace.jsx';
+import {AgentTower} from './agent-tower.jsx';
+import {AgentBuilder} from './agentbuilder.jsx';
+import {Dashboard} from './dashboard.jsx';
+import {Monitor} from './monitor.jsx';
+import {ModelPlans} from './plans.jsx';
+import {Tasks} from './tasks.jsx';
+import {AgentActions} from './actions.jsx';
+import {ControlTowerApprovals} from './approvals.jsx';
+import {NotificationBell} from './bell.jsx';
+import {Icon, navigationGroups} from './nav.jsx';
+import {MobileShell} from './mobile.jsx';
+import {AgentHostBanner} from './agenthost.jsx';
+import {AccountBanner, Billing, WorkspaceSettings, OperatorAdmin} from './account-center.jsx';
+import {AssistantPanel} from './assistant.jsx';
 
 function Navigation() {
   const [route, setRoute] = useState({path: location.pathname, signedIn: false});
@@ -46,11 +27,21 @@ function Navigation() {
     showProduct();
     return () => document.removeEventListener('aadhi-route', onRoute);
   }, []);
-  return <nav aria-label="Workspace">
+  useEffect(() => {
+    if (!matchMedia('(max-width:760px)').matches) return;
+    const nav = document.querySelector('#workspace-sidebar nav');
+    const current = nav?.querySelector('a[aria-current=page]');
+    if (nav && current) nav.scrollLeft = current.offsetLeft - 12;
+  }, [route.path]);
+  return <><div className="drawer-head">
+    <img src="/public/aadhi-mark-96.png" alt="Aadhi" width="32" height="32" />
+    <button type="button" className="icon-button" aria-label="Close menu"
+      onClick={() => document.dispatchEvent(new Event('aadhi-close-panels'))}><Icon name="close" /></button>
+  </div><nav aria-label="Workspace">
     {navigationGroups.map(([group, links]) => (
       <div className="nav-group" key={group} role="group" aria-label={group}>
         <span className="nav-group-title" aria-hidden="true">{group}</span>
-        {links.filter(link => !link[4] || route.signedIn).map(([path, name, icon, routePath = path]) => {
+        {links.filter(link => (!link[4] || route.signedIn) && !(link[5] && route.signedIn) && (!link[6] || document.body.dataset.platformAdmin === 'true')).map(([path, name, icon, routePath = path]) => {
           const active = routePath === route.path ||
             (routePath === '/agents' && route.path.startsWith('/agents/'));
           return <a key={path} data-page href={path} aria-current={active ? 'page' : undefined}>
@@ -59,7 +50,7 @@ function Navigation() {
         })}
       </div>
     ))}
-  </nav>;
+  </nav></>;
 }
 
 async function loadJson(path, signal) {
@@ -92,7 +83,7 @@ function Studio() {
   const [catalogue, setCatalogue] = useState(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
-  const [availability, setAvailability] = useState('');
+  const [availability, setAvailability] = useState('ready');
   const [sort, setSort] = useState('catalogue');
   const [view, setView] = useState('grid');
   const [attempt, setAttempt] = useState(0);
@@ -243,3 +234,23 @@ function Studio() {
 
 createRoot(document.getElementById('workspace-sidebar')).render(<Navigation />);
 createRoot(document.getElementById('studio-root')).render(<Studio />);
+createRoot(document.getElementById('erp-root')).render(<ErpAgent />);
+createRoot(document.getElementById('builder-root')).render(<AppBuilder />);
+createRoot(document.getElementById('factory-apps-root')).render(<FactoryApps />);
+createRoot(document.getElementById('marketplace-root')).render(<Marketplace />);
+createRoot(document.getElementById('agent-tower-root')).render(<AgentTower />);
+createRoot(document.getElementById('agent-builder-root')).render(<AgentBuilder />);
+createRoot(document.getElementById('dashboard-root')).render(<Dashboard />);
+createRoot(document.getElementById('monitor-root')).render(<Monitor />);
+createRoot(document.getElementById('tasks-root')).render(<Tasks />);
+createRoot(document.getElementById('actions-root')).render(<AgentActions />);
+createRoot(document.getElementById('ct-approvals-root')).render(<ControlTowerApprovals />);
+createRoot(document.getElementById('bell-root')).render(<NotificationBell />);
+createRoot(document.getElementById('plans-root')).render(<ModelPlans />);
+createRoot(document.getElementById('mobile-root')).render(<MobileShell />);
+createRoot(document.getElementById('agent-host-root')).render(<AgentHostBanner />);
+createRoot(document.getElementById('account-banner-root')).render(<AccountBanner />);
+createRoot(document.getElementById('billing-root')).render(<Billing />);
+createRoot(document.getElementById('security-root')).render(<WorkspaceSettings />);
+createRoot(document.getElementById('admin-root')).render(<OperatorAdmin />);
+createRoot(document.getElementById('assistant-root')).render(<AssistantPanel />);

@@ -22,6 +22,11 @@ def connection(path=None):
     finally:
         db.close()
 
+def _tables(db):
+    if os.environ.get("AADHI_DATABASE_URL"):
+        return {row["table_name"] for row in db.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='public'")}
+    return {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
 def initialize(path=None):
     with connection(path) as db:
         db.executescript("""
@@ -37,7 +42,7 @@ def initialize(path=None):
         CREATE TABLE IF NOT EXISTS memberships (
             tenant_id TEXT NOT NULL REFERENCES tenants(id),
             user_id TEXT NOT NULL REFERENCES users(id),
-            role TEXT NOT NULL CHECK(role IN ('owner','admin','member')),
+            role TEXT NOT NULL CHECK(role IN ('owner','admin','member','billing','viewer')),
             PRIMARY KEY(tenant_id,user_id)
         );
         CREATE TABLE IF NOT EXISTS team_invitations (
@@ -81,3 +86,71 @@ def initialize(path=None):
         );
         CREATE INDEX IF NOT EXISTS jobs_tenant ON jobs(tenant_id,created_at);
         """)
+        # Jobs created by product agents (ERP Agent, App Builder, ...) are kept out of the task list.
+        columns={row[1] for row in db.execute("PRAGMA table_info(jobs)")} if not os.environ.get("AADHI_DATABASE_URL") else {
+            row["column_name"] for row in db.execute("SELECT column_name FROM information_schema.columns WHERE table_name='jobs'")}
+        if "source" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN source TEXT NOT NULL DEFAULT 'tasks'")
+            if "plans" in _tables(db):
+                db.execute("""UPDATE jobs SET source='erp' WHERE id IN (SELECT job_id FROM plans
+                    WHERE body LIKE '[{"agent_id": "27", "task": "{\\"dataset_id\\"%')""")
+                db.execute("""UPDATE jobs SET source='builder' WHERE description LIKE 'Build a web application named %'""")
+    _migrate_accounts(path)
+
+
+def _columns(db, table):
+    if os.environ.get("AADHI_DATABASE_URL"):
+        return {row["column_name"] for row in db.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name=?", (table,))}
+    return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+
+
+def _migrate_accounts(path=None):
+    """Columns for sliding sessions, email verification, terms acceptance, invitation roles and the
+    owner/admin/member/billing/viewer role set. Safe to run on every start."""
+    import time
+    with connection(path) as db:
+        if "issued_at" not in _columns(db, "sessions"):
+            db.execute("ALTER TABLE sessions ADD COLUMN issued_at BIGINT")
+        users = _columns(db, "users")
+        if "email_verified_at" not in users:
+            db.execute("ALTER TABLE users ADD COLUMN email_verified_at BIGINT")
+            # Accounts created before verification existed keep working.
+            db.execute("UPDATE users SET email_verified_at=?", (int(time.time()),))
+        if "email_verified_method" not in users:
+            db.execute("ALTER TABLE users ADD COLUMN email_verified_method TEXT")
+            db.execute("UPDATE users SET email_verified_method='legacy' WHERE email_verified_at IS NOT NULL")
+        if "terms_version" not in users:
+            db.execute("ALTER TABLE users ADD COLUMN terms_version TEXT")
+            db.execute("ALTER TABLE users ADD COLUMN terms_accepted_at BIGINT")
+        invites = _columns(db, "team_invitations")
+        if "role" not in invites:
+            db.execute("ALTER TABLE team_invitations ADD COLUMN role TEXT NOT NULL DEFAULT 'member'")
+            db.execute("ALTER TABLE team_invitations ADD COLUMN invited_by TEXT")
+    roles = "('owner','admin','member','billing','viewer')"
+    if os.environ.get("AADHI_DATABASE_URL") and path is None:
+        with connection() as db:
+            db.execute("ALTER TABLE memberships DROP CONSTRAINT IF EXISTS memberships_role_check")
+            db.execute(f"ALTER TABLE memberships ADD CONSTRAINT memberships_role_check CHECK (role IN {roles})")
+        return
+    target = Path(path or os.environ.get("AADHI_DB_PATH", "data/aadhi.db"))
+    db = sqlite3.connect(target, timeout=15)
+    try:
+        sql = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='memberships'").fetchone()[0]
+        if "'viewer'" in sql:
+            return
+        # SQLite cannot change a CHECK constraint: rebuild the table with foreign keys off.
+        db.execute("PRAGMA foreign_keys=OFF")
+        db.execute("PRAGMA legacy_alter_table=OFF")
+        with db:
+            db.execute(f"""CREATE TABLE memberships_new (
+                tenant_id TEXT NOT NULL REFERENCES tenants(id),
+                user_id TEXT NOT NULL REFERENCES users(id),
+                role TEXT NOT NULL CHECK(role IN {roles}),
+                PRIMARY KEY(tenant_id,user_id))""")
+            db.execute("INSERT INTO memberships_new SELECT tenant_id,user_id,role FROM memberships")
+            db.execute("DROP TABLE memberships")
+            db.execute("ALTER TABLE memberships_new RENAME TO memberships")
+        db.execute("PRAGMA foreign_keys=ON")
+    finally:
+        db.close()

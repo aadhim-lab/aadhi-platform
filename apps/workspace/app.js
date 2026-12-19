@@ -7,16 +7,15 @@ function applyTheme(value){
 }
 let savedTheme;
 try{savedTheme=localStorage.getItem(themeKey);}catch{}
-applyTheme(savedTheme==='dark'||savedTheme==='light'?savedTheme:
- (window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+applyTheme(savedTheme==='light'?'light':'dark');
 theme.addEventListener('click',()=>{
  const value=root.dataset.theme==='dark'?'light':'dark';
  applyTheme(value);
  try{localStorage.setItem(themeKey,value);}catch{}
 });
-const pages={'/':'overview','/app':'workspace-home','/ai-hub':'ai-hub','/workspace':'account','/agents':'catalogue','/browser':'ai-browser','/tasks':'task-page','/runs':'run-page','/applications':'application-page','/team':'team-page'};
-const productRoutes={'/control-tower':'/workspace','/automation':'/tasks','/factory':'/applications','/settings':'/team'};
-const privatePages=new Set(['/app','/ai-hub','/tasks','/runs','/applications','/team']);
+const pages={'/billing':'billing-page','/security':'security-page','/admin':'admin-page','/':'overview','/overview':'overview','/marketplace':'marketplace-page','/agent-tower':'agent-tower-page','/app':'dashboard-page','/actions':'actions-page','/home-legacy':'workspace-home','/tasks-legacy':'task-page','/runs-legacy':'run-page','/ai-hub':'ai-hub','/workspace':'account','/agents':'catalogue','/browser-legacy':'ai-browser','/tasks':'tasks-page','/runs':'monitor-page','/applications':'application-page','/team':'team-page','/erp':'erp-page','/builder':'builder-page','/agent-builder':'agent-builder-page','/integrations':'integrations-page'};
+const productRoutes={'/browser':'/app','/dashboard':'/app','/connectors':'/integrations','/control-tower':'/workspace','/automation':'/tasks','/factory':'/applications','/settings':'/team'};
+const privatePages=new Set(['/billing','/security','/admin','/actions','/erp','/builder','/agent-builder','/marketplace','/agent-tower','/app','/ai-hub','/tasks','/runs','/applications','/team','/integrations']);
 const legacy={'#overview':'/','#account':'/workspace','#catalogue':'/agents','#ai-browser':'/browser'};
 function showProduct(){
  const requested=legacy[location.hash]||productRoutes[location.pathname]||location.pathname;
@@ -27,6 +26,7 @@ function showProduct(){
  for(const id of Object.values(pages))document.getElementById(id).hidden=id!==visible;
  document.dispatchEvent(new CustomEvent('aadhi-route',{detail:{path,signedIn}}));
 }
+window.aadhiNavigate=path=>navigate(path);
 function navigate(path){
  if(location.pathname!==path||location.hash)history.pushState(null,'',path);
  showProduct();
@@ -41,3 +41,9 @@ window.addEventListener('popstate',showProduct);
 window.addEventListener('hashchange',showProduct);
 document.addEventListener('aadhi-session',showProduct);
 showProduct();
+
+// Arriving from the public site with ?signup=1 focuses the create-organization form.
+if(new URLSearchParams(location.search).get('signup')==='1'){
+ const register=document.getElementById('register');
+ if(register&&!register.closest('[hidden]')){register.scrollIntoView({block:'center'});register.querySelector('input')?.focus();}
+}

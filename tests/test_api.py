@@ -41,7 +41,7 @@ class ApiTests(unittest.TestCase):
                     self.assertEqual(client.get(invitations,headers=b).status_code,403)
                     self.assertEqual(client.post(revoke,json=recipient,headers=b).status_code,403)
                     self.assertEqual(client.get(invitations,headers=a).json(),[
-                        {"email":"bob@example.test","expires_at":issued.json()["expires_at"]}
+                        {"email":"bob@example.test","expires_at":issued.json()["expires_at"],"role":"member"}
                     ])
                     self.assertEqual(client.post(revoke,json=recipient,headers=a).status_code,204)
                     self.assertEqual(client.get(invitations,headers=a).json(),[])

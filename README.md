@@ -14,6 +14,13 @@ and production hosting still tracked for delivery.
 - Application source bundle generation and inspection, with recorded static validation evidence.
 - Tenant-scoped offline browser session reservations and a configurable AI assistant. Live remote navigation remains gated.
 
+## Platform documentation
+
+- [Platform overview](docs/platform-overview.md): surfaces, workspace map, governance, flagship agents, APIs
+- [Client demo script](docs/demo-script.md): a 25-minute walkthrough of the ERP Agent and App Builder
+- [Deploying on VPS1](docs/deploy-vps1.md): containers, nginx, certificates, Claude, rollback
+- [Integrations and MCP](docs/integrations-and-mcp.md)
+
 ## Start the preview
 
 From the repository root, with Docker and Docker Compose available:
@@ -63,6 +70,7 @@ validation.
 - [Identity and role permissions](docs/identity-foundation.md)
 - [AI Browser implementation and design](docs/ai-browser-architecture.md)
 - [Staging and production gates](docs/deployment.md)
+- [Integrations and MCP](docs/integrations-and-mcp.md)
 - [Requirements and implementation status](docs/requirements-traceability.md)
 - [Release acceptance criteria](docs/release-acceptance.md)
 
