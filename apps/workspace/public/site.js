@@ -43,3 +43,10 @@
  const demo=document.getElementById('demo-form');
  if(demo)demo.addEventListener('submit',e=>{e.preventDefault();submitRequest(demo,'demo');});
 })();
+
+// /privacy, /data-policy, /terms, /refunds and /acceptable-use all serve the policies page: open the right section.
+(function(){
+  var sections={'/privacy':'privacy','/data-policy':'data','/terms':'terms','/refunds':'refunds','/acceptable-use':'acceptable-use'};
+  var id=sections[location.pathname];
+  if(id&&!location.hash){var el=document.getElementById(id);if(el)el.scrollIntoView();}
+})();

@@ -254,7 +254,7 @@ def redeem_handoff(code, label):
         if not row or row["expires_at"] < now or row["target_host"] != (label or "") or row["session_expires"] <= now:
             raise PermissionError("This sign-in link has expired. Open the agent again from the workspace.")
         token = secrets.token_urlsafe(32)
-        db.execute("INSERT INTO sessions VALUES (?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), row["user_id"], row["session_expires"]))
+        db.execute("INSERT INTO sessions(token_hash,user_id,expires_at,issued_at) VALUES (?,?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), row["user_id"], row["session_expires"], now))
     return {"access_token": token, "token_type": "bearer", "expires_in": row["session_expires"] - now}
 
 

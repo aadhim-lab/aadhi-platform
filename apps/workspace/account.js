@@ -21,7 +21,7 @@ async function apiResponse(path,method='GET',body){
  if(token)headers.Authorization='Bearer '+token;
  if(body!==undefined)headers['Content-Type']='application/json';
  const r=await fetch('/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
- if([400,404,409,422,429,502].includes(r.status)){
+ if([400,402,403,404,409,422,429,502].includes(r.status)){
   const error=await r.json().catch(()=>null);
   if(typeof error?.detail==='string')throw Error(error.detail);
  }
@@ -33,7 +33,7 @@ async function api(path,method='GET',body){
  return response.status===204?null:response.json();
 }
 window.aadhiSession={api:(path,method,body)=>api(path,method,body),tenant:()=>$('tenant').value,role:()=>$('tenant').selectedOptions[0]?.dataset.role||'',signedIn:()=>Boolean(token),response:(path,method,body)=>apiResponse(path,method,body)};
-function reset(){try{sessionStorage.removeItem('aadhi-session-token');}catch{}document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:null}));generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to your organization’s workspace.';}
+function reset(){forgetToken();document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:null}));generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to your organization’s workspace.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
  document.dispatchEvent(new Event('aadhi-tenant'));
@@ -48,7 +48,7 @@ async function refresh(){
  const role=$('tenant').selectedOptions[0]?.dataset.role;
  const canManage=['owner','admin'].includes(role);
  document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:{tenant,role,api,current:()=>g===generation}}));
- if(canManage)teamPanel(tenant,g,role==='owner');
+ if(canManage)teamPanel(tenant,g,role);
  const schedules=schedulePanel(tenant,g,canManage,updateOverview);
  const applications=applicationPanel(tenant,g,updateOverview,canManage);
  await Promise.all([
@@ -60,7 +60,9 @@ async function refresh(){
  ]);
 }
 
-function teamPanel(tenant,g,canEdit){
+function teamPanel(tenant,g,actorRole){
+ const canEdit=actorRole==='owner',canInvite=['owner','admin'].includes(actorRole);
+ const invitable=actorRole==='owner'?['member','admin','billing','viewer']:['member','viewer'];
  const path='tenants/'+encodeURIComponent(tenant)+'/members';
  const panel=document.createElement('section');panel.className='agent team-panel';
  const title=document.createElement('h3');title.textContent='Organization team';
@@ -85,19 +87,31 @@ function teamPanel(tenant,g,canEdit){
     const role=document.createElement('strong');role.className='access-role';role.dataset.role=member.role;role.textContent=member.role;
     item.append(email,role);
     if(canEdit&&member.role!=='owner'){
-     const nextRole=member.role==='admin'?'member':'admin';
-     const change=document.createElement('button');
-     change.type='button';change.textContent='Change to '+nextRole;
-     change.setAttribute('aria-label','Change '+member.email+' to '+nextRole);
-     change.onclick=async()=>{
-      if(g!==generation||change.disabled)return;
-      if(!confirm('Change '+member.email+' to '+nextRole+'?'))return;
+     const change=document.createElement('select');
+     change.setAttribute('aria-label','Role for '+member.email);
+     for(const value of ['admin','member','billing','viewer']){const o=document.createElement('option');o.value=value;o.textContent=value;change.append(o);}
+     change.value=member.role;
+     change.onchange=async()=>{
+      if(g!==generation)return;
+      if(!confirm('Change '+member.email+' to '+change.value+'?')){change.value=member.role;return;}
       change.disabled=true;
-      try{await api(path,'PATCH',{email:member.email,role:nextRole});await load();}
-      catch(e){if(g===generation)message.textContent='Role change failed: '+e.message;}
+      try{await api(path,'PATCH',{email:member.email,role:change.value});await load();}
+      catch(e){if(g===generation){message.textContent='Role change failed: '+e.message;change.value=member.role;}}
       finally{change.disabled=false;}
      };
      item.append(change);
+    }
+    if(member.role!=='owner'&&invitable.includes(member.role)){
+     const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';
+     remove.setAttribute('aria-label','Remove '+member.email+' from the organization');
+     remove.onclick=async()=>{
+      if(g!==generation||remove.disabled||!confirm('Remove '+member.email+' from this organization? They lose access straight away.'))return;
+      remove.disabled=true;
+      try{await api(path+'/remove','POST',{email:member.email});await load();}
+      catch(e){if(g===generation)message.textContent='Removal failed: '+e.message;}
+      finally{remove.disabled=false;}
+     };
+     item.append(remove);
     }
     list.append(item);
    }
@@ -107,7 +121,7 @@ function teamPanel(tenant,g,canEdit){
  }
  refresh.onclick=load;
  roster.append(title,refresh,message,list);layout.append(roster);panel.append(layout);
- if(canEdit){
+ if(canInvite){
   const path='tenants/'+encodeURIComponent(tenant)+'/invitations';
   const heading=document.createElement('h4');heading.textContent='Pending invitations';
   const invitations=document.createElement('section');invitations.className='access-card access-invites';
@@ -130,7 +144,7 @@ function teamPanel(tenant,g,canEdit){
     for(const row of rows){
      const item=document.createElement('li');
      const details=document.createElement('span');
-     details.textContent=row.email+' · Expires '+new Date(row.expires_at*1000).toLocaleString();
+     details.textContent=row.email+' · '+(row.role||'member')+' · Expires '+new Date(row.expires_at*1000).toLocaleString();
      const revoke=document.createElement('button');revoke.type='button';revoke.textContent='Revoke';
      revoke.setAttribute('aria-label','Revoke invitation for '+row.email);
      revoke.onclick=async()=>{
@@ -151,30 +165,42 @@ function teamPanel(tenant,g,canEdit){
   }
   refreshInvites.onclick=loadInvitations;
   const invite=document.createElement('form');
+  const help=document.createElement('p');help.className='field-hint';
+  help.textContent=actorRole==='owner'?'As the owner you can invite admins, members, billing contacts and viewers. Admins can invite members and viewers.':'As an admin you can invite members and viewers. Ask the owner for admin or billing invitations.';
   const label=document.createElement('label');label.textContent='Teammate email';
   const input=document.createElement('input');input.type='email';input.required=true;input.maxLength=254;
-  const submit=document.createElement('button');submit.textContent='Create invitation';
+  const roleLabel=document.createElement('label');roleLabel.textContent='Role';
+  const roleSelect=document.createElement('select');
+  for(const value of invitable){const o=document.createElement('option');o.value=value;o.textContent={member:'Member: create and run work',admin:'Admin: approve, manage team',billing:'Billing: plan and invoices',viewer:'Viewer: read-only'}[value];roleSelect.append(o);}
+  roleLabel.append(roleSelect);
+  const submit=document.createElement('button');submit.textContent='Send invitation';
   const feedback=document.createElement('p');feedback.setAttribute('role','status');
-  const result=document.createElement('label');result.textContent='Invitation code';
+  const result=document.createElement('label');result.textContent='Invitation link (also works as a code)';
   const code=document.createElement('input');code.readOnly=true;result.append(code);result.hidden=true;
-  label.append(input);invite.append(label,submit,feedback,result);
+  const copy=document.createElement('button');copy.type='button';copy.textContent='Copy link';copy.hidden=true;
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(code.value);copy.textContent='Copied';setTimeout(()=>copy.textContent='Copy link',1500);}catch{code.select();}};
+  label.append(input);invite.append(help,label,roleLabel,submit,feedback,result,copy);
   invite.onsubmit=async e=>{
    e.preventDefault();
    if(g!==generation||submit.disabled)return;
    submit.disabled=true;result.hidden=true;code.value='';feedback.textContent='';
    try{
     const email=input.value.trim().toLowerCase();
-    const invitation=await api(path,'POST',{email});
+    const invitation=await api(path,'POST',{email,role:roleSelect.value});
     if(g===generation){
      issuedEmail=email;
-     code.value=invitation.code;result.hidden=false;
+     code.value=invitation.link||invitation.code;result.hidden=false;copy.hidden=false;
      void loadInvitations();
-     feedback.textContent='Share this one-time code with the teammate. It expires in 24 hours.';
+     const days=Math.round((invitation.expires_at*1000-Date.now())/86400000);
+     feedback.textContent=(invitation.email_sent?'Invitation emailed to '+email+'. ':'Email delivery is not set up yet, so share this link with '+email+' yourself. ')+'It works once, for '+days+' days, and only for that email address. They sign in or create an account with it and join as '+invitation.role+'.';
     }
    }catch(e){if(g===generation)feedback.textContent=e.message;}
    finally{submit.disabled=false;}
   };
   invitations.append(invitationTitle,invite,heading,refreshInvites,pendingStatus,pending);layout.append(invitations);
+  void loadInvitations();
+ }
+ if(canEdit){
   const audit=document.createElement('details');audit.className='access-card access-audit';
   const auditTitle=document.createElement('summary');auditTitle.textContent='Team access history';
   const auditStatus=document.createElement('p');auditStatus.setAttribute('role','status');
@@ -188,10 +214,10 @@ function teamPanel(tenant,g,canEdit){
     const events=await api('tenants/'+encodeURIComponent(tenant)+'/team-audit');
     if(g!==generation)return;
     auditStatus.textContent=events.length?'Latest '+events.length+' events':'No team access changes recorded.';
-    const labels={invitation_issued:'Invitation issued',invitation_accepted:'Invitation accepted',invitation_revoked:'Invitation revoked',role_changed:'Role changed'};
+    const labels={invitation_issued:'Invitation issued',invitation_accepted:'Invitation accepted',invitation_revoked:'Invitation revoked',role_changed:'Role changed',member_removed:'Member removed',ownership_transferred:'Ownership transferred'};
     for(const event of events){
      const item=document.createElement('li');
-     const roles=event.action==='role_changed'?' ('+event.previous_role+' → '+event.new_role+')':'';
+     const roles=event.action==='role_changed'||event.action==='ownership_transferred'?' ('+event.previous_role+' → '+event.new_role+')':event.new_role?' ('+event.new_role+')':'';
      item.textContent=labels[event.action]+': '+event.target_email+roles+' · By '+event.actor_email+' · '+new Date(event.occurred_at).toLocaleString();
      auditList.append(item);
     }
@@ -202,7 +228,6 @@ function teamPanel(tenant,g,canEdit){
   auditRefresh.onclick=loadAudit;
   audit.append(auditTitle,auditRefresh,auditStatus,auditList);
   layout.append(audit);
-  void loadInvitations();
  }
  $('team-content').append(panel);
  void load();
@@ -1321,26 +1346,7 @@ async function browserPanel(tenant,g,updateOverview){
  const headline=document.createElement('h2');headline.textContent='Your AI browsing workspace';
  const detail=document.createElement('p');detail.textContent='Manage isolated sessions below. External navigation will be available after network security validation.';
  welcome.append(headline,detail);viewport.append(toolbar,welcome);
- const assistant=document.createElement('dialog');assistant.className='assistant-dialog';assistant.setAttribute('aria-labelledby','assistant-title');
- const assistantTitle=document.createElement('h3');assistantTitle.textContent='AI assistant';assistantTitle.id='assistant-title';
- const assistantNote=document.createElement('p');assistantNote.textContent='Contextual assistance and model selection are not available in this offline preview.';
- assistant.append(assistantTitle,assistantNote);
- const assistantForm=document.createElement('form');assistantForm.hidden=true;
- const promptLabel=document.createElement('label');promptLabel.textContent='Ask AADHI';
- const prompt=document.createElement('textarea');prompt.required=true;prompt.maxLength=4000;prompt.rows=4;promptLabel.append(prompt);
- const send=document.createElement('button');send.textContent='Send';send.type='submit';
- const answer=document.createElement('p');answer.className='assistant-answer';answer.setAttribute('role','status');
  const assistantPath='tenants/'+encodeURIComponent(tenant)+'/assistant';
- const modelLabel=document.createElement('label');modelLabel.textContent='AI model';
- const modelSelect=document.createElement('select');modelLabel.append(modelSelect);
- assistantForm.append(modelLabel,promptLabel,send);assistant.append(assistantForm,answer);
- assistantForm.addEventListener('submit',async e=>{
-  e.preventDefault();if(g!==generation||send.disabled)return;
-  send.disabled=true;answer.textContent='Waiting for model response…';
-  try{const result=await api(assistantPath,'POST',{prompt:prompt.value,model:modelSelect.value});if(g===generation)answer.textContent=result.answer;}
-  catch(e){if(g===generation)answer.textContent=e.message;}
-  finally{send.disabled=false;void updateOverview();}
- });
  const hubStatus=$('hub-model-status');
  const hubModels=$('hub-model-list');
  const hubOpen=$('hub-open-assistant');
@@ -1351,29 +1357,17 @@ async function browserPanel(tenant,g,updateOverview){
   if(g!==generation)return;
   const models=config.models||[];
   for(const model of models){
-   const option=document.createElement('option');
-   option.value=model;option.textContent=model;modelSelect.append(option);
    const card=document.createElement('li');card.className='agent';card.textContent=model;hubModels.append(card);
   }
-  assistantForm.hidden=!config.enabled;
-  assistantNote.textContent=config.enabled?'Text assistance only. No access to browser pages or execution tools.':'AI assistant is disabled by the administrator.';
   hubOpen.hidden=!config.enabled;
   hubStatus.textContent=config.enabled
    ?(models.length?'Select a model in the assistant to start a text conversation.':'No models are currently available.')
    :'AI assistant is disabled by the administrator.';
  }).catch(()=>{
   if(g!==generation)return;
-  assistantNote.textContent='AI assistant unavailable.';
   hubStatus.textContent='Model availability could not be loaded.';
  });
- hubOpen.onclick=()=>assistant.showModal();
- const launcher=document.createElement('button');launcher.type='button';launcher.className='assistant-launcher';launcher.textContent='AI assistant';
- const close=document.createElement('button');close.type='button';close.textContent='Close assistant';
- launcher.onclick=()=>assistant.showModal();
- close.onclick=()=>assistant.close();
- assistant.append(close);
- $('assistant-tools').append(launcher,assistant);
- if(new URLSearchParams(location.search).get('open-assistant')==='1')assistant.showModal();
+ hubOpen.onclick=()=>document.dispatchEvent(new Event('aadhi-open-assistant'));
  shell.append(viewport);
  const controls=document.createElement('div');controls.className='browser-controls';
  const output=document.createElement('div');output.setAttribute('aria-live','polite');
@@ -1431,11 +1425,18 @@ document.addEventListener('aadhi-agent-draft',event=>{
  if(token)description.focus();
 });
 form('register',async body=>{
- await api('register','POST',body);
+ const invite=pendingInvite();
+ const payload={email:body.email,password:body.password,accept_terms:body.accept_terms==='on'};
+ if(!payload.accept_terms)throw Error('Please accept the terms of service and privacy policy.');
+ if(invite)payload.invite_code=invite;else payload.tenant_name=body.tenant_name;
+ rememberChoice=body.remember!==undefined||!$('register').elements.remember;
+ const created=await api('register','POST',payload);
+ if(invite)clearInvite();
+ if(created.email_verified===false)status.textContent='Account created. We sent a confirmation link to '+body.email+'; your free trial starts once you confirm.';
  // Sign the new owner straight in instead of asking for the password again.
  try{
   const result=await api('login','POST',{email:body.email,password:body.password});token=result.access_token;
-  try{sessionStorage.setItem(sessionKey,token);}catch{}
+  storeToken(token);
   await openSession(false);
   if(location.pathname==='/workspace'&&!location.search.includes('install'))window.aadhiNavigate?.('/app');
  }catch{
@@ -1457,7 +1458,9 @@ async function loadOrganizations(selected){
  if(selected)select.value=selected;
 }
 form('join-team',async body=>{
- const result=await api('invitations/redeem','POST',{code:body.code.trim()});
+ // Accept the emailed link as well as the bare code.
+ const raw=body.code.trim();const code=(raw.match(/[?&]invite=([A-Za-z0-9_-]+)/)||[])[1]||raw;
+ const result=await api('invitations/redeem','POST',{code});
  await loadOrganizations(result.tenant_id);
  $('join-team').parentElement.open=false;
  status.textContent='Organization joined.';
@@ -1470,24 +1473,88 @@ async function openSession(focus){
  $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='Signed in. Tasks are saved as drafts.';if(focus)$('tenant').focus();await refresh();
 }
 form('login',async body=>{
- const result=await api('login','POST',body);token=result.access_token;
- try{sessionStorage.setItem(sessionKey,token);}catch{}
+ rememberChoice=body.remember!==undefined||!$('login').elements.remember;
+ const result=await api('login','POST',{email:body.email,password:body.password});token=result.access_token;
+ storeToken(token);
  try{await openSession(true);}catch(err){reset();throw err;}
+ const invite=pendingInvite();
+ if(invite){
+  try{const joined=await api('invitations/redeem','POST',{code:invite});clearInvite();await loadOrganizations(joined.tenant_id);await refresh();status.textContent='You joined the organization.';}
+  catch(e){status.textContent='Signed in, but the invitation could not be used: '+e.message;}
+ }
  if(location.pathname==='/workspace'&&!location.search.includes('install'))window.aadhiNavigate?.('/app');
 });
-// Keep the sign-in for this browser tab across reloads and direct links (cleared on sign-out or expiry).
+// Sign-in persistence. "Keep me signed in" keeps the session in this browser (all tabs, across restarts);
+// otherwise it lasts for this tab. The server ends a session after 12 idle hours or 30 days, and
+// every request renews it, so active people are never signed out mid-work.
+let rememberChoice=true;
+function storeToken(value){
+ try{(rememberChoice?localStorage:sessionStorage).setItem(sessionKey,value);(rememberChoice?sessionStorage:localStorage).removeItem(sessionKey);}catch{}
+}
+function forgetToken(){try{sessionStorage.removeItem(sessionKey);localStorage.removeItem(sessionKey);}catch{}}
+function savedToken(){try{return localStorage.getItem(sessionKey)||sessionStorage.getItem(sessionKey);}catch{return null;}}
+let lastRenewal=Date.now();
+async function renewSession(){
+ if(!token||document.visibilityState==='hidden'||Date.now()-lastRenewal<5*60*1000)return;
+ lastRenewal=Date.now();
+ try{await api('session/refresh','POST');}catch{/* a 401 signs out through reset() */}
+}
+setInterval(renewSession,10*60*1000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void renewSession();});
+addEventListener('storage',event=>{
+ if(event.key!==sessionKey)return;
+ if(!event.newValue&&token){token=null;reset();status.textContent='Signed out in another tab.';}
+ else if(event.newValue&&!token){token=event.newValue;void openSession(false).catch(()=>reset());}
+});
+
+// Links from email: ?verify=<token> confirms the address, ?invite=<code> joins a team.
+const params=new URLSearchParams(location.search);
+const inviteKey='aadhi-invite-code';
+function pendingInvite(){try{return sessionStorage.getItem(inviteKey)||'';}catch{return '';}}
+function clearInvite(){try{sessionStorage.removeItem(inviteKey);}catch{}const box=$('invite-info');if(box)box.hidden=true;$('register').classList.remove('joining');const org=$('register').elements.tenant_name;if(org)org.required=true;}
+function cleanUrl(...keys){const url=new URL(location.href);for(const k of keys)url.searchParams.delete(k);history.replaceState(null,'',url.pathname+(url.search||'')+url.hash);}
+if(params.get('invite')){
+ try{sessionStorage.setItem(inviteKey,params.get('invite'));}catch{}
+ cleanUrl('invite');
+}
+async function showInvite(){
+ const code=pendingInvite();if(!code)return;
+ try{
+  const info=await api('invitations/peek','POST',{code});
+  const box=$('invite-info');
+  box.querySelector('p').textContent='You are invited to join '+info.organization+' as '+info.role+'. '+(info.has_account?'Sign in with '+info.email+' to accept.':'Create your account with '+info.email+' to accept; you will not need to set up a new organization.');
+  box.hidden=false;
+  if(token){
+   const joined=await api('invitations/redeem','POST',{code});clearInvite();await loadOrganizations(joined.tenant_id);await refresh();status.textContent='You joined '+info.organization+'.';return;
+  }
+  const form=info.has_account?$('login'):$('register');
+  form.elements.email.value=info.email;
+  if(!info.has_account){$('register').classList.add('joining');$('register').elements.tenant_name.required=false;}
+  form.elements.password.focus();
+ }catch(e){clearInvite();status.textContent='Invitation: '+e.message;}
+}
+if(params.get('verify')){
+ const code=params.get('verify');cleanUrl('verify');
+ api('verify-email','POST',{token:code}).then(()=>{
+  status.textContent='Email confirmed. Your free trial has started.';
+  document.dispatchEvent(new Event('aadhi-account-changed'));
+ }).catch(e=>{status.textContent=e.message;});
+}
 (async()=>{
  // Opened from the workspace on an agent address: redeem the one-time sign-in code from the URL fragment.
  const handoff=location.hash.match(/aadhi-handoff=([A-Za-z0-9_-]{20,100})/);
  if(handoff&&!token){
   history.replaceState(null,'',location.pathname+location.search);
-  try{const result=await api('session/handoff/redeem','POST',{code:handoff[1]});token=result.access_token;try{sessionStorage.setItem(sessionKey,token);}catch{}await openSession(false);return;}
+  try{const result=await api('session/handoff/redeem','POST',{code:handoff[1]});token=result.access_token;rememberChoice=false;storeToken(token);await openSession(false);return;}
   catch(err){token=null;status.textContent=err.message||'Sign in to continue.';}
  }
- let saved=null;try{saved=sessionStorage.getItem(sessionKey);}catch{}
- if(!saved||token)return;
- token=saved;
- try{await openSession(false);}catch{reset();}
+ const saved=savedToken();
+ if(saved&&!token){
+  rememberChoice=(()=>{try{return Boolean(localStorage.getItem(sessionKey));}catch{return false;}})();
+  token=saved;
+  try{await openSession(false);}catch{reset();}
+ }
+ await showInvite();
 })();
 form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');const draft=await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);
  if(selectedAgent)draftAgents.set(draft.id,selectedAgent);

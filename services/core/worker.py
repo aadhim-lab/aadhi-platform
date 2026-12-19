@@ -1,7 +1,7 @@
 import os
 import time
 import logging
-from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts
+from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing
 
 def main():
     logging.basicConfig(level=logging.INFO)
@@ -15,8 +15,16 @@ def main():
     from . import ai_plans; ai_plans.initialize()
     agent_actions.initialize()
     artifacts.initialize()
+    mailer.initialize()
+    accounts.initialize()
+    billing.initialize()
+    next_sweep = 0
     while True:
         try:
+            if time.time() >= next_sweep:
+                # Trial reminders, read-only on expiry and the announced reset; every 5 minutes.
+                next_sweep = time.time() + 300
+                accounts.sweep()
             scheduling.tick()
             if os.environ.get("AADHI_BUILDS_IN_WORKER") == "1":
                 artifacts.run_queued_builds()

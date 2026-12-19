@@ -201,3 +201,9 @@ figure.shot{margin:0}
 .logo sup{align-self:flex-start;margin-top:6px}
 .downloads .card{display:flex;flex-direction:column}.downloads .card p{flex:1}.dl-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:16px}.dl-actions .more{margin-top:0}
 .downloads .card>.tag,.downloads .card>.icon{align-self:flex-start}
+
+/* Unified brand: the Aadhi tree mark, the same one the desktop and mobile apps use. */
+.logo img{width:34px;height:34px;object-fit:contain}
+.orbit .core img{width:70%;filter:drop-shadow(0 0 18px rgba(242,181,29,.45))}
+.site-domains{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:var(--muted);margin-top:10px}
+.site-domains a{color:var(--muted)}

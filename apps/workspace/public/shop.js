@@ -3,7 +3,7 @@
  const $=id=>document.getElementById(id);
  const icons={};
  document.getElementById('icons').content.querySelectorAll('i').forEach(i=>icons[i.dataset.icon]=i.innerHTML);
- const catIcon={'ERP':'erp','Website':'code','Productivity':'flow','CRM':'crm','E-commerce':'cart','Education':'edu','Healthcare':'health','IoT/Industrial':'iot','Drone/Geospatial':'drone','Developer Tools':'code'};
+ const catIcon={'ERP':'erp','Website':'code','Productivity':'flow','CRM':'crm','E-commerce':'cart','Education':'edu','Healthcare':'health','IoT/Industrial':'iot','Drone/Geospatial':'drone','Developer Tools':'code','App templates':'code','Integrations':'flow','Trading':'crm'};
  let data={categories:[],packages:[]};
  let state={cat:'',q:'',status:''};
  const el=(tag,attrs={},...kids)=>{const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(k==='class')n.className=v;else if(k==='html')n.innerHTML=v;else n.setAttribute(k,v);}kids.flat().forEach(k=>n.append(k));return n;};
