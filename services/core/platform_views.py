@@ -126,7 +126,8 @@ def approvals(uid, tenant, names):
             continue
         pending.append({"kind": "action", "id": action["id"], "title": action["instruction"][:160], "agent": action["agent_name"],
                         "source": f"{action['connector_name']} · {action['tool_title']}", "created_at": action["created_at"],
-                        "summary": f"Post {action['total']} records to {action['connector_name']}", "records": action["records"][:10],
+                        "summary": (f"Send {action['total']} emails via {(action.get('channel') or {}).get('connector', 'email')}" if action.get("kind") == "email"
+                                    else f"Post {action['total']} records to {action['connector_name']}"), "records": action["records"][:10],
                         "link": "/actions"})
     return {"items": pending, "can_decide": role in ("owner", "admin")}
 

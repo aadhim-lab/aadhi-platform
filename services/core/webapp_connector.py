@@ -21,6 +21,9 @@ MAX_PAGES = 30
 MAX_FORMS = 25
 MAX_FIELDS = 60
 SKIP_LINK = re.compile(r"logout|log-out|signout|sign-out|delete|remove|backup|restore|import|export|download|print|reset|password|language|setting|role|permission|user_?list|add_user|addon|module|\.(?:css|js|png|jpe?g|gif|svg|ico|pdf|zip)(?:$|\?)", re.I)
+LIST_LINK = re.compile(r"(?:^|[/_\-?=])(?:list|lists|manage|all|index|view|report|records|directory|ledger)(?:[/_\-?=]|$)|_list$|list_", re.I)
+LIST_TEXT = re.compile(r"\b(list|manage|all|view|report|directory|ledger)\b", re.I)
+MAX_LISTS = 15
 ENTRY_LINK = re.compile(r"(?:^|[/_\-?=])(?:add|create|new|form|register|entry|insert)(?:[/_\-?=]|$)|_form$|/add_|add_", re.I)
 SUCCESS_WORDS = re.compile(r"\b(success(?:fully)?|saved|created|added|inserted|updated)\b", re.I)
 ERROR_WORDS = re.compile(r"\b(error|failed|invalid|not allowed|required|denied|exists|duplicate|unable)\b", re.I)
@@ -168,6 +171,28 @@ def tables(html, limit=50):
     return result
 
 
+ACTION_COLUMN = re.compile(r"^(action|actions|#|sl\.?|s\.?no\.?|sr\.?\s*no\.?|select|edit|delete|options?)$", re.I)
+
+
+def records_from(html, search=None, limit=200):
+    """Rows of the page's main table as records keyed by column header."""
+    found = tables(html, limit=min(500, max(1, limit)))
+    if not found:
+        return {"records": [], "columns": [], "message": "No table was found on the page"}
+    best = max(found, key=lambda t: len(t["rows"]))
+    header = [h or f"Column {i + 1}" for i, h in enumerate(best["header"])]
+    keep = [i for i, h in enumerate(header) if not ACTION_COLUMN.match(h.strip())]
+    rows = []
+    for cells in best["rows"]:
+        if len(cells) < 2:
+            continue
+        record = {header[i]: cells[i] for i in keep if i < len(cells)}
+        if search and search.lower() not in " ".join(record.values()).lower():
+            continue
+        rows.append(record)
+    return {"records": rows[:limit], "columns": [header[i] for i in keep], "message": f"Read {len(rows[:limit])} records"}
+
+
 # ---------------------------------------------------------------- HTTP session
 
 class Session:
@@ -298,7 +323,7 @@ def discover(base_url, username, password, request=None):
     session = Session(base_url, request)
     signed_in = login(session, username, password) if username else {"url": session.base, "page": session.send("GET", session.base)[3]}
     landing = parse(signed_in["page"])
-    seen, candidates = set(), []
+    seen, candidates, list_pages = set(), [], []
     for link in landing.links:
         href = link["href"].strip()
         if not href or href.startswith(("#", "javascript:", "mailto:", "tel:")):
@@ -313,6 +338,8 @@ def discover(base_url, username, password, request=None):
         seen.add(url)
         if ENTRY_LINK.search(path) or re.search(r"\b(add|new|create)\b", link["text"], re.I):
             candidates.append((url, link["text"]))
+        else:
+            list_pages.append((url, link["text"]))
     tools, actions = [], set()
     for url, text in candidates[:MAX_PAGES]:
         try:
@@ -339,12 +366,38 @@ def discover(base_url, username, password, request=None):
                 break
         if len(tools) >= MAX_FORMS:
             break
+    lists = 0
+    # Pages that look like lists first ("Manage customers", "/customer_list"), then other menu pages.
+    list_pages.sort(key=lambda p: 0 if (LIST_LINK.search(urlsplit(p[0]).path) or LIST_TEXT.search(p[1])) else 1)
+    for url, text in list_pages[:MAX_PAGES]:
+        if lists >= MAX_LISTS:
+            break
+        try:
+            status, final, _, html = session.send("GET", url)
+        except WebAppError:
+            continue
+        found = tables(html, limit=5)
+        if status >= 400 or not found or len(found[0]["header"]) < 2:
+            continue
+        page = parse(html)
+        title = (text or page.heading or page.title or urlsplit(final).path).strip()[:60]
+        name = "list_" + _slug(title)
+        if any(t["name"] == name for t in tools):
+            name = (name + "_" + _slug(urlsplit(final).path))[:64]
+        tools.append({"name": name, "title": title, "access": "read",
+                      "description": f"Read the records listed on '{title}' ({', '.join(found[0]['header'][:8])}).",
+                      "input_schema": {"type": "object", "properties": {"search": {"type": "string", "description": "Only rows containing this text"},
+                                                                        "limit": {"type": "integer", "minimum": 1, "maximum": 500, "description": "Maximum rows"}},
+                                       "additionalProperties": False},
+                      "list": {"page": final, "columns": found[0]["header"][:30]}})
+        lists += 1
     tools.append({"name": "read_page", "title": "Read a page", "access": "read",
                   "description": "Open a page of the connected application and return its tables and visible text, for checking records.",
                   "input_schema": {"type": "object", "properties": {"path": {"type": "string", "description": "Path under the application address, for example /customer_list"}},
                                    "required": ["path"], "additionalProperties": False}})
     info = {"name": landing.title[:120] or urlsplit(base_url).hostname, "version": "web forms", "protocol": "web",
-            "signed_in": bool(username), "forms": len(tools) - 1, "pages_checked": min(len(candidates), MAX_PAGES)}
+            "signed_in": bool(username), "forms": sum(t["access"] == "write" for t in tools), "lists": lists,
+            "pages_checked": min(len(candidates), MAX_PAGES) + min(len(list_pages), MAX_PAGES)}
     return tools, info
 
 
@@ -382,6 +435,11 @@ def call(base_url, username, password, tool, arguments, request=None):
             raise ValueError("Path must start with / and stay inside the application")
         status, url, _, html = session.send("GET", path)
         return {"status": status, "url": urlsplit(url).path, "tables": tables(html), "text": visible_text(html, 1500)}, status >= 400
+    if tool.get("list"):
+        status, url, _, html = session.send("GET", tool["list"]["page"])
+        if status >= 400:
+            return {"status": status, "records": [], "message": f"The page returned HTTP {status}"}, True
+        return {"status": status, **records_from(html, arguments.get("search"), int(arguments.get("limit") or 200))}, False
     spec = tool["form"]
     status, page_url, _, html = session.send("GET", spec["page"])
     page = parse(html)

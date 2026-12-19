@@ -17,9 +17,10 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from . import connector_catalogue as catalogue
-from . import connector_http, identity, sample_erp, storage, webapp_connector
+from . import connector_http, identity, sample_erp, storage, webapp_connector, smtp_mail
 
 WEBAPP = "webapp_forms"
+SMTP = "smtp_email"
 
 PROTOCOL_VERSION = "2025-06-18"
 SUPPORTED_PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
@@ -220,8 +221,11 @@ def _validate_config(template, *, base_url, auth_type, auth_header, secret, exis
     if template.get("base_url_editable") and "your-" in base_url:
         raise ValueError("Replace the example host with your system's address")
     try:
-        connector_http.validate_url(base_url)
-    except connector_http.EgressError as exc:
+        if template.get("transport") == "smtp":
+            smtp_mail.parse_address(base_url)
+        else:
+            connector_http.validate_url(base_url)
+    except (connector_http.EgressError, smtp_mail.MailError) as exc:
         raise ValueError(str(exc))
     auth_type = auth_type or template["auth"][0]
     if auth_type not in template["auth"]:
@@ -617,6 +621,9 @@ def test(uid, tenant, cid):
         secret = _decrypt(row["secret"])
         if row["kind"] == "builtin":
             status, message = "ok", "Sandbox ERP is available"
+        elif row["template"] == SMTP:
+            username, _, password = secret.partition(":")
+            status, message = "ok", smtp_mail.test(row["base_url"], username, password)
         elif row["template"] == WEBAPP:
             username, _, password = secret.partition(":") if row["auth_type"] == "basic" else ("", "", "")
             tools, server_info = webapp_connector.discover(row["base_url"], username, password)
@@ -641,6 +648,8 @@ def test(uid, tenant, cid):
     except ConnectorError as exc:
         status, message = ("auth_failed" if "credential" in str(exc) else "error"), str(exc)
     except webapp_connector.WebAppError as exc:
+        status, message = ("auth_failed" if "Sign-in" in str(exc) else "error"), str(exc)
+    except smtp_mail.MailError as exc:
         status, message = ("auth_failed" if "Sign-in" in str(exc) else "error"), str(exc)
     except connector_http.EgressError as exc:
         status, message = "error", str(exc)
@@ -707,6 +716,13 @@ def call_tool(uid, tenant, cid, tool_name, arguments, *, channel="workspace"):
         if row["kind"] == "builtin":
             with storage.connection() as db:
                 result = _json_result(sample_erp.call(db, tenant, cid, uid, tool_name, arguments))
+        elif row["template"] == SMTP:
+            username, _, password = _decrypt(row["secret"]).partition(":")
+            try:
+                data = smtp_mail.send(row["base_url"], username, password, arguments, sender_name=row["name"][:60])
+            except smtp_mail.MailError as exc:
+                raise ConnectorError(str(exc))
+            result = _json_result(data)
         elif row["template"] == WEBAPP:
             secret = _decrypt(row["secret"])
             username, _, password = secret.partition(":") if row["auth_type"] == "basic" else ("", "", "")
