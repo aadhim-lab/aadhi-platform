@@ -90,7 +90,11 @@ def _expert_prompt(agent):
 def expert(agent,task):
     """Any catalogue role as an expert that writes a deliverable (Markdown, code blocks, tables)."""
     from .ai_plans import model_for
-    text=generate([{"role":"system","content":_expert_prompt(agent)},{"role":"user","content":task}],model_for(None),timeout=float(os.environ.get("AADHI_AGENT_TIMEOUT","240")),max_tokens=8000)
+    try:
+        model=model_for(None)
+    except Exception:
+        model=None
+    text=generate([{"role":"system","content":_expert_prompt(agent)},{"role":"user","content":task}],model,timeout=float(os.environ.get("AADHI_AGENT_TIMEOUT","240")),max_tokens=8000)
     return {"output":text.split("</think>")[-1].strip(),"format":"markdown","agent":agent["name"]}
 
 def _structured_or_expert(agent_id,handler):
