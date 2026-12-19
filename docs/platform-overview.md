@@ -61,6 +61,40 @@ Tested against a local fake ERP (`tests/test_agent_actions.py`) and the bdtask S
 quotations...). That demo refuses all writes ("This is a demo project. Data modification is not allowed."),
 which Aadhi reports per record.
 
+**Read and email actions.** Besides form posting, discovery turns list pages ("Manage Customers") into read tools
+(`list_<page>`). Asking "List our customers in Chennai" reads the list and answers with a table and CSV download;
+"Email each of these customers about the new price list" reads the list, drafts one email per recipient and waits for
+approval. Approved emails go out through the organization's email connection (SMTP mailbox such as Hostinger, or
+Resend, Brevo, SendGrid) or, when none is connected, to the sandbox outbox. The Records box is gone: the agent decides
+how many records the instruction needs, and changing the agent picks a matching action.
+
+## Tasks & schedules (`services/core/task_center.py`, `orchestrator.py`, `scheduling.py`)
+
+- **Any agent can take a task.** All catalogue agents run: structured data agents (forecast, statistics, CRM/ERP
+  summaries) and expert agents that answer in formatted Markdown. Plain language is accepted everywhere.
+- **Let AI choose.** The planner picks the agents with the organization's model and falls back to a keyword router,
+  so a plan is always produced.
+- **Tasks are selectable.** Each task opens with its plan, every run's result (charts, tables, Markdown, CSV
+  download), run again, schedules and archive. `/tasks?task=<id>` links straight to it.
+- **Schedules.** Every hour, day, weekday, week (day and time), month or a custom interval, in IST, with run now,
+  pause and remove. Each run notifies the organization with a link to the result.
+- **Control Tower.** Approving a task's plan in Control Tower also starts it ("Approve and run").
+
+## App Builder and Application Factory (`artifacts.py`, `application_factory.py`, `builder_apps.py`)
+
+- **Builds survive leaving the page.** With `AADHI_BUILDS_IN_WORKER=1` (set for VPS1) builds are queued and run in
+  the worker with a heartbeat; a build interrupted by a restart is retried once. The page resumes a running build and a
+  notification links back to the app when it is ready.
+- **App types.** Business app (App Kit), website, online store (WooCommerce-style), camera scan to Excel/PDF,
+  flowchart/architecture diagrams, trading dashboard (paper trading), currency exchange, and source projects:
+  3-tier web app, microservices, Web3/Solidity dApp, Flutter (Dart) and Android (Kotlin). Source projects include a
+  README, `aadhi-project.json` and an overview page used as the preview.
+- **Your apps.** Every app is listed with its versions, build state and live address. Open one to edit and
+  republish; `/builder?app=<plan>` links straight to it.
+- **Get the code.** Download any version as a zip, or push it to the customer's GitHub (connect GitHub in
+  Integrations with a token): Aadhi creates the repository if needed and commits every file in one commit.
+- **Application Factory** lists the same apps with open and edit, reuse as a new app, download and remove.
+
 ## Governance model
 
 - **Plans before actions.** Every agent run starts as a plan. Owners and admins
@@ -126,6 +160,17 @@ GSTR-2B reconciliation), **Cash Flow** (13-week forecast with shortfall warning)
 **Customer Support** (triage, response-time tracking, reply drafts) and **Payroll Check**. They run on the Aadhi
 sandbox data until the organization's systems are connected.
 
+**Live agents.** *Website Monitor* checks the organization's sites over HTTPS (status, response time, required text,
+page changes since the last run) and *Currency Watch* reads ECB reference rates (api.frankfurter.app) and flags moves
+above a threshold. Both work on real data from the first run and raise alerts to the organization after approval.
+Schedules can be every N minutes or hours, daily, on weekdays, weekly or monthly.
+
+**Connect your systems.** Every agent lists the systems it needs (for example, Bill Payment needs where the bills are
+and a RazorpayX payout account, with email for remittance advice optional), shows which are connected and links
+straight to the connector setup (`/integrations?connect=<template>`). A responsibility note explains that the
+organization is responsible for actions on accounts it connects, that agents act only on approved items, and that
+everything is audited. Finance agents still run on sandbox data until their live execution is switched on.
+
 ## Marketplace (`services/core/marketplace.py`)
 Aadhi-managed packages only. `available` packages install to the organization
 (owner/admin, idempotent) and open the matching workspace page. `preview`
@@ -164,6 +209,9 @@ free API tier, which is why premium models come with a paid package.
 | ERP | `/api/tenants/{t}/erp/datasets[/sample|/{id}]`, `/erp/requisitions`, `/erp/runs/{run}/requisitions` |
 | Sites | `/api/tenants/{t}/sites`, `/artifacts/{a}/preview-token`, `/sites/{slug}/` |
 | Agents in your systems | `GET /api/agent-actions/agents`, `/api/tenants/{t}/agent-actions[/targets|/{id}|/{id}/records]` |
+| Tasks | `GET /api/tenants/{t}/tasks`, `GET /tasks/{job}`, `POST /tasks/{job}/runs`, `POST /tasks/{job}/archive`, `POST /schedules/{id}/run` |
+| App Builder | `GET /api/tenants/{t}/builder/apps`, `DELETE /builder/apps/{plan}`, `GET /github/connections`, `POST /artifacts/{a}/github`, `GET /artifacts/{a}/archive` |
+| Agent addresses sign-in | `POST /api/session/handoff`, `POST /api/session/handoff/redeem`, `GET /api/tenants/{t}/agent-hosts/{label}/summary` |
 | Approvals, activity, notifications | `GET /api/tenants/{t}/approvals`, `POST /approvals/{kind}/{id}`, `GET /activity`, `GET /notifications`, `POST /notifications/read` |
 | AI plan | `GET /api/tenants/{t}/ai-plan`, `POST /ai-plan/requests` |
 | Connectors & MCP | see [integrations-and-mcp.md](integrations-and-mcp.md) |
