@@ -198,9 +198,16 @@ async function main() {
   await step('files + code editor save', async () => {
     await nav('files');
     await page.waitForSelector('.file-table');
+    await page.waitForSelector('.tour-bubble', {timeout: 5000});
+    await shot('08a-files-tour');
+    for (let i = 0; i < 10 && await page.$('.tour-bubble'); i++) await page.click('.tour-bubble .btn.primary');
+    assert.equal(await page.evaluate(() => localStorage.getItem('aadhi-tour-files')), '1');
     await shot('08-files');
     await page.click('.file-table td:has-text("app.js")');
     await page.waitForSelector('.cm-editor', {timeout: 10000});
+    await page.waitForSelector('.tour-bubble', {timeout: 5000});
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.tour-bubble', {state: 'detached'});
     await page.click('.cm-content');
     await page.keyboard.press('Control+End');
     await page.keyboard.type('\n// edited by Aadhi test');
@@ -212,6 +219,13 @@ async function main() {
 
   await step('sandboxed terminal', async () => {
     await nav('terminal');
+    await page.waitForSelector('.tour-bubble', {timeout: 5000});
+    await shot('10a-terminal-tour');
+    await page.click('.tour-bubble .btn.ghost');
+    await page.waitForSelector('.tour-bubble', {state: 'detached'});
+    await page.click('[data-tour-help="terminal"]');
+    await page.waitForSelector('.tour-bubble');
+    await page.keyboard.press('Escape');
     await page.fill('.term-input input', 'node --version');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.term:has-text("[exit 0]")', {timeout: 15000});

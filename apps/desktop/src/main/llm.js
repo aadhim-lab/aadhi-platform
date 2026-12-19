@@ -113,9 +113,22 @@ class ModelRouter {
     const sys = SYSTEM + (system ? '\n\n' + system : '') + `\nToday is ${new Date().toDateString()}.`;
     if (provider === 'none') throw new Error('No AI model is set up yet. Open Settings → AI models and add a Claude or OpenAI key, start Ollama locally, or sign in to your Aadhi workspace.');
     if (provider === 'aadhi') {
-      // The workspace assistant takes one 4,000-character prompt, so the
-      // question always goes first and page or history context fills the rest.
       const last = history[history.length - 1]?.content || '';
+      const routing = this.settings().routing || 'smart';
+      const images = history[history.length - 1]?.images || [];
+      let fileIds = [];
+      if (images.length) {
+        fileIds = (await Promise.all(images.slice(0, 4).map((url, i) => this.workspace.uploadFile(`image-${i + 1}.${(url.match(/^data:image\/(\w+)/) || [])[1] || 'png'}`, url.split(',')[1]).then(r => r.id).catch(() => null)))).filter(Boolean);
+      }
+      const body = {prompt: last.slice(0, 30000), model: routing === 'quality' ? 'aadhi' : 'auto', deep: routing === 'quality',
+        messages: history.slice(-21, -1).map(m => ({role: m.role, content: String(m.content).slice(0, 6000)})), file_ids: fileIds, urls: [], web: 'auto', safe: 'strict'};
+      let text = '';
+      const streamed = await this.workspace.assistantStream(body, event => {
+        if (event.type === 'text' && event.text) { text += event.text; onEvent({type: 'text', text: event.text}); }
+        if (event.type === 'route' && event.provider) onEvent({type: 'route', label: `Aadhi Cloud · ${event.provider}${event.model ? ' ' + event.model : ''}${event.task_label ? ' · ' + event.task_label : ''}`});
+      }, signal);
+      if (streamed) return {text};
+      // Older workspace servers: one 4,000-character prompt, question first.
       const split = last.lastIndexOf('\n\nRequest: ');
       const question = (split >= 0 ? last.slice(split + 11) : last).slice(0, 1500);
       const attached = split >= 0 ? last.slice(0, split) : '';

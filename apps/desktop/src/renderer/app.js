@@ -164,6 +164,7 @@ async function go(view, options = {}) {
   if (state.view === 'code' && view !== 'code' && state.editor.dirty && !confirmLeave()) return;
   cleanupView?.();
   cleanupView = null;
+  tourCleanup?.();
   state.view = view;
   renderNav();
   const main = $('#view');
@@ -957,11 +958,12 @@ async function viewFiles(main) {
   const listHost = h('div');
   main.append(h('div', {class: 'page'},
     h('div', {class: 'page-head'}, h('div', {}, h('h1', {}, 'Projects & Files'), h('p', {}, 'Folders you share with Aadhi. The AI, terminal and connectors can only reach these folders.')),
-      h('div', {class: 'actions'}, h('button', {class: 'btn primary', onclick: addFolder}, '＋ Share a folder'))),
+      h('div', {class: 'actions'}, tourButton(folders.length ? 'files' : 'files-empty'), h('button', {class: 'btn primary', 'data-tour': 'files-share', onclick: addFolder}, '＋ Share a folder'))),
     listHost));
   if (!folders.length) {
     listHost.append(h('div', {class: 'card empty'}, h('div', {class: 'big'}, '▤'), h('p', {}, 'No folders shared yet.'), h('p', {class: 'faint small'}, 'Share a project folder so Aadhi can read, search and edit files there with your approval.'),
       h('button', {class: 'btn primary', onclick: addFolder}, 'Share a folder')));
+    maybeTour('files-empty');
     return;
   }
   const dir = state.files.dir && folders.some(f => state.files.dir.startsWith(f)) ? state.files.dir : folders[0];
@@ -969,27 +971,29 @@ async function viewFiles(main) {
   const root = folders.find(f => dir.startsWith(f));
   const rel = dir.slice(root.length).split(/[\\/]/).filter(Boolean);
   const sep = dir.includes('\\') ? '\\' : '/';
-  const search = h('input', {class: 'field', placeholder: 'Search files and contents…', style: {maxWidth: '320px'}});
+  const search = h('input', {class: 'field', 'data-tour': 'files-search', placeholder: 'Search files and contents…', style: {maxWidth: '320px'}});
   const table = h('tbody');
   listHost.append(
     h('div', {class: 'row wrap', style: {marginBottom: '12px'}},
-      h('div', {class: 'tabs-inline', style: {margin: 0}}, folders.map(f => h('button', {class: f === root ? 'active' : '', title: f, onclick: () => { state.files.dir = f; go('files'); }}, f.split(/[\\/]/).filter(Boolean).pop() || f))),
+      h('div', {class: 'tabs-inline', 'data-tour': 'files-folders', style: {margin: 0}}, folders.map(f => h('button', {class: f === root ? 'active' : '', title: f, onclick: () => { state.files.dir = f; go('files'); }}, f.split(/[\\/]/).filter(Boolean).pop() || f))),
       h('span', {class: 'spacer'}), search),
     h('div', {class: 'card', style: {padding: '8px 12px'}},
       h('div', {class: 'row', style: {padding: '6px 0 10px'}},
         h('div', {class: 'crumbs'}, h('button', {onclick: () => { state.files.dir = root; go('files'); }}, root.split(/[\\/]/).filter(Boolean).pop()),
           rel.map((part, i) => ['/', h('button', {onclick: () => { state.files.dir = root + sep + rel.slice(0, i + 1).join(sep); go('files'); }}, part)])),
         h('span', {class: 'spacer'}),
+        h('div', {class: 'row', 'data-tour': 'files-actions'},
         h('button', {class: 'btn sm', onclick: () => newEntry(false)}, '＋ File'), h('button', {class: 'btn sm', onclick: () => newEntry(true)}, '＋ Folder'),
         h('button', {class: 'btn sm', onclick: () => go('terminal', {cwd: dir})}, '›_ Terminal here'),
-        h('button', {class: 'btn sm', onclick: () => go('chat', {newChat: true, prompt: `Look at the project in ${dir} and explain its structure and how to run it.`})}, '✦ Ask AI'),
+        h('button', {class: 'btn sm', onclick: () => go('chat', {newChat: true, prompt: `Look at the project in ${dir} and explain its structure and how to run it.`})}, '✦ Ask AI')),
         h('button', {class: 'btn sm danger', onclick: async () => { if (window.confirm('Stop sharing this folder with Aadhi? Files are not deleted.')) { await api('files:remove-folder', root); state.files.dir = null; await refreshInfo(); go('files'); } }}, 'Unshare')),
-      h('table', {class: 'file-table'}, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Size'), h('th', {}, 'Modified'))), table)));
+      h('table', {class: 'file-table', 'data-tour': 'files-table'}, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Size'), h('th', {}, 'Modified'))), table)));
   const render = entries => table.replaceChildren(
     ...(rel.length ? [h('tr', {onclick: () => { state.files.dir = dir.slice(0, dir.lastIndexOf(sep)); go('files'); }}, h('td', {}, '↰ ..'), h('td'), h('td'))] : []),
     ...entries.map(e => h('tr', {ondblclick: () => e.dir ? (state.files.dir = e.path, go('files')) : openFile(e.path), onclick: () => e.dir ? (state.files.dir = e.path, go('files')) : openFile(e.path)},
       h('td', {}, (e.dir ? '📁 ' : fileIcon(e.name) + ' ') + e.name), h('td', {class: 'faint'}, e.dir ? '' : fmtBytes(e.size)), h('td', {class: 'faint'}, e.mtime ? new Date(e.mtime).toLocaleString() : ''))));
   try { render(await api('files:list', dir)); } catch (e) { fail(e); }
+  maybeTour('files');
   let timer;
   search.addEventListener('input', () => {
     clearTimeout(timer);
@@ -1017,6 +1021,97 @@ function openFile(path) {
   go('code');
 }
 
+// ---------- Usage tours ----------
+const TOURS = {
+  files: {title: 'Projects & Files', steps: [
+    {sel: '[data-tour="files-share"]', title: 'Share a project folder', text: 'Aadhi can only see folders you share here. Add your repo or documents folder; you can unshare it any time and nothing is deleted.'},
+    {sel: '[data-tour="files-folders"]', title: 'Switch between projects', text: 'Each shared folder gets a tab. Click a tab to browse it, and use the breadcrumb to move between sub-folders.'},
+    {sel: '[data-tour="files-search"]', title: 'Search names and contents', text: 'Type to search file names and the text inside files in the current folder. Click a result to open it in the Code Editor.'},
+    {sel: '[data-tour="files-table"]', title: 'Open files', text: 'Click a code or text file to edit it. Images, PDFs and Office files open in your default app.'},
+    {sel: '[data-tour="files-actions"]', title: 'Work with the folder', text: 'Create files or folders, open the Terminal here, or Ask AI to explain the project and how to run it.'},
+  ]},
+  'files-empty': {key: 'files', title: 'Projects & Files', steps: [
+    {sel: '[data-tour="files-share"]', title: 'Start by sharing a folder', text: 'Projects & Files is where you choose which folders Aadhi may read and edit. Share a project folder to unlock the Code Editor, Terminal and file tools in chat.'},
+  ]},
+  code: {title: 'Code Editor', steps: [
+    {sel: '[data-tour="code-tree"]', title: 'Explorer', text: 'All shared folders appear here. Click a folder to expand it and a file to open it. Use ＋ to share another folder.'},
+    {sel: '[data-tour="code-ai"]', title: 'AI on the open file', text: 'Explain the file, Review & fix bugs, or generate Tests. Aadhi opens a chat and asks before it writes any change.'},
+    {sel: '[data-tour="code-save"]', title: 'Save your edits', text: 'Edits show an “unsaved” badge. Press Save or Ctrl+S (⌘S on Mac) to write the file.'},
+  ]},
+  terminal: {title: 'Terminal', steps: [
+    {sel: '[data-tour="term-cwd"]', title: 'Pick where to run', text: 'Commands run inside one of your shared folders. Choose the folder here, or use “Terminal here” from Projects & Files.'},
+    {sel: '[data-tour="term-input"]', title: 'Run a command', text: 'Type a command such as npm test or git status and press Enter. Use ↑ and ↓ for history. Pipes, redirects and chaining are blocked for safety.'},
+    {sel: '[data-tour="term-allow"]', title: 'Allowed programs', text: 'Only allow-listed programs run. Add or remove programs (npm, python, git…) in Settings › Terminal.'},
+  ]},
+};
+let tourCleanup = null;
+function tourButton(name) {
+  return h('button', {class: 'btn icon-only', title: 'Show me around', 'aria-label': 'Show me around', 'data-tour-help': name, onclick: () => startTour(name, true)}, '?');
+}
+function maybeTour(name) {
+  const key = TOURS[name].key || name;
+  if (localStorage.getItem('aadhi-tour-' + key)) return;
+  setTimeout(() => startTour(name), 350);
+}
+function startTour(name, manual) {
+  const tour = TOURS[name];
+  if (!tour) return;
+  tourCleanup?.();
+  const steps = tour.steps.filter(s => document.querySelector(s.sel));
+  if (!steps.length) return;
+  const key = tour.key || name;
+  const layer = h('div', {class: 'tour-layer'});
+  const ring = h('div', {class: 'tour-ring'});
+  const bubble = h('div', {class: 'tour-bubble', role: 'dialog', 'aria-live': 'polite'});
+  layer.append(ring, bubble);
+  document.body.append(layer);
+  let index = 0;
+  const finish = () => { localStorage.setItem('aadhi-tour-' + key, '1'); close(); };
+  const close = () => { layer.remove(); window.removeEventListener('resize', place); document.removeEventListener('keydown', onKey, true); tourCleanup = null; };
+  const onKey = e => {
+    if (e.key === 'Escape') { e.stopPropagation(); finish(); }
+    else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); next(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); show(index - 1); }
+  };
+  const next = () => index >= steps.length - 1 ? finish() : show(index + 1);
+  function place() {
+    const step = steps[index];
+    const el = document.querySelector(step.sel);
+    if (!el) return close();
+    el.scrollIntoView({block: 'nearest'});
+    const r = el.getBoundingClientRect();
+    const pad = 6;
+    Object.assign(ring.style, {left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px'});
+    const bw = Math.min(340, innerWidth - 24);
+    const bh = bubble.offsetHeight || 170;
+    let top = r.bottom + 14;
+    if (top + bh > innerHeight - 12) top = Math.max(12, r.top - bh - 14);
+    if (top + bh > innerHeight - 12) top = Math.max(12, innerHeight - bh - 12);
+    const left = Math.min(Math.max(12, r.left + r.width / 2 - bw / 2), innerWidth - bw - 12);
+    Object.assign(bubble.style, {left: left + 'px', top: top + 'px', width: bw + 'px'});
+  }
+  function show(i) {
+    index = Math.max(0, Math.min(steps.length - 1, i));
+    const step = steps[index];
+    bubble.replaceChildren(
+      h('div', {class: 'tour-kicker'}, `${tour.title} · ${index + 1} of ${steps.length}`),
+      h('h3', {}, step.title),
+      h('p', {}, step.text),
+      h('div', {class: 'tour-foot'},
+        h('div', {class: 'tour-dots'}, steps.map((_, d) => h('span', {class: d === index ? 'on' : ''}))),
+        h('span', {class: 'spacer'}),
+        h('button', {class: 'btn sm ghost', onclick: finish}, manual ? 'Close' : 'Skip tour'),
+        index ? h('button', {class: 'btn sm', onclick: () => show(index - 1)}, 'Back') : null,
+        h('button', {class: 'btn sm primary', onclick: next}, index === steps.length - 1 ? 'Got it' : 'Next')));
+    place();
+    requestAnimationFrame(place);
+  }
+  window.addEventListener('resize', place);
+  document.addEventListener('keydown', onKey, true);
+  tourCleanup = close;
+  show(0);
+}
+
 // ---------- Code editor ----------
 async function viewCode(main) {
   const folders = state.info.folders;
@@ -1024,15 +1119,15 @@ async function viewCode(main) {
     main.append(h('div', {class: 'page'}, h('div', {class: 'card empty'}, h('div', {class: 'big'}, '⟨⟩'), h('p', {}, 'Share a project folder to start coding.'), h('button', {class: 'btn primary', onclick: addFolder}, 'Share a folder'))));
     return;
   }
-  const tree = h('div', {class: 'tree'});
+  const tree = h('div', {class: 'tree', 'data-tour': 'code-tree'});
   const title = h('div', {class: 'row', style: {minWidth: 0, flex: 1}}, h('span', {class: 'muted'}, 'Select a file'));
   const host = h('div', {class: 'editor-host'});
-  const saveBtn = h('button', {class: 'btn sm primary', disabled: true, onclick: () => save()}, 'Save');
-  const aiButtons = h('div', {class: 'row'},
+  const saveBtn = h('button', {class: 'btn sm primary', 'data-tour': 'code-save', disabled: true, onclick: () => save()}, 'Save');
+  const aiButtons = h('div', {class: 'row', 'data-tour': 'code-ai'},
     h('button', {class: 'btn sm', onclick: () => aiOnFile('Explain what this file does, its key parts and any risks.')}, '✦ Explain'),
     h('button', {class: 'btn sm', onclick: () => aiOnFile('Review this file for bugs, security issues and improvements. Then propose a corrected version and, if I approve, write it with files_write.')}, '✦ Review & fix'),
     h('button', {class: 'btn sm', onclick: () => aiOnFile('Write unit tests for this file and save them next to it with files_write.')}, '✦ Tests'));
-  main.append(h('div', {class: 'split'}, tree, h('div', {class: 'editor-wrap'}, h('div', {class: 'editor-tabs'}, title, aiButtons, saveBtn), host)));
+  main.append(h('div', {class: 'split'}, tree, h('div', {class: 'editor-wrap'}, h('div', {class: 'editor-tabs'}, title, aiButtons, saveBtn, tourButton('code')), host)));
 
   const expanded = new Set(folders);
   async function renderTree() {
@@ -1084,19 +1179,20 @@ async function viewCode(main) {
   cleanupView = () => { state.editor.instance?.destroy(); state.editor.instance = null; };
   await renderTree();
   if (state.editor.file) load(state.editor.file);
+  maybeTour('code');
 }
 
 // ---------- Terminal ----------
 async function viewTerminal(main, options) {
   const folders = state.info.folders;
   const out = h('div', {class: 'term', tabindex: 0});
-  const cwd = h('select', {class: 'field', style: {width: '260px'}}, folders.map(f => h('option', {value: f, selected: f === options.cwd}, f)));
+  const cwd = h('select', {class: 'field', 'data-tour': 'term-cwd', style: {width: '260px'}}, folders.map(f => h('option', {value: f, selected: f === options.cwd}, f)));
   if (options.cwd && !folders.includes(options.cwd)) cwd.prepend(h('option', {value: options.cwd, selected: true}, options.cwd));
-  const input = h('input', {class: 'field mono', placeholder: folders.length ? 'npm test, git status, python app.py …' : 'Share a folder first', disabled: !folders.length});
+  const input = h('input', {class: 'field mono', 'data-tour': 'term-input', placeholder: folders.length ? 'npm test, git status, python app.py …' : 'Share a folder first', disabled: !folders.length});
   const stop = h('button', {class: 'btn', hidden: true}, '■ Stop');
   main.append(h('div', {class: 'page', style: {display: 'flex', flexDirection: 'column', height: '100%', maxWidth: 'none'}},
     h('div', {class: 'page-head'}, h('div', {}, h('h1', {}, 'Terminal'), h('p', {}, 'A sandboxed command runner inside your shared folders. Only allow-listed programs; no pipes, redirects or chaining.')),
-      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => out.replaceChildren()}, 'Clear'), h('button', {class: 'btn', onclick: () => go('settings', {tab: 'terminal'})}, 'Allowlist'))),
+      h('div', {class: 'actions'}, tourButton('terminal'), h('button', {class: 'btn', onclick: () => out.replaceChildren()}, 'Clear'), h('button', {class: 'btn', 'data-tour': 'term-allow', onclick: () => go('settings', {tab: 'terminal'})}, 'Allowlist'))),
     out, h('div', {class: 'term-input'}, cwd, input, stop)));
   const line = (text, cls) => { out.append(h('span', {class: cls}, text)); out.scrollTop = out.scrollHeight; };
   line(`Aadhi terminal · ${folders.length ? 'ready' : 'share a folder in Projects & Files to start'}\n`, 'sys');
@@ -1128,6 +1224,7 @@ async function viewTerminal(main, options) {
   stop.addEventListener('click', () => toast('Stopping…'));
   cleanupView = off;
   input.focus();
+  if (folders.length) maybeTour('terminal');
 }
 
 // ---------- Connectors & MCP ----------

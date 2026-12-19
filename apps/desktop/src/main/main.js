@@ -90,7 +90,7 @@ app.whenReady().then(async () => {
     send('activity', activity.slice(0, 50));
   }});
   const mcpServer = new AadhiMcpServer({store, registry, version: VERSION, log: console.warn});
-  new AadhiSearch({registry, models, safe}).register(browser.session);
+  new AadhiSearch({registry, models, safe, workspace}).register(browser.session);
 
   function trackDownload(item) {
     const id = ++nextDownload;
@@ -149,7 +149,10 @@ app.whenReady().then(async () => {
       if (context) history[history.length - 1] = {...history[history.length - 1], content: `${context}\n\nRequest: ${text}`};
       const tools = ['anthropic', 'openai', 'deepseek', 'compatible', 'ollama'].includes(provider) ? registry.list() : [];
       await models.chat({provider, model: choice.model, history, tools, signal: controller.signal,
-        onEvent: event => { if (event.type === 'text') { reply.content += event.text; emit({type: 'text', text: event.text}); } },
+        onEvent: event => {
+          if (event.type === 'text') { reply.content += event.text; emit({type: 'text', text: event.text}); }
+          if (event.type === 'route') { info.label = event.label; emit({type: 'model', model: event.label}); }
+        },
         runTool: async (name, args, callId) => {
           const record = {id: callId, name, title: registry.find(name)?.title || name, args: truncate(args), status: 'running'};
           reply.tools.push(record);

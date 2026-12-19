@@ -15,7 +15,8 @@ function registerScheme() {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
 class AadhiSearch {
-  constructor({registry, models, safe}) {
+  constructor({registry, models, safe, workspace}) {
+    this.workspace = workspace;
     this.registry = registry;
     this.models = models;
     this.safe = safe;
@@ -29,7 +30,10 @@ class AadhiSearch {
   async results(query) {
     const key = (this.safe?.enabled ? 's:' : 'e:') + query;
     if (this.cache.has(key)) return this.cache.get(key);
-    const promise = this.registry.webSearch(query, {safe: this.safe?.enabled !== false}).then(r => r.results || []);
+    const safe = this.safe?.enabled !== false;
+    // Prefer the workspace's search (SearXNG / Brave) when signed in.
+    const viaWorkspace = this.workspace?.connected ? this.workspace.search(query, safe).then(r => r.results || []).catch(() => null) : Promise.resolve(null);
+    const promise = viaWorkspace.then(list => list?.length ? list : this.registry.webSearch(query, {safe}).then(r => r.results || []));
     this.cache.set(key, promise);
     if (this.cache.size > 50) this.cache.delete(this.cache.keys().next().value);
     promise.catch(() => this.cache.delete(key));

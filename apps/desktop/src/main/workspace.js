@@ -141,6 +141,43 @@ class WorkspaceClient {
   summary() { return this.request('GET', this.t('/control-summary')); }
   artifacts() { return this.request('GET', this.t('/artifacts')); }
   assistantStatus() { return this.request('GET', this.t('/assistant')); }
+  // Streaming assistant (multi-turn, routed across Claude/OpenAI/DeepSeek/
+  // local on the server). Returns null when the server is older and lacks it.
+  async assistantStream(body, onEvent, signal) {
+    if (!this.token && !(await this.renew())) throw new Error('Sign in to your Aadhi workspace first (Settings → Workspace).');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await fetch(this.base + this.t('/assistant/stream'), {method: 'POST', signal,
+        headers: {'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: 'Bearer ' + this.token}, body: JSON.stringify(body)});
+      if (response.status === 401 && attempt === 0 && await this.renew()) continue;
+      if (response.status === 404 || response.status === 405) return null;
+      if (!response.ok) {
+        let detail = '';
+        try { const data = await response.json(); detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail); } catch {}
+        throw new Error(`Aadhi ${response.status}: ${detail || response.statusText}`);
+      }
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for await (const chunk of response.body) {
+        buffer += decoder.decode(chunk, {stream: true});
+        let index;
+        while ((index = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, index).trim();
+          buffer = buffer.slice(index + 1);
+          if (!line.startsWith('data:')) continue;
+          let event;
+          try { event = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (event.type === 'error') throw new Error(`Aadhi ${event.status || 502}: ${event.message || 'Model request failed'}`);
+          onEvent(event);
+        }
+      }
+      return true;
+    }
+    throw new Error('Your Aadhi session expired. Sign in again in Settings → Workspace.');
+  }
+
+  uploadFile(name, dataBase64) { return this.request('POST', this.t('/assistant/files'), {name, data_base64: dataBase64}, {timeout: 60000}); }
+  search(query, safe = true) { return this.request('GET', this.t('/search') + '?' + new URLSearchParams({q: query, safe: safe ? 'strict' : 'moderate'}), undefined, {timeout: 20000}); }
+
   ask(prompt, model) { return this.request('POST', this.t('/assistant'), {prompt: prompt.slice(0, 4000), model: model || undefined}, {timeout: 120000, retry: true}); }
 }
 
