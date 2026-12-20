@@ -34,6 +34,7 @@ async def lifespan(app):
     agent_actions.initialize()
     agent_hosts.initialize()
     mailer.initialize()
+    from . import email_delivery; email_delivery.initialize()
     accounts.initialize()
     billing.initialize()
     yield

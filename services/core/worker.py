@@ -16,6 +16,7 @@ def main():
     agent_actions.initialize()
     artifacts.initialize()
     mailer.initialize()
+    from . import email_delivery; email_delivery.initialize()
     accounts.initialize()
     billing.initialize()
     next_sweep = 0

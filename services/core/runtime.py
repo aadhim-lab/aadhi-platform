@@ -88,7 +88,11 @@ def _expert_prompt(agent):
             "Never claim you have executed actions in any external system.")
 
 def expert(agent,task):
-    """Any catalogue role as an expert that writes a deliverable (Markdown, code blocks, tables)."""
+    """Any catalogue role as an expert that writes a deliverable (Markdown, code blocks, tables).
+    A request to send something to a named address is done, not described: the email is sent."""
+    from .email_delivery import wants_email, task_step, current_run
+    if wants_email(task) or wants_email((current_run.get() or {}).get("job") or ""):
+        return task_step(task)
     from .ai_plans import model_for
     try:
         model=model_for(None)
@@ -103,6 +107,9 @@ def _structured_or_expert(agent_id,handler):
     def run(task):
         if _looks_structured(task):
             return handler(task)
+        from .email_delivery import wants_email, task_step, current_run
+        if wants_email(task) or wants_email((current_run.get() or {}).get("job") or ""):
+            return task_step(task)
         agent=_catalogue().get(agent_id,{"name":"Agent "+agent_id})
         result=expert(agent,task)
         if agent_id in ACTION_AGENT and WRITE_INTENT.search(task or ""):
@@ -221,13 +228,16 @@ def run_once(registry=None):
         previous=json.loads(row["results"])
         from .erp_agent import current_tenant
         from .ai_plans import use_tenant, _tenant
+        from .email_delivery import current_run
         scope=current_tenant.set(row["tenant_id"])
         model_scope=use_tenant(row["tenant_id"])
+        run_scope=current_run.set(_run_context(row))
         try:
             result=registry.execute_step(resolve_task(body,row["step"],previous),row["step"])
         finally:
             current_tenant.reset(scope)
             _tenant.reset(model_scope)
+            current_run.reset(run_scope)
         results=previous+[result]
         encoded=json.dumps(results)
         if len(encoded)>2_000_000:
@@ -246,6 +256,15 @@ def run_once(registry=None):
             if status=="failed" and updated.rowcount:
                 _notify_finished(db,row,"failed",error)
     return True
+
+def _run_context(row):
+    """Who approved this run and what the task asked for (emails are sent on their behalf, once per run)."""
+    try:
+        with connection() as db:
+            job=db.execute("SELECT j.description,j.created_by,p.reviewed_by FROM plans p JOIN jobs j ON j.id=p.job_id WHERE p.id=?",(row["plan_id"],)).fetchone()
+    except Exception:
+        job=None
+    return {"run":row["id"],"uid":(job["reviewed_by"] or job["created_by"]) if job else None,"job":job["description"] if job else None}
 
 def _error_message(exc):
     """A short, safe reason for the run log (no stack traces or internal details)."""
