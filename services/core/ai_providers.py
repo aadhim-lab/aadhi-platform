@@ -287,3 +287,42 @@ def stream(provider, model, messages, *, images=None, max_tokens=8000, effort=No
     if provider == "local" and options:
         extra["options"] = options
     yield from _ADAPTERS[provider](cfg, model, messages, images=images or [], max_tokens=max_tokens, effort=effort, timeout=timeout, **extra)
+
+
+# ------------------------------------------- OpenAI-format tool calling ----
+
+def _chat_completions_url(provider, cfg):
+    """Each provider's OpenAI-compatible /chat/completions endpoint (used for tool calling)."""
+    if provider == "claude":
+        return _check_endpoint(cfg.get("base") or "https://api.anthropic.com", https_only=True) + "/v1/chat/completions"
+    if provider in ("openai", "deepseek"):
+        return _check_endpoint(cfg["base"], https_only=True) + "/chat/completions"
+    if provider == "ollama_cloud":
+        return _check_endpoint(cfg["base"], https_only=True) + "/v1/chat/completions"
+    return _check_endpoint(cfg["base"], https_only=False) + "/v1/chat/completions"
+
+
+def chat_completion(provider, model, body, *, timeout=60):
+    """One non-streaming OpenAI-format chat completion (messages, tools, tool_choice...) on ``provider``.
+
+    Returns the provider's JSON response. Raises ProviderError on failure.
+    """
+    cfg = provider_config(provider)
+    if not cfg:
+        raise ProviderError(f"{provider} is not configured", retryable=True)
+    payload = {**body, "model": model, "stream": False}
+    if provider == "openai" and "max_tokens" in payload:
+        payload["max_completion_tokens"] = payload.pop("max_tokens")
+    headers = {"Authorization": "Bearer " + cfg["key"]} if cfg.get("key") else {}
+    with _post(_chat_completions_url(provider, cfg), payload, headers, timeout) as response:
+        raw = response.read(4_000_001)
+    if len(raw) > 4_000_000:
+        raise ProviderError("Model response too large", retryable=False)
+    try:
+        result = json.loads(raw)
+        message = result["choices"][0]["message"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise ProviderError("Invalid model response") from None
+    if not isinstance(message, dict) or not (message.get("content") or message.get("tool_calls")):
+        raise ProviderError("Empty model response")
+    return result

@@ -138,12 +138,84 @@ class CompatApiTests(unittest.TestCase):
         post = lambda body: self.client.post("/api/openai/v1/chat/completions", headers=self.auth, json=body)
         hi = [{"role": "user", "content": "hi"}]
         self.assertEqual(post({"model": "gpt-4o", "messages": hi}).status_code, 404)
-        tools = post({"model": "aadhi-universe", "messages": hi, "tools": [{"type": "function", "function": {"name": "x"}}]})
-        self.assertEqual(tools.status_code, 400)
-        self.assertIn("Tool calling", tools.json()["error"]["message"])
+        self.assertEqual(post({"model": "aadhi-universe", "messages": hi, "tools": "x"}).status_code, 400)
         self.assertEqual(post({"model": "aadhi-universe", "messages": [{"role": "system", "content": "x"}]}).status_code, 400)
         self.assertEqual(post({"model": "claude", "messages": hi}).status_code, 422)  # Claude is not configured here
         self.assertEqual(self.fake.requests, [])
+
+
+class ToolCallingTests(CompatApiTests):
+    """Agents send tools; the turn goes to each provider's OpenAI-compatible endpoint unchanged."""
+
+    TOOLS = [{"type": "function", "function": {"name": "list_products", "description": "List ERP products",
+                                               "parameters": {"type": "object", "properties": {}}}}]
+
+    def _upstream(self, responses):
+        calls = []
+
+        def fake(provider, model, body, *, timeout=60):
+            calls.append((provider, model, body))
+            result = responses.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+        patcher = patch.object(ai_providers, "chat_completion", fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return calls
+
+    def test_tool_call_round_trip_with_fallback(self):
+        call = {"id": "call_1", "type": "function", "function": {"name": "list_products", "arguments": "{}"}}
+        calls = self._upstream([ai_providers.ProviderError("down"),
+                                {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [call]}, "finish_reason": "tool_calls"}],
+                                 "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}])
+        r = self.client.post("/api/openai/v1/chat/completions", headers=self.auth, json={
+            "model": "aadhi-universe", "tools": self.TOOLS, "tool_choice": "auto",
+            "messages": [{"role": "developer", "content": "You are an ERP agent."}, {"role": "user", "content": "fetch products"}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        data = r.json()
+        self.assertEqual(data["choices"][0]["finish_reason"], "tool_calls")
+        self.assertEqual(data["choices"][0]["message"]["tool_calls"], [call])
+        self.assertEqual(data["aadhi_route"]["fallbacks"], 1)
+        self.assertEqual(len(calls), 2)
+        provider, model, body = calls[1]
+        self.assertEqual(body["tools"], self.TOOLS)
+        self.assertEqual(body["tool_choice"], "auto")
+        self.assertEqual(body["messages"][0]["role"], "system")
+
+    def test_tool_result_turn_streams(self):
+        self._upstream([{"choices": [{"message": {"role": "assistant", "content": "3 products found."}, "finish_reason": "stop"}]}])
+        messages = [{"role": "user", "content": "fetch products"},
+                    {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "list_products", "arguments": "{}"}}]},
+                    {"role": "tool", "tool_call_id": "c1", "content": "[\"A\", \"B\", \"C\"]"}]
+        with self.client.stream("POST", "/api/openai/v1/chat/completions", headers=self.auth,
+                                json={"model": "aadhi-universe", "stream": True, "tools": self.TOOLS, "messages": messages}) as r:
+            lines = [line for line in r.iter_lines() if line.startswith("data: ")]
+        self.assertEqual(lines[-1], "data: [DONE]")
+        chunks = [json.loads(line[6:]) for line in lines[:-1]]
+        self.assertEqual(chunks[0]["choices"][0]["delta"]["content"], "3 products found.")
+        self.assertEqual(chunks[-1]["choices"][0]["finish_reason"], "stop")
+
+    def test_provider_endpoints(self):
+        captured = []
+
+        def fake_post(url, payload, headers, timeout):
+            captured.append((url, payload, headers))
+            class R:
+                def __enter__(self):
+                    return self
+                def __exit__(self, *a):
+                    return False
+                def read(self, n):
+                    return json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode()
+            return R()
+        with patch.object(ai_providers, "_post", fake_post), patch.dict("os.environ", {"AADHI_OPENAI_API_KEY": "k", "AADHI_OPENAI_BASE_URL": "https://api.openai.com/v1"}):
+            ai_providers.chat_completion("openai", "gpt", {"messages": [], "max_tokens": 5})
+            ai_providers.chat_completion("local", "fixture", {"messages": []})
+        self.assertEqual(captured[0][0], "https://api.openai.com/v1/chat/completions")
+        self.assertEqual(captured[0][1]["max_completion_tokens"], 5)
+        self.assertEqual(captured[1][0], self.fake.base + "/v1/chat/completions")
+        self.assertEqual(captured[1][2], {})
 
 
 if __name__ == "__main__":
