@@ -117,6 +117,13 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(run["status"], "completed")
             self.assertEqual(self.sent[0][0], "buyer@example.com")
             self.assertEqual(client.get(f"{base}/{agent['id']}", headers=owner).json()["template"], "email_report")
+            # One saved as a website monitor because of the address's domain is upgraded too.
+            monitor = client.post(base, json={"purpose": "Monitor https://aadhi.io every hour and alert us"}, headers=owner).json()
+            with connection() as db:
+                db.execute("UPDATE custom_agents SET purpose=? WHERE id=?", ("send daily promotion emails with offers - shop@example.com", monitor["id"]))
+            again = client.post(f"{base}/{monitor['id']}/runs", headers=owner).json()
+            self.assertEqual(again["status"], "completed")
+            self.assertEqual(self.sent[-1][0], "shop@example.com")
 
     def test_task_step_sends_once_per_run(self):
         with TestClient(app) as client, patch("services.core.connector_http.request", side_effect=fake_weather):
