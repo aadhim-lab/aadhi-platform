@@ -78,9 +78,15 @@ def fx(text, request=None):
     rows = [{"Currency": i["id"][3:6], f"Rate in {base}": f"{i['rate']:,.4f}", "Previous": f"{i['previous_rate']:,.4f}",
              "Change %": f"{i['change_percent']:+.2f}"} for i in items]
     moved = [i for i in items if i["recommendation"] == "act"]
+    pegged = [i["id"][3:6] for i in items if "peg" in i.get("source", "")]
+    paragraphs = [summary, f"Reference rates published on {totals.get('as_of')}, compared with {totals.get('previous')}."]
+    if pegged:
+        from .agent_live import USD_PEGS
+        paragraphs.append("The ECB does not publish " + ", ".join(pegged) + "; " + ", ".join(f"{c} is worked out from its official US dollar peg "
+                          f"({USD_PEGS[c]} per USD)" for c in pegged if c in USD_PEGS) + ".")
     return {"subject": f"Exchange rates against {base}, {_today().strftime('%d %b %Y')}", "title": f"Exchange rates against {base}",
-            "paragraphs": [summary, f"Reference rates published on {totals.get('as_of')}, compared with {totals.get('previous')}."],
-            "table": rows, "source": "ECB reference rates (Frankfurter)", "alert": bool(moved)}
+            "paragraphs": paragraphs, "table": rows,
+            "source": "ECB reference rates (Frankfurter)" + (", with dollar pegs" if pegged else ""), "alert": bool(moved)}
 
 
 def website(text, request=None):
