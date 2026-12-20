@@ -103,7 +103,12 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False,check
         else:
             if checkpoint is not None:
                 checkpoint.save("Designing the app blueprint")
-            design=blueprint(row["description"])
+            if checkpoint is not None:
+                from .factory_engine import step
+                with step(checkpoint,"blueprint"):
+                    design=blueprint(row["description"])
+            else:
+                design=blueprint(row["description"])
             if checkpoint is not None:
                 state["blueprint"]=design
                 checkpoint.save()
@@ -306,14 +311,21 @@ _active_lock = threading.Lock()
 MAX_PARALLEL_BUILDS = int(os.environ.get("AADHI_PARALLEL_BUILDS", "2"))
 
 
+def _max_attempts():
+    return int(os.environ.get("AADHI_BUILD_MAX_ATTEMPTS", "8"))
+
+
 def run_queued_builds():
     """Worker: restart builds whose process died, and start queued builds (a few in parallel)."""
     now = time.time()
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("""UPDATE artifact_builds SET status='queued' WHERE status='running' AND COALESCE(heartbeat,started)<? AND COALESCE(attempts,0)<2""", (now - 120,))
-        db.execute("""UPDATE artifact_builds SET status='failed',error='The build was interrupted twice. Please retry.' WHERE status='running'
-                      AND COALESCE(heartbeat,started)<? AND COALESCE(attempts,0)>=2""", (now - 120,))
+        # Builds keep their finished steps (and the text of the step in progress), so a restart costs little:
+        # resume them through several deploys or restarts before giving up.
+        limit = _max_attempts()
+        db.execute("""UPDATE artifact_builds SET status='queued' WHERE status='running' AND COALESCE(heartbeat,started)<? AND COALESCE(attempts,0)<?""", (now - 120, limit))
+        db.execute("""UPDATE artifact_builds SET status='failed',error='The build was interrupted too many times. Please retry: finished steps are kept.' WHERE status='running'
+                      AND COALESCE(heartbeat,started)<? AND COALESCE(attempts,0)>=?""", (now - 120, limit))
         with _active_lock:
             free = MAX_PARALLEL_BUILDS - len(_active)
         rows = db.execute("SELECT * FROM artifact_builds WHERE status='queued' ORDER BY started LIMIT ?", (max(0, free),)).fetchall() if free > 0 else []

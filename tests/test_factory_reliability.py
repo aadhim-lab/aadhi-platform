@@ -90,6 +90,34 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(plan[0][1], "qwen3:8b")
 
 
+class PartialStepTests(unittest.TestCase):
+    def test_restarted_step_continues_saved_text(self):
+        class Checkpoint:
+            def __init__(self):
+                self.state, self.saves = {}, 0
+
+            def save(self, progress=None):
+                self.saves += 1
+        checkpoint = Checkpoint()
+        plan = [("local", "qwen3:8b", {"base": "http://x"}, None)]
+        # First run: the stream dies part way (a deploy restarts the worker).
+        dying = Candidate([("<main>half", False, KeyboardInterrupt())])
+        with patch.object(factory_engine, "candidates", return_value=plan), patch.object(factory_engine.ai_providers, "stream", dying), \
+                patch.object(factory_engine, "SAVE_EVERY", 0):
+            with factory_engine.step(checkpoint, "web:index.html"):
+                with self.assertRaises(KeyboardInterrupt):
+                    factory_engine.complete([{"role": "user", "content": "build"}])
+        self.assertEqual(checkpoint.state["partial"]["web:index.html"], "<main>half")
+        # Resumed run: the model is asked to continue, not to start over.
+        resumed = Candidate([(" done</main>", False, None)])
+        with patch.object(factory_engine, "candidates", return_value=plan), patch.object(factory_engine.ai_providers, "stream", resumed):
+            with factory_engine.step(checkpoint, "web:index.html"):
+                text = factory_engine.complete([{"role": "user", "content": "build"}])
+        self.assertEqual(text, "<main>half done</main>")
+        self.assertIn("Continue exactly", resumed.calls[0][-1]["content"])
+        self.assertNotIn("web:index.html", checkpoint.state["partial"])
+
+
 class StoreKitTests(unittest.TestCase):
     def test_normalize_cleans_model_output(self):
         spec = store_kit.normalize(STORE_SPEC)
