@@ -258,17 +258,33 @@ _busy_lock = threading.Lock()
 _busy = {}
 
 
-def _pool(cfg):
+def _affinity(payload):
+    """A stable key for a conversation: its system prompt, sources and first question.
+
+    Ollama caches the prompt it read last; sending the next turn of the same conversation (or the
+    same page) to the same server skips re-reading it, which costs ~40 s per 2,000 tokens on CPU.
+    """
+    import hashlib
+    messages = payload.get("messages") or []
+    head = [m.get("content") for m in messages if m.get("role") == "system"]
+    first_user = next((m.get("content") for m in messages if m.get("role") == "user"), "")
+    return hashlib.sha256(json.dumps([head, first_user], default=str).encode()).digest()
+
+
+def _pool(cfg, payload=None):
+    """Servers in order: fewest requests in flight first; among equally busy servers, the one this
+    conversation went to before (by a stable hash), so its prompt is still cached there."""
     bases = cfg.get("pool") or [cfg["base"]]
+    preferred = bases[_affinity(payload)[0] % len(bases)] if payload and len(bases) > 1 else bases[0]
     with _busy_lock:
-        return sorted(bases, key=lambda b: _busy.get(b, 0))
+        return sorted(bases, key=lambda b: (_busy.get(b, 0), b != preferred))
 
 
 @contextmanager
 def _local_open(cfg, path, payload, timeout):
     """POST to the least busy local Ollama server, failing over on connection errors."""
     errors = []
-    for base in _pool(cfg):
+    for base in _pool(cfg, payload):
         url = _check_endpoint(base, https_only=False) + path
         try:
             response = _post(url, payload, {}, timeout)
@@ -297,16 +313,28 @@ def local_pool_status():
         return [{"server": i, "in_flight": _busy.get(b, 0)} for i, b in enumerate(cfg.get("pool") or [cfg["base"]])]
 
 
-def warm_local(model, *, timeout=300):
-    """Load ``model`` on every private Ollama server without generating anything (keeps the first chat fast)."""
+def warm_local(model, *, timeout=300, prime=None):
+    """Keep ``model`` loaded on every private Ollama server (keeps the first chat fast).
+
+    With ``prime`` (a message list), each server also reads that prompt and generates one token, so
+    the shared start of every chat (Aadhi's system prompt) sits in Ollama's prompt cache and the
+    first answer after a quiet period does not re-read it on CPU. Returns the servers that failed.
+    """
     cfg = provider_config("local")
     if not cfg:
-        return False
-    payload = {"model": model, "messages": [], "keep_alive": ollama_keep_alive(), "options": local_options()}
+        return []
+    payload = {"model": model, "messages": prime or [], "keep_alive": ollama_keep_alive(), "stream": False,
+               "options": {**local_options(), **({"num_predict": 1} if prime else {})}}
+    if prime:
+        payload["think"] = False
+    failed = []
     for base in cfg.get("pool") or [cfg["base"]]:
-        with _post(_check_endpoint(base, https_only=False) + "/api/chat", payload, {}, timeout) as response:
-            response.read(100_000)
-    return True
+        try:
+            with _post(_check_endpoint(base, https_only=False) + "/api/chat", payload, {}, timeout) as response:
+                response.read(100_000)
+        except ProviderError as exc:
+            failed.append(f"{base}: {exc}")
+    return failed
 
 
 def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, meta=None, options=None):
