@@ -21,7 +21,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from . import ai_providers
+from . import ai_budget, ai_providers
 from .ai_providers import ProviderError
 
 log = logging.getLogger("aadhi.ai_router")
@@ -30,8 +30,10 @@ log = logging.getLogger("aadhi.ai_router")
 
 # Tier defaults; each can be overridden with AADHI_<PROVIDER>_<TIER>_MODEL.
 DEFAULT_MODELS = {
-    "claude": {"fast": "claude-haiku-5-5", "balanced": "claude-sonnet-5-5", "deep": "claude-opus-5-5"},
-    "openai": {"fast": "gpt-6-luna", "balanced": "gpt-6.2-sol", "deep": "gpt-6.3-astra"},
+    # Deep tiers stop at Sonnet and Sol to keep the prepaid credit for many requests; Opus or Astra
+    # can still be set with AADHI_ANTHROPIC_DEEP_MODEL / AADHI_OPENAI_DEEP_MODEL.
+    "claude": {"fast": "claude-haiku-5-5", "balanced": "claude-sonnet-5-5", "deep": "claude-sonnet-5-5"},
+    "openai": {"fast": "gpt-6-luna", "balanced": "gpt-6.1-terra", "deep": "gpt-6.2-sol"},
     "deepseek": {"fast": "deepseek-flash", "balanced": "deepseek-flash", "deep": "deepseek-v4-pro"},
     # Open models served by Ollama Cloud (names as listed by https://ollama.com/api/tags).
     "ollama_cloud": {"fast": "deepseek-v4.1-flash", "balanced": "gemma4:31b", "deep": "nemotron-3-super:120b"},
@@ -56,15 +58,17 @@ TASKS = {
 }
 
 # Expert table for Aadhi Universe: (provider, tier) in preference order per task.
-# Frontier cloud models first, then open models on Ollama Cloud, then the Aadhi-hosted model.
+# Cost first: everyday work goes to the low-cost models (DeepSeek Flash, Claude Haiku, GPT Luna);
+# Sonnet and Sol are kept for code and hard reasoning. Then open models on Ollama Cloud, then the
+# Aadhi-hosted model, which also takes over when a provider's spending cap is reached (ai_budget).
 EXPERTS = {
-    "quick": [("deepseek", "fast"), ("ollama_cloud", "fast"), ("openai", "fast"), ("claude", "fast"), ("local", "fast")],
-    "writing": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
-    "code": [("claude", "deep"), ("openai", "deep"), ("deepseek", "deep"), ("ollama_cloud", "deep"), ("local", "deep")],
-    "reasoning": [("openai", "deep"), ("claude", "deep"), ("deepseek", "deep"), ("ollama_cloud", "deep"), ("local", "deep")],
-    "analysis": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
-    "research": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("ollama_cloud", "fast"), ("local", "fast")],
-    "translation": [("openai", "balanced"), ("claude", "balanced"), ("deepseek", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
+    "quick": [("deepseek", "fast"), ("openai", "fast"), ("claude", "fast"), ("ollama_cloud", "fast"), ("local", "fast")],
+    "writing": [("claude", "fast"), ("deepseek", "fast"), ("openai", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
+    "code": [("deepseek", "deep"), ("claude", "deep"), ("openai", "deep"), ("ollama_cloud", "deep"), ("local", "deep")],
+    "reasoning": [("deepseek", "deep"), ("openai", "deep"), ("claude", "deep"), ("ollama_cloud", "deep"), ("local", "deep")],
+    "analysis": [("deepseek", "fast"), ("claude", "fast"), ("openai", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
+    "research": [("deepseek", "fast"), ("claude", "fast"), ("openai", "fast"), ("ollama_cloud", "fast"), ("local", "fast")],
+    "translation": [("openai", "fast"), ("claude", "fast"), ("deepseek", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
 }
 # Auto mode: speed first, but keep a stronger tier for hard work.
 AUTO_TIER = {"quick": "fast", "writing": "fast", "translation": "fast", "research": "fast",
@@ -228,15 +232,37 @@ def candidates(mode, task, *, need_vision=False, allow_cloud=True):
         if tier != "fast":
             first.append((mode, model_for(mode, "fast"), "low"))
         rest = [c for c in candidates("auto", task, need_vision=need_vision, allow_cloud=allow_cloud) if c[0] != mode]
-        return _dedupe(first + rest)
+        return _local_for_task(_dedupe(first + rest), task)
     if mode in (None, "", "auto"):
         tier = AUTO_TIER[task]
-        ranked = sorted(available, key=lambda p: (p == "local", health.latency(p) if health.latency(p) is not None else _prior_latency(p, tier)))
-        return _dedupe([(p, model_for(p, tier), effort) for p in ranked])
+        # Cheapest model first (output price), then the fastest; the Aadhi-hosted model last.
+        ranked = sorted(available, key=lambda p: (p == "local", _price_band(p, tier),
+                                                  health.latency(p) if health.latency(p) is not None else _prior_latency(p, tier)))
+        return _local_for_task(_dedupe([(p, model_for(p, tier), effort) for p in ranked]), task)
     if mode == "aadhi":
         ordered = [(p, model_for(p, tier), effort) for p, tier in EXPERTS[task] if p in available]
-        return _dedupe(ordered + [(p, model_for(p, "fast"), "low") for p in available])
+        return _local_for_task(_dedupe(ordered + [(p, model_for(p, "fast"), "low") for p in available]), task)
     raise ValueError("Unknown model mode")
+
+
+def _price_band(provider, tier):
+    """0 for low-cost models (under $2 per million output tokens), 1 for mid, 2 for premium."""
+    if provider == "local":
+        return 0
+    out = ai_budget.price(provider, model_for(provider, tier))[1]
+    return 0 if out <= 2 else 1 if out <= 6 else 2
+
+
+def local_model_for_task(task):
+    """A specialist Aadhi-hosted model for this kind of work (AADHI_LOCAL_CODE_MODEL, ..._REASONING_MODEL...), if set."""
+    return os.environ.get(f"AADHI_LOCAL_{(task or '').upper()}_MODEL", "").strip() or None
+
+
+def _local_for_task(plan, task):
+    special = local_model_for_task(task)
+    if not special:
+        return plan
+    return _dedupe([(p, special if p == "local" else m, e) for p, m, e in plan])
 
 
 def _prior_latency(provider, tier):
@@ -262,7 +288,7 @@ def _timeouts(provider):
     return float(os.environ.get("AADHI_CLOUD_TIMEOUT_SECONDS", "60"))
 
 
-def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, deep=False, allow_cloud=True):
+def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, deep=False, allow_cloud=True, tenant=None):
     """Yield events: {"type":"route",...}, {"type":"text","text":...}, {"type":"done",...}.
 
     Tries each candidate until one produces output. Raises ProviderError if all fail.
@@ -276,6 +302,10 @@ def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, de
     plan = candidates(mode, task, need_vision=bool(images), allow_cloud=allow_cloud)
     if not plan:
         raise ProviderError("No AI model is configured on the server", retryable=False)
+    # Providers past a spending cap are skipped (the Aadhi-hosted model has no per-token cost).
+    capped = {p for p in {c[0] for c in plan} if ai_budget.blocked(p, tenant)}
+    if capped and any(c[0] not in capped for c in plan):
+        plan = [c for c in plan if c[0] not in capped]
     if mode == "aadhi" and deep and task in ("reasoning", "code", "analysis"):
         experts = [c for c in plan if health.available(c[0])]
         distinct = []
@@ -283,7 +313,7 @@ def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, de
             if c[0] not in {d[0] for d in distinct} and c[0] != "local":
                 distinct.append(c)
         if len(distinct) >= 2:
-            yield from _blend(full, distinct[:2], plan, task, images, max_tokens)
+            yield from _blend(full, distinct[:2], plan, task, images, max_tokens, tenant)
             return
     errors = []
     # Healthy providers first; ones in cool-down are still tried last rather than failing outright.
@@ -294,7 +324,7 @@ def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, de
         try:
             sent, limit = (fit_local(full, task), local_max_tokens(task, max_tokens)) if provider == "local" else (full, max_tokens)
             for text in ai_providers.stream(provider, model, sent, images=images if provider in VISION or provider == "local" else None,
-                                            max_tokens=limit, effort=effort, timeout=_timeouts(provider)):
+                                            max_tokens=limit, effort=effort, timeout=_timeouts(provider), tenant=tenant):
                 if not produced:
                     produced = True
                     health.success(provider, time.monotonic() - started)
@@ -382,21 +412,21 @@ def _shorten_sources(block, budget):
                                       "and say so if the question needs more of the document.]")
 
 
-def _collect(provider, model, effort, messages, images, max_tokens):
+def _collect(provider, model, effort, messages, images, max_tokens, tenant=None):
     started = time.monotonic()
     text = "".join(ai_providers.stream(provider, model, messages, images=images if provider in VISION else None,
-                                       max_tokens=max_tokens, effort=effort, timeout=_timeouts(provider)))
+                                       max_tokens=max_tokens, effort=effort, timeout=_timeouts(provider), tenant=tenant))
     if not text.strip():
         raise ProviderError("Empty model response")
     health.success(provider, time.monotonic() - started)
     return text
 
 
-def _blend(messages, experts, plan, task, images, max_tokens):
+def _blend(messages, experts, plan, task, images, max_tokens, tenant=None):
     """Aadhi Universe deep mode: two experts answer in parallel, a third pass merges them."""
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [(c, pool.submit(_collect, c[0], c[1], c[2], messages, images, max_tokens)) for c in experts]
+        futures = [(c, pool.submit(_collect, c[0], c[1], c[2], messages, images, max_tokens, tenant)) for c in experts]
         drafts = []
         for (provider, model, _), future in futures:
             try:
@@ -404,7 +434,7 @@ def _blend(messages, experts, plan, task, images, max_tokens):
             except ProviderError as exc:
                 health.failure(provider, exc)
     if not drafts:
-        yield from stream(messages, mode="auto", task=task, images=images, max_tokens=max_tokens, allow_cloud=True)
+        yield from stream(messages, mode="auto", task=task, images=images, max_tokens=max_tokens, allow_cloud=True, tenant=tenant)
         return
     if len(drafts) == 1:
         provider, model, text = drafts[0]
@@ -423,7 +453,7 @@ def _blend(messages, experts, plan, task, images, max_tokens):
     merger = experts[0]
     try:
         produced = False
-        for text in ai_providers.stream(merger[0], merger[1], merge, max_tokens=max_tokens, effort="medium", timeout=_timeouts(merger[0])):
+        for text in ai_providers.stream(merger[0], merger[1], merge, max_tokens=max_tokens, effort="medium", timeout=_timeouts(merger[0]), tenant=tenant):
             if not produced:
                 produced = True
                 yield {"type": "route", "provider": "aadhi", "model": UNIVERSE_MODEL, "task": task, "task_label": TASKS[task], "mode": "aadhi", "blend": names}
@@ -439,10 +469,10 @@ def _blend(messages, experts, plan, task, images, max_tokens):
     yield {"type": "done", "provider": provider, "model": model, "task": task, "ms": round((time.monotonic() - started) * 1000)}
 
 
-def complete(messages, *, mode="auto", task=None, images=None, max_tokens=8000, deep=False, allow_cloud=True):
+def complete(messages, *, mode="auto", task=None, images=None, max_tokens=8000, deep=False, allow_cloud=True, tenant=None):
     """Non-streaming helper: returns (answer, route)."""
     parts, route = [], {}
-    for event in stream(messages, mode=mode, task=task, images=images, max_tokens=max_tokens, deep=deep, allow_cloud=allow_cloud):
+    for event in stream(messages, mode=mode, task=task, images=images, max_tokens=max_tokens, deep=deep, allow_cloud=allow_cloud, tenant=tenant):
         if event["type"] == "text":
             parts.append(event["text"])
         elif event["type"] in ("route", "done"):

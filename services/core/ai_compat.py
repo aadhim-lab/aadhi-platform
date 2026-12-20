@@ -21,7 +21,7 @@ import threading
 import time
 import uuid
 
-from . import ai_providers, ai_router, assistant
+from . import ai_budget, ai_providers, ai_router, assistant
 from .ai_providers import ProviderError
 
 MODEL_ALIASES = {ai_router.UNIVERSE_MODEL: "aadhi", "aadhi": "aadhi", "aadhi-llm": "aadhi", "auto": "auto"}
@@ -169,7 +169,7 @@ def events(request):
     """Router events for a prepared request. Releases the slot when done."""
     try:
         yield from ai_router.stream(request["messages"], mode=request["mode"], task=request["task"],
-                                    max_tokens=request["max_tokens"], allow_cloud=request["allow_cloud"])
+                                    max_tokens=request["max_tokens"], allow_cloud=request["allow_cloud"], tenant=request["ctx"]["tenant"])
         assistant.authorize(request["ctx"]["uid"], request["ctx"]["tenant"])
     finally:
         assistant._slots.release()
@@ -223,13 +223,16 @@ def tool_completion(request):
     """Run an agent turn with tools on the first healthy model in the plan. Returns OpenAI's chat.completion."""
     try:
         plan = ai_router.candidates(request["mode"], request["task"], allow_cloud=request["allow_cloud"])
+        tenant = request["ctx"]["tenant"]
+        within = [c for c in plan if not ai_budget.blocked(c[0], tenant)]
+        plan = within or plan  # past a spending cap: skip that provider while another model is left
         plan = [c for c in plan if ai_router.health.available(c[0])] + [c for c in plan if not ai_router.health.available(c[0])]
         body = {"messages": request["messages"], "max_tokens": request["max_tokens"], **request["tools"]}
         errors = []
         for provider, model, _ in plan:
             started = time.monotonic()
             try:
-                result = ai_providers.chat_completion(provider, model, body, timeout=_timeout(provider))
+                result = ai_providers.chat_completion(provider, model, body, timeout=_timeout(provider), tenant=tenant)
             except ProviderError as exc:
                 ai_router.health.failure(provider, exc)
                 errors.append(f"{provider}/{model}: {exc}")

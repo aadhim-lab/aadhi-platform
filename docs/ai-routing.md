@@ -139,6 +139,11 @@ Set in the API and worker environment file (never in code):
 | `AADHI_OLLAMA_KEEP_ALIVE` | Default `-1` (keep loaded). |
 | `AADHI_LOCAL_SOURCE_CHARS` | Total characters of fetched pages, files and search results sent to the Aadhi-hosted CPU model (default 3500, under 1,000 tokens; each source gets an equal share; the CPU model reads ~55 prompt tokens/s). Cloud models get the full text. |
 | `AADHI_LOCAL_MAX_TOKENS` | Output cap for the CPU model on summaries and Q&A (default 900; it writes ~10-12 tokens/s). The model is also asked to keep these answers under about 200 words. Code, writing and translation keep the full limit. |
+| `AADHI_LOCAL_<TASK>_MODEL` | Specialist Aadhi-hosted model for one kind of work, e.g. `AADHI_LOCAL_CODE_MODEL=qwen3-coder:30b`, `AADHI_LOCAL_REASONING_MODEL=gpt-oss:20b` (tasks: quick, writing, code, reasoning, analysis, research, translation). |
+| `AADHI_LOCAL_MODEL_SERVERS` | Servers for specialist models, so a large model never evicts the chat model from the shared pool: `model=url|url;model2=url`. |
+| `AADHI_<P>_BUDGET_USD` | Total spend allowed on a provider's key (P = ANTHROPIC, OPENAI, DEEPSEEK, OLLAMA; defaults 20, 10, 10, 10). |
+| `AADHI_<P>_DAILY_USD` | Spend per UTC day on a provider across all organizations (defaults 3, 1.5, 1.5, 1). |
+| `AADHI_ORG_DAILY_USD` | Cloud spend per UTC day for one organization, all providers together (default 1). |
 | `AADHI_AI_EXTRA_BASE_URLS` | More Aadhi-hosted Ollama servers (comma-separated) running the same local models. Each request goes to the server with the fewest requests in flight (ties go to the server the same conversation used before, so its prompt is still cached) and fails over when one is unreachable; warm-up loads every server and primes Aadhi's system prompt in its cache. A CPU server answers one request at a time, so each server adds capacity. |
 | `AADHI_OLLAMA_NUM_CTX` | Context size sent with every local request (chat, agents, App Builder, warm-up). One value for all, because Ollama reloads the model when it changes. |
 | `AADHI_OLLAMA_WARM_SECONDS` | The worker re-loads the local model(s) this often if Ollama dropped them (default 240; `0` turns it off). |
@@ -172,3 +177,15 @@ follows the organization's settings:
 * On the free plan only Auto, Aadhi Universe and Local can be chosen.
 
 Without that module, `AADHI_AI_DEFAULT_MODE` is the default and cloud is allowed.
+
+## Spending caps
+
+Every paid call (Claude, OpenAI, DeepSeek, Ollama Cloud) is priced from its tokens at list price and
+added to the `ai_spend` ledger by day, provider and organization (`services/core/ai_budget.py`). When a
+provider reaches its total credit or its daily limit, or an organization reaches its daily limit, that
+provider is skipped and the request falls back to the next model, ending on the Aadhi-hosted model,
+which has no per-token cost. Current spend is in the assistant status (`spend`).
+
+Routing is cost-first: everyday work (chat, writing, summaries, analysis, research, translation) goes
+to DeepSeek Flash, Claude Haiku or GPT Luna; code and hard reasoning go to DeepSeek Pro, then Claude
+Sonnet or GPT Sol. Opus and Astra are not used unless an operator sets them as a deep model.
