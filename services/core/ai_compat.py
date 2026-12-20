@@ -8,19 +8,26 @@ Goose, OpenCode, Hermes Agent, OpenClaw and similar) can use Aadhi Universe as t
     model     aadhi-universe   (or auto, claude, openai, deepseek, ollama_cloud, local, provider:model)
 
 Requests run through the same router, organization policy (cloud on/off, plan), daily quota
-and concurrency slots as the in-app assistant. Tool/function calling is not offered yet:
-requests that send ``tools`` get a clear 400 so agents fail loudly instead of silently.
+and concurrency slots as the in-app assistant.
+
+Requests with ``tools`` (agents such as Hermes Agent, Goose, OpenCode, n8n AI Agent) go to
+the same ordered model plan, but through each provider's own OpenAI-compatible
+``/chat/completions`` endpoint, so tool calls and tool results pass through unchanged.
 """
 import json
 import time
 import uuid
 
-from . import ai_router, assistant
+from . import ai_providers, ai_router, assistant
+from .ai_providers import ProviderError
 
 MODEL_ALIASES = {ai_router.UNIVERSE_MODEL: "aadhi", "aadhi": "aadhi", "aadhi-llm": "aadhi", "auto": "auto"}
 MAX_MESSAGES = 200
 MAX_CHARS = 200_000
 MAX_OUTPUT_TOKENS = 16000
+MAX_TOOL_BODY = 1_000_000
+MAX_TOOLS = 128
+TOOL_FIELDS = ("tools", "tool_choice", "parallel_tool_calls", "temperature", "top_p", "stop", "response_format", "seed")
 
 
 class CompatError(Exception):
@@ -80,7 +87,7 @@ def _messages(raw):
             raise CompatError(400, "Invalid message")
         role = {"developer": "system"}.get(m.get("role"), m.get("role"))
         if role in ("tool", "function") or m.get("tool_calls"):
-            raise CompatError(400, "Tool calling is not supported on Aadhi Universe yet. Connect Aadhi tools over MCP instead.")
+            raise CompatError(400, "Tool messages need the tools list in the same request")
         if role not in ("system", "user", "assistant"):
             raise CompatError(400, "Message role must be system, user or assistant")
         text = _text(m.get("content"))
@@ -94,12 +101,34 @@ def _messages(raw):
     return out
 
 
+def _tool_messages(raw):
+    """Agent conversations: pass messages through (tool calls and results included) after basic checks."""
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_MESSAGES * 2:
+        raise CompatError(400, "messages must be a non-empty list")
+    if len(json.dumps(raw)) > MAX_TOOL_BODY:
+        raise CompatError(400, "The conversation is too long for this endpoint")
+    out = []
+    for m in raw:
+        if not isinstance(m, dict) or m.get("role") not in ("system", "developer", "user", "assistant", "tool"):
+            raise CompatError(400, "Message role must be system, developer, user, assistant or tool")
+        m = {k: v for k, v in m.items() if k in ("role", "content", "name", "tool_calls", "tool_call_id")}
+        if m["role"] == "developer":
+            m["role"] = "system"
+        out.append(m)
+    if not any(m["role"] == "user" for m in out):
+        raise CompatError(400, "messages must include a user message")
+    return out
+
+
 def prepare(ctx, body):
     """Validate a /chat/completions body and reserve capacity. Returns a request dict for events()."""
     if not isinstance(body, dict):
         raise CompatError(400, "Request body must be a JSON object")
-    if body.get("tools") or body.get("functions"):
-        raise CompatError(400, "Tool calling is not supported on Aadhi Universe yet. Use it for chat, or connect Aadhi tools over MCP.")
+    if body.get("functions"):
+        raise CompatError(400, "The legacy functions field is not supported; send tools instead")
+    tools = body.get("tools")
+    if tools is not None and (not isinstance(tools, list) or len(tools) > MAX_TOOLS):
+        raise CompatError(400, f"tools must be a list of at most {MAX_TOOLS} tools")
     if body.get("n") not in (None, 1):
         raise CompatError(400, "Only n=1 is supported")
     requested = body.get("max_completion_tokens", body.get("max_tokens"))
@@ -108,14 +137,19 @@ def prepare(ctx, body):
     max_tokens = min(requested or 8000, MAX_OUTPUT_TOKENS)
     model = body.get("model")
     mode = _mode_for(model)
-    messages = _messages(body.get("messages"))
+    if tools:
+        messages = _tool_messages(body.get("messages"))
+        prompt_messages = [m for m in messages if m.get("role") == "user" and isinstance(m.get("content"), str)]
+    else:
+        messages = _messages(body.get("messages"))
+        prompt_messages = messages
     uid, tenant = ctx["uid"], ctx["tenant"]
     assistant.authorize(uid, tenant)
     if not assistant.enabled():
         raise RuntimeError("Assistant disabled")
     mode, allow_cloud = ai_router.resolve_mode(tenant, mode)
-    prompt = next(m["content"] for m in reversed(messages) if m["role"] == "user")
-    task = ai_router.classify(prompt)
+    prompt = next((m["content"] for m in reversed(prompt_messages) if m["role"] == "user"), "")
+    task = "code" if tools and not prompt else ai_router.classify(prompt)
     ai_router.candidates(mode, task, allow_cloud=allow_cloud)  # rejects unavailable providers before any work
     assistant._acquire()
     try:
@@ -123,7 +157,8 @@ def prepare(ctx, body):
     except BaseException:
         assistant._slots.release()
         raise
-    return {"model": model, "mode": mode, "allow_cloud": allow_cloud, "messages": messages, "task": task,
+    extra = {k: body[k] for k in TOOL_FIELDS if k in body} if tools else None
+    return {"model": model, "mode": mode, "allow_cloud": allow_cloud, "messages": messages, "task": task, "tools": extra,
             "max_tokens": max_tokens, "id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "ctx": ctx}
 
 
@@ -135,6 +170,63 @@ def events(request):
         assistant.authorize(request["ctx"]["uid"], request["ctx"]["tenant"])
     finally:
         assistant._slots.release()
+
+
+def _timeout(provider):
+    return ai_router._timeouts(provider)
+
+
+def tool_completion(request):
+    """Run an agent turn with tools on the first healthy model in the plan. Returns OpenAI's chat.completion."""
+    try:
+        plan = ai_router.candidates(request["mode"], request["task"], allow_cloud=request["allow_cloud"])
+        plan = [c for c in plan if ai_router.health.available(c[0])] + [c for c in plan if not ai_router.health.available(c[0])]
+        body = {"messages": request["messages"], "max_tokens": request["max_tokens"], **request["tools"]}
+        errors = []
+        for provider, model, _ in plan:
+            started = time.monotonic()
+            try:
+                result = ai_providers.chat_completion(provider, model, body, timeout=_timeout(provider))
+            except ProviderError as exc:
+                ai_router.health.failure(provider, exc)
+                errors.append(f"{provider}/{model}: {exc}")
+                continue
+            ai_router.health.success(provider, time.monotonic() - started)
+            choice = result["choices"][0]
+            message = {k: v for k, v in choice["message"].items() if k in ("role", "content", "tool_calls")}
+            message["role"] = "assistant"
+            message.setdefault("content", None)
+            usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+            assistant.authorize(request["ctx"]["uid"], request["ctx"]["tenant"])
+            return {"id": request["id"], "object": "chat.completion", "created": request["created"], "model": request["model"],
+                    "choices": [{"index": 0, "message": message,
+                                 "finish_reason": "tool_calls" if message.get("tool_calls") else (choice.get("finish_reason") or "stop")}],
+                    "usage": {k: usage.get(k, 0) for k in ("prompt_tokens", "completion_tokens", "total_tokens")},
+                    "aadhi_route": {"provider": provider, "model": model, "task": request["task"], "fallbacks": len(errors)}}
+        raise ProviderError("All AI models failed: " + " | ".join(errors)[:900])
+    finally:
+        assistant._slots.release()
+
+
+def tool_sse(request, on_error):
+    """Streaming clients with tools get the finished turn as OpenAI chunks (content, then tool calls)."""
+    try:
+        result = tool_completion(request)
+    except Exception as exc:
+        status, message = on_error(exc)
+        yield "data: " + json.dumps(error_body(message, "server_error" if status >= 500 else "invalid_request_error")) + "\n\n"
+        yield "data: [DONE]\n\n"
+        return
+    message = result["choices"][0]["message"]
+    base = {"id": result["id"], "object": "chat.completion.chunk", "created": result["created"], "model": result["model"]}
+    delta = {"role": "assistant", "content": message.get("content") or ""}
+    yield "data: " + json.dumps({**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}, ensure_ascii=False) + "\n\n"
+    if message.get("tool_calls"):
+        calls = [{"index": i, **call} for i, call in enumerate(message["tool_calls"])]
+        yield "data: " + json.dumps({**base, "choices": [{"index": 0, "delta": {"tool_calls": calls}, "finish_reason": None}]}, ensure_ascii=False) + "\n\n"
+    yield "data: " + json.dumps({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": result["choices"][0]["finish_reason"]}],
+                                 "usage": result["usage"], "aadhi_route": result["aadhi_route"]}) + "\n\n"
+    yield "data: [DONE]\n\n"
 
 
 def _route_fields(route):
