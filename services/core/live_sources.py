@@ -163,7 +163,7 @@ def records(uid, tenant, text):
         available = agent_actions.targets(uid, tenant)
     except Exception:  # noqa: BLE001 - no connected systems for this person
         return None
-    target = agent_actions._best_read(text, {"connector_id": None}, available)
+    target = _named_target(text, available) or agent_actions._best_read(text, {"connector_id": None}, available)
     if not target:
         return None
     rows = agent_actions.read_rows(uid, tenant, target)
@@ -171,6 +171,34 @@ def records(uid, tenant, text):
     content["alert"] = True
     content["target"] = {k: target[k] for k in ("connector_id", "connector", "tool", "title")}
     return content
+
+
+NAME_STOP = {"the", "our", "app", "api", "apis", "mcp", "server", "custom", "system", "systems", "service", "tool", "tools", "data", "rest", "connector"}
+OWN_SYSTEM = re.compile(r"\b(?:from|in|out of)\s+(?:our|my|the)\s+(?:[\w-]+\s+){0,2}(?:system|application|app|database|erp|crm|helpdesk|help desk|"
+                        r"portal|tool|software)\b|\bconnected (?:system|application|app)\b", re.I)
+
+
+def _named_target(text, available):
+    """A list in the connected system the request names ("list the DeskFlow records"), when it has one."""
+    from . import agent_actions
+    words = set(re.findall(r"[a-z0-9]+", (text or "").lower()))
+    for connector_id in dict.fromkeys(t["connector_id"] for t in available):
+        name = next(t["connector"] for t in available if t["connector_id"] == connector_id)
+        tokens = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if len(w) >= 3 and w not in NAME_STOP]
+        if not tokens or not any(w in words for w in tokens):
+            continue
+        own = [t for t in available if t["connector_id"] == connector_id and t["access"] == "read" and t["enabled"]]
+        found = agent_actions._best_read(text, {"connector_id": connector_id}, own) or (own[0] if len(own) == 1 else None)
+        if found:
+            return found
+    return None
+
+
+def needs_records(text):
+    """The request asks for data held in the organization's own systems ("list ... from our system")."""
+    from . import email_delivery
+    plain = email_delivery.EMAIL.sub(" ", text or "")
+    return bool(FETCH_WORDS.search(plain) and OWN_SYSTEM.search(plain))
 
 
 def catalogue(uid, tenant, limit=40):

@@ -121,7 +121,9 @@ def design_settings(template, limit, window):
     if template == "sales_followup":
         return {"stale_days": window or 7}, []
     if template == "support_triage":
-        return {"refund_limit": limit or 10_000}, [f"Refunds over {_inr(limit or 10_000)} are held for a separate decision."]
+        return {"refund_limit": limit or 10_000}, [f"Refunds over {_inr(limit or 10_000)} are held for a separate decision.",
+                                                   "With a helpdesk connected, it reads your real tickets and reports SLA breaches; "
+                                                   "it changes nothing in the helpdesk."]
     if template == "payroll_audit":
         return {"jump_percent": 20}, ["Salaries with an unexplained change, a shared bank account or a leaver are held, never released."]
     return {}, []

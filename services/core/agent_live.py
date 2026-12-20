@@ -286,7 +286,7 @@ EMAIL = ["smtp_email", "rest_resend", "rest_brevo", "rest_sendgrid", "rest_micro
 CRM = ["rest_salesforce", "rest_hubspot", "rest_dynamics365", "webapp_forms", "rest_custom"]
 CHAT = ["rest_slack", "rest_whatsapp"]
 SHEETS = ["rest_google_sheets"]
-HELPDESK = ["rest_servicenow", "rest_jira", "rest_custom"]
+HELPDESK = ["rest_servicenow", "rest_jira", "rest_custom", "mcp_custom"]
 
 REQUIREMENTS = {
     "bill_pay": [
