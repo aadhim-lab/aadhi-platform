@@ -66,7 +66,7 @@ def _strip_fences(text):
             text=text.rstrip()[:-3]
     return text.strip()
 
-def generate(messages,model=None,*,timeout=None,json_output=False,max_tokens=16000):
+def generate(messages,model=None,*,timeout=None,json_output=False,max_tokens=16000,think=None):
     """Return one model answer. With cloud providers configured, requests without an explicit
     model go through the multi-model router (fast, with fallback across providers)."""
     mode=_router_mode(model)
@@ -119,11 +119,13 @@ def generate(messages,model=None,*,timeout=None,json_output=False,max_tokens=160
             if "think" in route:
                 payload["think"]=route["think"]
         else:
-            think=os.environ.get("AADHI_OLLAMA_THINK","")
-            if think:
-                if think not in ("true","false"):
+            env_think=os.environ.get("AADHI_OLLAMA_THINK","")
+            if env_think:
+                if env_think not in ("true","false"):
                     raise ValueError("AADHI_OLLAMA_THINK must be true or false")
-                payload["think"]=think=="true"
+                payload["think"]=env_think=="true"
+        if think is not None and not (route and "think" in route):
+            payload["think"]=bool(think)  # short jobs (an email, a label) skip the reasoning pass
     if provider=="ollama" and os.environ.get("AADHI_OLLAMA_NUM_CTX"):
         # Ollama's default 4096-token window truncates whole-app generations; keep one value for
         # every request so the model is not reloaded between calls.

@@ -1668,7 +1668,7 @@ def custom_agents(tenant_id:str,uid=Depends(current_user)):
 @app.post("/api/tenants/{tenant_id}/custom-agents",status_code=201)
 def create_custom_agent(tenant_id:str,body:AgentCreate,uid=Depends(current_user)):
     fields=body.model_dump(exclude_unset=True)
-    return connector_call(agent_builder.create,uid,tenant_id,fields.pop("purpose"),**fields)
+    return connector_call(agent_builder.create,uid,tenant_id,fields.pop("purpose"),**fields,background=True)
 
 @app.get("/api/tenants/{tenant_id}/custom-agents/tower")
 def custom_agent_tower(tenant_id:str,uid=Depends(current_user)):
@@ -1701,7 +1701,7 @@ def retire_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
 
 @app.post("/api/tenants/{tenant_id}/custom-agents/{agent_id}/runs",status_code=201)
 def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
-    return connector_call(agent_builder.start_run,uid,tenant_id,agent_id,"manual","workspace")
+    return connector_call(agent_builder.start_run,uid,tenant_id,agent_id,"manual","workspace",background=True)
 
 @app.get("/actions",include_in_schema=False)
 @app.get("/dashboard",include_in_schema=False)

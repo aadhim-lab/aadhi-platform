@@ -79,6 +79,15 @@ class ApiTests(unittest.TestCase):
         self.env.stop()
         self.dir.cleanup()
 
+    def finished(self, client, base, run, headers):
+        import time
+        for _ in range(100):
+            if run["status"] != "running":
+                return run
+            time.sleep(0.05)
+            run = client.get(f"{base}/runs/{run['id']}", headers=headers).json()
+        self.fail("run did not finish")
+
     def account(self, client, name):
         creds = {"email": f"{name}@example.test", "password": "long-password-" + name}
         tenant = client.post("/api/register", json={**creds, "tenant_name": name}).json()["tenant_id"]
@@ -92,17 +101,18 @@ class ApiTests(unittest.TestCase):
             base = f"/api/tenants/{tenant}/custom-agents"
             agent = client.post(base, json={"purpose": PROMO}, headers=owner).json()
             self.assertEqual(agent["template"], "email_report")
-            self.assertEqual(agent["first_run"]["status"], "completed")  # "send a test email now"
+            self.assertEqual(agent["first_run"]["status"], "running")  # the page follows it
+            self.assertEqual(self.finished(client, base, agent["first_run"], owner)["status"], "completed")  # "send a test email now"
             self.assertEqual([s[0] for s in self.sent], ["webworklancer@gmail.com"])
             self.assertIn("Headphones", self.sent[0][3])
-            run = client.post(f"{base}/{agent['id']}/runs", headers=owner).json()
+            run = self.finished(client, base, client.post(f"{base}/{agent['id']}/runs", headers=owner).json(), owner)
             self.assertEqual(run["status"], "completed")
             self.assertEqual(run["items"][0]["outcome"]["status"], "Sent")
             self.assertIn("webworklancer@gmail.com", run["summary"])
             self.assertEqual(len(self.sent), 2)
             # A failing mail server is reported, not hidden.
             with patch("services.core.mailer._deliver", side_effect=OSError("refused")):
-                failed = client.post(f"{base}/{agent['id']}/runs", headers=owner).json()
+                failed = self.finished(client, base, client.post(f"{base}/{agent['id']}/runs", headers=owner).json(), owner)
             self.assertEqual(failed["status"], "failed")
             self.assertEqual(failed["items"][0]["outcome"]["status"], "Not sent")
 
@@ -113,7 +123,7 @@ class ApiTests(unittest.TestCase):
             agent = client.post(base, json={"purpose": "Summarise competitor news from industry blogs each week"}, headers=owner).json()
             with connection() as db:  # an email agent saved before email agents existed
                 db.execute("UPDATE custom_agents SET purpose=? WHERE id=?", ("Send daily offers to buyer@example.com", agent["id"]))
-            run = client.post(f"{base}/{agent['id']}/runs", headers=owner).json()
+            run = self.finished(client, base, client.post(f"{base}/{agent['id']}/runs", headers=owner).json(), owner)
             self.assertEqual(run["status"], "completed")
             self.assertEqual(self.sent[0][0], "buyer@example.com")
             self.assertEqual(client.get(f"{base}/{agent['id']}", headers=owner).json()["template"], "email_report")
@@ -121,7 +131,7 @@ class ApiTests(unittest.TestCase):
             monitor = client.post(base, json={"purpose": "Monitor https://aadhi.io every hour and alert us"}, headers=owner).json()
             with connection() as db:
                 db.execute("UPDATE custom_agents SET purpose=? WHERE id=?", ("send daily promotion emails with offers - shop@example.com", monitor["id"]))
-            again = client.post(f"{base}/{monitor['id']}/runs", headers=owner).json()
+            again = self.finished(client, base, client.post(f"{base}/{monitor['id']}/runs", headers=owner).json(), owner)
             self.assertEqual(again["status"], "completed")
             self.assertEqual(self.sent[-1][0], "shop@example.com")
 
