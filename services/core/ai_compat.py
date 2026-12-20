@@ -15,6 +15,9 @@ the same ordered model plan, but through each provider's own OpenAI-compatible
 ``/chat/completions`` endpoint, so tool calls and tool results pass through unchanged.
 """
 import json
+import os
+import queue
+import threading
 import time
 import uuid
 
@@ -173,7 +176,47 @@ def events(request):
 
 
 def _timeout(provider):
+    """Agent turns send long prompts (tool schemas, history); on the CPU model the prompt alone can take
+    minutes before the first token, so local agent calls get a longer socket timeout than chat."""
+    if provider == "local":
+        return max(ai_router._timeouts(provider), float(os.environ.get("AADHI_AGENT_LOCAL_TIMEOUT_SECONDS", "900")))
     return ai_router._timeouts(provider)
+
+
+KEEPALIVE_SECONDS = 10
+
+
+def with_keepalive(chunks, interval=None):
+    """Pass SSE chunks through, sending an SSE comment while the model is still thinking.
+
+    Proxies and HTTP clients drop streams that stay silent for minutes (seen as broken pipes every
+    3 minutes on the CPU model); a comment line keeps the connection alive and clients ignore it.
+    """
+    interval = interval or KEEPALIVE_SECONDS
+    items = queue.Queue()
+    done = object()
+
+    def pump():
+        try:
+            for chunk in chunks:
+                items.put(chunk)
+        except BaseException as exc:  # surfaced to the consumer below
+            items.put(exc)
+        finally:
+            items.put(done)
+
+    threading.Thread(target=pump, name="sse-keepalive", daemon=True).start()
+    while True:
+        try:
+            item = items.get(timeout=interval)
+        except queue.Empty:
+            yield ": keep-alive\n\n"
+            continue
+        if item is done:
+            return
+        if isinstance(item, BaseException):
+            raise item
+        yield item
 
 
 def tool_completion(request):

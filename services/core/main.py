@@ -1624,7 +1624,7 @@ async def compat_chat(request: Request):
         return _compat_error(status,message,"server_error" if status>=500 else "invalid_request_error")
     if prepared["tools"] is not None:
         if body.get("stream") is True:
-            return StreamingResponse(ai_compat.tool_sse(prepared,_compat_failure),media_type="text/event-stream",
+            return StreamingResponse(ai_compat.with_keepalive(ai_compat.tool_sse(prepared,_compat_failure)),media_type="text/event-stream",
                                      headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
         try:
             return await run_in_threadpool(ai_compat.tool_completion,prepared)
@@ -1632,7 +1632,7 @@ async def compat_chat(request: Request):
             status,message=_compat_failure(exc)
             return _compat_error(status,message,"server_error" if status>=500 else "invalid_request_error")
     if body.get("stream") is True:
-        return StreamingResponse(ai_compat.sse(prepared,_compat_failure),media_type="text/event-stream",
+        return StreamingResponse(ai_compat.with_keepalive(ai_compat.sse(prepared,_compat_failure)),media_type="text/event-stream",
                                  headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
     try:
         return await run_in_threadpool(ai_compat.complete,prepared)
