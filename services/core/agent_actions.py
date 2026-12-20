@@ -301,11 +301,27 @@ def _facts(records):
     return facts
 
 
+def _fallback_answer(rows, target):
+    """The answer when the model is unavailable or too slow: the count, plus the exact ticket facts
+    (open, past their SLA) so a breach is never hidden behind a bare record count."""
+    answer = f"Read {len(rows)} records from '{target['title']}' in {target['connector']}."
+    try:
+        tickets = _facts(rows).get("tickets")
+    except Exception:
+        tickets = None
+    if tickets:
+        breached = tickets["open_and_past_sla"]
+        answer += f" {len(tickets['open'])} open, {len(breached)} past their SLA"
+        answer += f": {', '.join(map(str, breached[:20]))}." if breached else "."
+        answer += " The AI summary was not available, so these figures were computed directly from the records."
+    return answer
+
+
 def _answer(agent, instruction, records, columns, model_call=None):
     """A short analysis of the records that were read, for the question that was asked."""
     from .ai_gateway import generate
     from .ai_plans import model_for
-    call = model_call or (lambda messages: generate(messages, model_for(None), timeout=90, max_tokens=1500))
+    call = model_call or (lambda messages: generate(messages, model_for(None), timeout=180, max_tokens=1500))
     sample = records[:80]
     payload = {"request": instruction, "columns": columns, "total_records": len(records), "records": sample}
     facts = _facts(records)
@@ -530,7 +546,7 @@ def _read(uid, tenant, agent, instruction, target, body, model_call=None):
         answer = _answer(agent, instruction, rows, columns, model_call)
     except Exception:
         _log.info("Model unavailable for the read summary", exc_info=True)
-        answer = f"Read {len(rows)} records from '{target['title']}' in {target['connector']}."
+        answer = _fallback_answer(rows, target)
     return _store(uid, tenant, agent, instruction, target, rows, "succeeded", "read", kind="read", answer=answer, source_total=len(rows),
                   results=[{"index": 0, "ok": True, "message": f"Read {len(rows)} records"}])
 
