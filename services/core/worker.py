@@ -12,8 +12,14 @@ def keep_model_warm():
     while True:
         try:
             if ai_providers.provider_config("local"):
+                from . import assistant
+                # The start of every chat prompt: Aadhi's system prompt plus the quick-answer style.
+                # Sent as one system message, the way ai_providers joins them, so the cached prefix matches.
+                prime = [{"role": "system", "content": assistant.SYSTEM_PROMPT + "\n\n" + ai_router.STYLE["quick"]},
+                         {"role": "user", "content": "hi"}]
                 for model in dict.fromkeys(ai_router.model_for("local", tier) for tier in ("fast", "balanced", "deep")):
-                    ai_providers.warm_local(model)
+                    for failure in ai_providers.warm_local(model, prime=prime):
+                        logging.warning("Model warm-up failed: %s", failure)
         except Exception as exc:
             logging.warning("Model warm-up failed: %s", exc)
         time.sleep(interval)

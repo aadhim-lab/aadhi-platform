@@ -254,7 +254,7 @@ class WarmLocalModelTests(unittest.TestCase):
     def test_chat_and_warmup_share_context_and_keep_alive(self):
         with self._post({"message": {"content": "hi"}, "done": True}):
             list(ai_providers.stream("local", "qwen3:8b", [{"role": "user", "content": "hello"}]))
-            self.assertTrue(ai_providers.warm_local("qwen3:8b"))
+            self.assertEqual(ai_providers.warm_local("qwen3:8b"), [])
         for url, payload in self.calls:
             self.assertEqual(url, "http://127.0.0.1:1/api/chat")
             self.assertEqual(payload["options"]["num_ctx"], 16384)
@@ -339,3 +339,49 @@ class LocalPoolTests(unittest.TestCase):
             self.assertTrue(all(s["in_flight"] == 0 for s in ai_providers.local_pool_status()))
             ai_providers.warm_local("fixture")
         self.assertEqual([len(self.a.requests), len(self.b.requests)], [2, 2])
+
+
+class LocalPromptBudgetTests(unittest.TestCase):
+    def test_sources_are_shortened_for_the_local_model_only(self):
+        block = "Sources for this question (numbered for citations):\n\n" + "\n\n".join(
+            f'<source n="{i}" title="t{i}" origin="u{i}">\n' + ("word " * 5000) + "\n</source>" for i in (1, 2, 3))
+        messages = [{"role": "system", "content": "You are Aadhi."}, {"role": "system", "content": block}, {"role": "user", "content": "summarise"}]
+        with patch.dict("os.environ", {"AADHI_LOCAL_SOURCE_CHARS": "6000"}):
+            fitted = ai_router.fit_local(messages)
+        short = fitted[1]["content"]
+        self.assertLess(len(short), 7000)
+        self.assertEqual(short.count("</source>"), 3)  # every source keeps a share
+        self.assertIn("shortened", short)
+        self.assertEqual(fitted[2], messages[2])
+        self.assertEqual(messages[1]["content"], block)  # the caller's copy (used for cloud models) is unchanged
+
+
+class WarmPrimeTests(unittest.TestCase):
+    def test_prime_reads_the_chat_prefix_on_every_server_and_reports_failures(self):
+        a = FakeProviders()
+        self.addCleanup(a.close)
+        prime = [{"role": "system", "content": "You are Aadhi."}, {"role": "user", "content": "hi"}]
+        with patch.dict("os.environ", {"AADHI_AI_PROVIDER": "ollama", "AADHI_AI_BASE_URL": a.base,
+                                       "AADHI_AI_EXTRA_BASE_URLS": "http://127.0.0.1:9", "AADHI_OLLAMA_NUM_CTX": "16384"}):
+            failed = ai_providers.warm_local("fixture", prime=prime, timeout=5)
+        self.assertEqual(len(failed), 1)
+        self.assertIn("127.0.0.1:9", failed[0])
+        body = a.requests[0][1]
+        self.assertEqual(body["messages"], prime)
+        self.assertEqual(body["options"], {"num_ctx": 16384, "num_predict": 1})
+
+
+class PoolAffinityTests(unittest.TestCase):
+    def test_same_conversation_prefers_the_same_idle_server(self):
+        cfg = {"base": "http://a:1", "pool": ["http://a:1", "http://b:1", "http://c:1"]}
+        convo = {"messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": "summarise x"}]}
+        later = {"messages": convo["messages"] + [{"role": "assistant", "content": "ok"}, {"role": "user", "content": "more"}]}
+        first = ai_providers._pool(cfg, convo)[0]
+        self.assertEqual(ai_providers._pool(cfg, later)[0], first)
+        firsts = {ai_providers._pool(cfg, {"messages": [{"role": "user", "content": f"q{i}"}]})[0] for i in range(30)}
+        self.assertGreater(len(firsts), 1)  # different conversations spread over the servers
+        ai_providers._busy[first] = 1
+        try:
+            self.assertNotEqual(ai_providers._pool(cfg, later)[0], first)  # a busy server is still skipped
+        finally:
+            ai_providers._busy[first] = 0

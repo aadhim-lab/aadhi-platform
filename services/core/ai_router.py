@@ -289,7 +289,8 @@ def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, de
         started = time.monotonic()
         produced = False
         try:
-            for text in ai_providers.stream(provider, model, full, images=images if provider in VISION or provider == "local" else None,
+            sent = fit_local(full) if provider == "local" else full
+            for text in ai_providers.stream(provider, model, sent, images=images if provider in VISION or provider == "local" else None,
                                             max_tokens=max_tokens, effort=effort, timeout=_timeouts(provider)):
                 if not produced:
                     produced = True
@@ -314,6 +315,47 @@ def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, de
             if not exc.retryable:
                 continue
     raise ProviderError("All AI models failed: " + " | ".join(errors)[:900])
+
+
+SOURCE_MARK = "Sources for this question"
+
+
+def fit_local(messages):
+    """Keep prompts for the Aadhi-hosted CPU model short enough to answer quickly.
+
+    Measured on the 8-core CPU servers: the model reads about 55 prompt tokens a second, so a
+    2,200-token page took ~40 s before the first word. Fetched pages, files and search results are
+    cut to AADHI_LOCAL_SOURCE_CHARS in total (default 6,000 characters, about 1,500 tokens, ~25 s
+    cold and instant when cached); cloud models still get the full text.
+    """
+    try:
+        budget = max(2000, int(os.environ.get("AADHI_LOCAL_SOURCE_CHARS", "6000")))
+    except ValueError:
+        budget = 6000
+    out = []
+    for m in messages:
+        content = m.get("content")
+        if m.get("role") == "system" and isinstance(content, str) and content.startswith(SOURCE_MARK) and len(content) > budget:
+            m = {**m, "content": _shorten_sources(content, budget)}
+        out.append(m)
+    return out
+
+
+_SOURCE = re.compile(r"(<source [^>]*>\n)(.*?)(\n</source>)", re.S)
+
+
+def _shorten_sources(block, budget):
+    """Give every source an equal share of the budget, so search results and several files all stay."""
+    sources = _SOURCE.findall(block)
+    if not sources:
+        return block[:budget]
+    share = max(500, budget // len(sources))
+
+    def cut(match):
+        text = match.group(2)
+        return match.group(1) + (text if len(text) <= share else text[:share].rsplit(" ", 1)[0] + " ...") + match.group(3)
+    return _SOURCE.sub(cut, block) + ("\n\n[Long sources were shortened for speed. Answer from the parts shown, "
+                                      "and say so if the question needs more of the document.]")
 
 
 def _collect(provider, model, effort, messages, images, max_tokens):
