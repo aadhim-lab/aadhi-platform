@@ -768,6 +768,11 @@ def _custom_run(blueprint, model_call=None, uid=None, tenant=None):
                 "table": (live.get("table") or [])[:100]}
         first = (live.get("paragraphs") or [""])[0]
         return f"{live['title']}: {first}"[:400], [item], {"rows": len(live.get("table") or []), "source": live.get("source")}
+    if live_sources.needs_records(purpose):
+        # "List the X records from our system": without the records, a model can only make them up.
+        return ("No connected system has a list that matches this request, so nothing was produced. Connect the application in "
+                "Integrations & MCP, or name it (or its list, such as tickets or customers) in the request.",
+                [], {"error": "no matching connected list"})
     from .ai_gateway import generate
     call = model_call or (lambda messages: generate(messages, timeout=180, max_tokens=3000))
     try:
@@ -775,7 +780,8 @@ def _custom_run(blueprint, model_call=None, uid=None, tenant=None):
                        "(the report, summary, list, message, analysis or plan it asks for), written for a business user in Markdown. "
                        "Do not write instructions on how someone could do it, and do not describe setup steps. Never invent live figures "
                        "(prices, exchange rates, weather, stock levels, news, company statistics): say when such figures were not available. "
-                       "Do not claim to have taken actions in other systems."},
+                       "Do not claim to have taken actions in other systems, and never write placeholder or sample records "
+                       "for data that was not given to you."},
                       {"role": "user", "content": purpose}])
         draft = str(draft).split("</think>")[-1].strip()
         if not draft:
@@ -817,6 +823,11 @@ def prepare(blueprint, as_of=None, model_call=None, uid=None, tenant=None):
     as_of = as_of or datetime.now(IST).date()
     if blueprint["template"] == "custom":
         return _custom_run(blueprint, model_call, uid, tenant)
+    if blueprint["template"] == "support_triage" and uid and tenant:
+        from . import helpdesk_live
+        live = helpdesk_live.triage(uid, tenant, blueprint["purpose"], model_call)
+        if live:
+            return live  # the organization's own helpdesk; the sandbox tickets are only used when none is connected
     if blueprint["template"] == "web_monitor":
         return _live.web_monitor_run(blueprint.get("settings") or {}, as_of, blueprint.get("_previous"))
     if blueprint["template"] == "fx_watch":
@@ -1115,8 +1126,9 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
     if auto:
         summary += f" {len(auto)} routine item{'s' if len(auto) != 1 else ''} handled on autopilot."
     waiting = any(i["recommendation"] == "act" for i in items)
-    status = "awaiting_approval" if waiting else "completed" if auto or (blueprint["template"] == "custom" and items and not totals.get("error")) \
-        else "failed" if blueprint["template"] == "custom" else "no_action"
+    report = blueprint["template"] == "custom" or totals.get("live_read")  # results to read, not items to approve
+    status = "awaiting_approval" if waiting else "completed" if auto or (report and items and not totals.get("error")) \
+        else "failed" if report and (totals.get("error") or blueprint["template"] == "custom") else "no_action"
     run_id = str(uuid.uuid4())
     now = _now()
     action = TEMPLATES[blueprint["template"]]["action_done"]

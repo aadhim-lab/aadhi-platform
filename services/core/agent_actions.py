@@ -38,6 +38,11 @@ AGENTS = {
               "suggestions": ["Prepare 3 quotations for repeat customers"]},
     "hr": {"name": "HR Agent", "role": "an HR operations agent", "hints": ["employee", "staff", "attendance", "leave", "payroll", "salary"],
            "suggestions": ["Add 2 new employees joining the production team next Monday"]},
+    "ops": {"name": "IT & Operations Agent", "role": "an IT and business operations agent working in the customer's own applications "
+            "(helpdesk, monitoring, internal tools and SaaS apps)", "hints": ["ticket", "incident", "alert", "task", "request", "issue", "job"],
+            "suggestions": ["List the open tickets and tell me which have breached their SLA",
+                            "Log incidents for last night's monitoring alerts",
+                            "Create 3 tasks for this week's server patching"]},
     "procurement": {"name": "Procurement Agent", "role": "a procurement agent", "hints": ["supplier", "vendor", "purchase", "product", "item"],
                     "suggestions": ["Register 3 alternative suppliers for MS round bar"]},
 }
