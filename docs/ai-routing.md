@@ -89,8 +89,12 @@ POST /api/openai/v1/chat/completions      {"model": "aadhi-universe", "messages"
 * **Models:** `aadhi-universe` (expert routing), `auto`, any configured provider mode,
   or `provider:model`.
 * Responses carry an extra `aadhi_route` field naming the model that answered.
-* Text only. Tool/function calling is not offered yet and returns a clear 400; agents
-  that need Aadhi's tools connect to `/mcp`.
+* **Tool calling:** requests with `tools` (agents such as Hermes Agent, Goose, OpenCode,
+  the n8n AI Agent node) follow the same model plan, but go to each provider's own
+  OpenAI-compatible `/chat/completions` endpoint so tool calls and tool results pass
+  through unchanged, with fallback to the next model. Streaming clients get the finished
+  turn as chunks. Aadhi's own tools (ERP/CRM connectors, tasks, agents) are reached
+  over MCP at `/mcp` with the same token.
 
 ## API
 
