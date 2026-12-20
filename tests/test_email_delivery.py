@@ -152,3 +152,112 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(len(self.sent), 1)
             self.assertEqual(self.sent[0][0], "mechvignesh65@gmail.com")
             self.assertIn("Chennai", self.sent[0][1])
+
+
+def fake_world(method, url, **_):
+    """Open-Meteo, Frankfurter, Google News and two websites (one up, one down)."""
+    if "open-meteo" in url:
+        return fake_weather(method, url)
+    if "frankfurter" in url:
+        body = {"rates": {"2026-12-18": {"USD": 1.05, "INR": 89.0, "GBP": 0.83, "AED": 3.86},
+                          "2026-12-19": {"USD": 1.05, "INR": 89.1, "GBP": 0.83, "AED": 3.86}}}
+        return 200, {}, json.dumps(body).encode()
+    if "news.google.com" in url:
+        rss = ("<rss><channel><item><title>Chip makers rally - Mint</title><source>Mint</source>"
+               "<pubDate>Sun, 20 Dec 2026 04:00:00 GMT</pubDate><link>https://example.com/a</link></item>"
+               "<item><title>New AI laptops launch</title><source>ET</source><pubDate>Sun, 20 Dec 2026 03:00:00 GMT</pubDate>"
+               "<link>https://example.com/b</link></item></channel></rss>")
+        return 200, {}, rss.encode()
+    if "down.example.com" in url:
+        return 503, {}, b"<title>Unavailable</title>"
+    return 200, {}, b"<title>Aadhi</title><body>Aadhi platform</body>"
+
+
+class LiveSourceTests(unittest.TestCase):
+    """Any request that needs live data gets live data, in email agents, custom agents and tasks alike."""
+
+    def test_kinds(self):
+        from services.core import live_sources as ls
+        self.assertEqual(ls.kind("Send USD to INR exchange rate to a@b.com every day"), "fx")
+        self.assertEqual(ls.kind("check the USD and AED rates against INR"), "fx")
+        self.assertEqual(ls.kind("Notify a@b.com when aadhi.online is down"), "website")
+        self.assertEqual(ls.kind("Share top tech news headlines with a@b.com"), "news")
+        self.assertIsNone(ls.kind("Send happy birthday wishes to a@b.com"))
+        self.assertTrue(ls.conditional("Check https://aadhi.online every hour and email ops@acme.com if it is down"))
+        self.assertFalse(ls.conditional("Send the weather to a@b.com every morning"))
+        self.assertEqual(ls.news_topic("Share top tech news headlines with a@b.com every morning"), "tech")
+
+    def test_email_me_goes_to_the_person_asking(self):
+        self.assertTrue(ed.wants_self("Email me the weather in Mumbai every morning"))
+        self.assertTrue(ed.wants_self("send me the daily sales news by email"))
+        self.assertFalse(ed.wants_self("Every hour check aadhi.online and alert me if anything is wrong"))
+        self.assertEqual(ab.design("Email me the weather in Mumbai every morning")["template"], "email_report")
+        plan = orchestrator.plan("Email me the weather in Mumbai every morning", {})
+        self.assertEqual(plan["steps"][0]["agent_id"], orchestrator.EMAIL_AGENT)
+
+    def test_live_content_never_comes_from_the_model(self):
+        def model(_):
+            raise AssertionError("live data must not be written by a model")
+        with patch("services.core.connector_http.request", side_effect=fake_world):
+            fx = ed.compose("Send USD and GBP to INR exchange rates to a@b.com", model_call=model)
+            self.assertEqual(fx["source"], "ECB reference rates (Frankfurter)")
+            self.assertEqual({r["Currency"] for r in fx["table"]}, {"USD", "GBP"})
+            news = ed.compose("Share top tech news headlines with a@b.com every morning", model_call=model)
+            self.assertEqual(news["table"][0]["Headline"], "Chip makers rally")
+            site = ed.compose("Check https://down.example.com and https://ok.example.com hourly, email a@b.com if down", model_call=model)
+            self.assertTrue(site["alert"])
+            self.assertIn("1 of 2", site["subject"])
+
+    def test_model_is_told_not_to_invent_figures(self):
+        seen = []
+        def model(messages):
+            seen.append(messages[0]["content"])
+            return json.dumps({"subject": "Gold", "title": "Gold", "paragraphs": ["Live figures were not available today."]})
+        ed.compose("Send the gold rate to a@b.com daily", model_call=model)
+        self.assertIn("Never invent live figures", seen[0])
+
+
+class LiveAgentApiTests(ApiTests):
+    def test_email_me_agent_sends_to_the_owner(self):
+        with TestClient(app) as client, patch("services.core.connector_http.request", side_effect=fake_world):
+            tenant, owner = self.account(client, "selfmail")
+            base = f"/api/tenants/{tenant}/custom-agents"
+            agent = client.post(base, json={"purpose": "Email me the weather in Chennai every morning"}, headers=owner).json()
+            self.assertEqual(agent["template"], "email_report")
+            self.assertEqual(agent["blueprint"]["settings"]["recipients"], ["selfmail@example.test"])
+            run = self.finished(client, base, client.post(f"{base}/{agent['id']}/runs", headers=owner).json(), owner)
+            self.assertEqual(run["status"], "completed")
+            self.assertEqual(self.sent[0][0], "selfmail@example.test")
+
+    def test_conditional_alert_only_sends_when_something_is_wrong(self):
+        with TestClient(app) as client, patch("services.core.connector_http.request", side_effect=fake_world):
+            tenant, owner = self.account(client, "alerts")
+            base = f"/api/tenants/{tenant}/custom-agents"
+            quiet = client.post(base, json={"purpose": "Check https://ok.example.com every hour and email ops@example.com if it is down"}, headers=owner).json()
+            run = self.finished(client, base, client.post(f"{base}/{quiet['id']}/runs", headers=owner).json(), owner)
+            self.assertEqual(run["status"], "no_action")
+            self.assertIn("Nothing to report", run["summary"])
+            self.assertEqual(self.sent, [])
+            loud = client.post(base, json={"purpose": "Check https://down.example.com every hour and email ops@example.com if it is down"}, headers=owner).json()
+            run = self.finished(client, base, client.post(f"{base}/{loud['id']}/runs", headers=owner).json(), owner)
+            self.assertEqual(run["status"], "completed")
+            self.assertIn("Website alert", self.sent[0][1])
+
+    def test_custom_agent_and_task_return_live_data_not_a_how_to(self):
+        with TestClient(app) as client, patch("services.core.connector_http.request", side_effect=fake_world):
+            tenant, owner = self.account(client, "custom")
+            base = f"/api/tenants/{tenant}/custom-agents"
+            agent = client.post(base, json={"purpose": "Every morning collect the top tech news headlines for the leadership team"}, headers=owner).json()
+            self.assertEqual(agent["template"], "custom")
+            run = client.post(f"{base}/{agent['id']}/runs", headers=owner).json()
+            self.assertEqual(run["status"], "completed")
+            self.assertIn("Chip makers rally", run["items"][0]["draft"])
+            from services.core.erp_agent import current_tenant
+            scope = current_tenant.set(tenant)
+            try:
+                result = runtime.expert({"name": "Business Agent"}, "daily weather data for Chennai")
+            finally:
+                current_tenant.reset(scope)
+            self.assertIn("Weather for Chennai", result["output"])
+            self.assertIn("| Date |", result["output"])
+            self.assertNotIn("Next steps", result["output"])

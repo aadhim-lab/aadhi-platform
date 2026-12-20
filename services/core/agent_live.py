@@ -67,8 +67,10 @@ SETTINGS_KEYS = {"web_monitor": {"urls", "must_contain", "slow_ms"}, "fx_watch":
 
 def _urls(text):
     found = []
-    for raw in URL.findall(text or ""):
-        url = raw.rstrip(".")
+    for match in URL.finditer(text or ""):
+        if match.start() and text[match.start() - 1] in "@.-_":
+            continue  # the domain of an email address is not a website to check
+        url = match.group(1).rstrip(".")
         if "@" in url or re.fullmatch(r"\d+(\.\d+)+", url):
             continue
         if not url.lower().startswith(("http://", "https://")):

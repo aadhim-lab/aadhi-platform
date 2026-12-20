@@ -439,9 +439,8 @@ def _store(uid, tenant, agent, instruction, target, records, status, generated_b
     return get(uid, tenant, aid)
 
 
-def _read(uid, tenant, agent, instruction, target, body, model_call=None):
-    """Read records from the connected system now (reads change nothing), answer the request,
-    and when the request asks to email the people listed, prepare one email each for approval."""
+def read_rows(uid, tenant, target, with_columns=False):
+    """Every record a list tool returns, as flat rows (reads change nothing in the system)."""
     outcome = connectors.call_tool(uid, tenant, target["connector_id"], target["tool"], {}, channel="agent")
     data = outcome.get("structured") if isinstance(outcome.get("structured"), dict) else None
     if data is None and outcome.get("content"):
@@ -459,6 +458,13 @@ def _read(uid, tenant, agent, instruction, target, body, model_call=None):
     columns = data.get("columns") or list(dict.fromkeys(k for r in rows for k in r))
     if outcome.get("is_error"):
         raise ValueError(data.get("message") or "The system did not return the list")
+    return (rows, columns) if with_columns else rows
+
+
+def _read(uid, tenant, agent, instruction, target, body, model_call=None):
+    """Read records from the connected system now (reads change nothing), answer the request,
+    and when the request asks to email the people listed, prepare one email each for approval."""
+    rows, columns = read_rows(uid, tenant, target, with_columns=True)
     from . import email_delivery
     named = email_delivery.recipients(instruction)
     if named and email_delivery.wants_email(instruction):
