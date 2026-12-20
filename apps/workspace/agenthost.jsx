@@ -115,9 +115,9 @@ export function AgentAddresses({tenant, canManage}) {
 
   return <section className="ax-panel agent-addresses" aria-labelledby="aa-title">
     <div className="ax-panel-head ax-row">
-      <div><h2 id="aa-title">Agent addresses</h2>
-        <p>Each agent runs at its own address in your workspace, so teams can bookmark, share, monitor and support it separately.</p></div>
-      {data && !editing && canManage && <button type="button" onClick={() => setEditing(true)}>Rename workspace</button>}
+      <div><h2 id="aa-title">{data && !data.subdomains ? 'Agent links' : 'Agent addresses'}</h2>
+        <p>{data && !data.subdomains ? 'Each agent has a direct link in your workspace, so teams can bookmark and share it. Links open after the usual sign-in and stay private to your organization.' : 'Each agent runs at its own address in your workspace, so teams can bookmark, share, monitor and support it separately.'}</p></div>
+      {data && data.subdomains && !editing && canManage && <button type="button" onClick={() => setEditing(true)}>Rename workspace</button>}
     </div>
     {error && <p className="erp-error" role="alert">{error}</p>}
     {editing && <form className="ax-row" onSubmit={rename}>
@@ -130,7 +130,8 @@ export function AgentAddresses({tenant, canManage}) {
         <div><strong>{h.title}</strong><code>{h.host}</code></div>
         <span className="at-status" data-tone={h.kind === 'custom' ? 'info' : 'good'}>{h.kind === 'custom' ? 'Your agent' : 'Aadhi agent'}</span>
         <div className="aa-actions">
-          {h.url ? <><button type="button" onClick={() => copy(h.url)}>{copied === h.url ? 'Copied' : 'Copy link'}</button>
+          {h.url && !h.subdomain ? <><button type="button" onClick={() => copy(h.url)}>{copied === h.url ? 'Copied' : 'Copy link'}</button>
+            <a href={h.path} data-page>Open</a></> : h.url ? <><button type="button" onClick={() => copy(h.url)}>{copied === h.url ? 'Copied' : 'Copy link'}</button>
             <a href={h.url} target="_blank" rel="noopener" onClick={event => { event.preventDefault(); openAgentAddress(h.url); }}>Open</a></> : <a href={h.path} data-page>Open</a>}
         </div>
       </li>)}

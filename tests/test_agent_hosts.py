@@ -10,7 +10,7 @@ from services.core.main import app
 
 class AgentHostTests(unittest.TestCase):
     def test_each_agent_gets_its_own_workspace_address(self):
-        env = {"AADHI_SITES_DOMAIN": "aadhi.online"}
+        env = {"AADHI_SITES_DOMAIN": "aadhi.online", "AADHI_AGENT_SUBDOMAINS": "1"}
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db", **env}), TestClient(app) as client:
             creds = {"email": "owner@acme.test", "password": "a-long-password-1"}
             tenant = client.post("/api/register", json={**creds, "tenant_name": "Acme Traders"}).json()["tenant_id"]
@@ -60,7 +60,7 @@ class AgentHostTests(unittest.TestCase):
             self.assertEqual(client.get("/api/agent-host", headers=agent_host).status_code, 404)
 
     def test_opening_an_agent_address_from_the_workspace_signs_in_once(self):
-        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db", "AADHI_SITES_DOMAIN": "aadhi.online"}), TestClient(app) as client:
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db", "AADHI_SITES_DOMAIN": "aadhi.online", "AADHI_AGENT_SUBDOMAINS": "1"}), TestClient(app) as client:
             creds = {"email": "owner@acme.test", "password": "a-long-password-1"}
             tenant = client.post("/api/register", json={**creds, "tenant_name": "Acme"}).json()["tenant_id"]
             h = {"Authorization": "Bearer " + client.post("/api/login", json=creds).json()["access_token"]}
@@ -80,5 +80,21 @@ class AgentHostTests(unittest.TestCase):
             self.assertEqual(summary["agent"]["title"], "ERP Operations Agent")
 
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_agent_links_replace_subdomains_by_default(self):
+        env = {"AADHI_SITES_DOMAIN": "aadhi.online", "AADHI_PUBLIC_URL": "https://aadhi.online"}
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db", **env}), TestClient(app) as client:
+            os.environ.pop("AADHI_AGENT_SUBDOMAINS", None)
+            creds = {"email": "owner@links.test", "password": "a-long-password-3"}
+            tenant = client.post("/api/register", json={**creds, "tenant_name": "Links Co"}).json()["tenant_id"]
+            h = {"Authorization": "Bearer " + client.post("/api/login", json=creds).json()["access_token"]}
+            data = client.get(f"/api/tenants/{tenant}/agent-hosts", headers=h).json()
+            self.assertFalse(data["subdomains"])
+            hosts = {x["agent"]: x for x in data["hosts"]}
+            self.assertEqual(hosts["erp"]["url"], "https://aadhi.online/erp")
+            self.assertEqual(hosts["erp"]["host"], "aadhi.online/erp")
+            # Old agent subdomains redirect to the agent's page in the workspace.
+            old = client.get("/", headers={"host": "links-co-erp.aadhi.online"}, follow_redirects=False)
+            self.assertEqual(old.status_code, 301)
+            self.assertEqual(old.headers["location"], "https://aadhi.online/erp")
+            # Published apps keep their own subdomain.
+            self.assertEqual(client.get("/", headers={"host": "no-such-app.aadhi.online"}, follow_redirects=False).status_code, 404)

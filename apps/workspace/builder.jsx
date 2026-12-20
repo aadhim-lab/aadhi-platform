@@ -13,7 +13,7 @@ const TEMPLATES = [
 const APP_TYPES = [
   ['business', 'Business app', 'Records, forms, dashboards and reports that run in the browser.'],
   ['website', 'Website', 'Marketing site or landing page with a contact form.'],
-  ['ecommerce', 'Online store', 'Catalogue, cart, checkout (demo payments) and stock admin, like a WooCommerce shop.'],
+  ['ecommerce', 'Online store', 'Catalogue, filters, wishlist, cart, coupons, GST, checkout (demo payments), orders and a stock admin.'],
   ['scanner', 'Camera scan to Excel/PDF', 'Scan pages with the phone camera, fix the text and export to Excel or PDF.'],
   ['flowchart', 'Flowchart / architecture', 'Draw flowcharts and architecture diagrams and export SVG or PNG.'],
   ['trading', 'Trading dashboard', 'Watchlist, charts and paper trading with P&L.'],
@@ -21,8 +21,8 @@ const APP_TYPES = [
   ['three_tier', '3-tier web app', 'Front end, Node.js API and PostgreSQL with Docker Compose.', true],
   ['microservices', 'Microservices', 'FastAPI services, an API gateway and Docker Compose.', true],
   ['web3', 'Web3 / blockchain dApp', 'Solidity contract, Hardhat tests and a MetaMask dApp.', true],
-  ['flutter', 'Flutter (Dart) app', 'Android and iOS app in Flutter with local storage.', true],
-  ['android', 'Android (Kotlin) app', 'Jetpack Compose app with Room storage.', true],
+  ['flutter', 'Flutter (Dart) app', 'Android and iOS app in Flutter. Push it to GitHub to get an installable Android APK.', true],
+  ['android', 'Android (Kotlin) app', 'Jetpack Compose app with Room storage. Push it to GitHub to get an installable APK.', true],
 ];
 const typeOf = key => APP_TYPES.find(t => t[0] === key) || APP_TYPES[0];
 
@@ -60,6 +60,7 @@ export function AppBuilder() {
   const [busy, setBusy] = useState('');
   const [stage, setStage] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+  const [buildNote, setBuildNote] = useState('');
   const [error, setError] = useState('');
   const [publishError, setPublishError] = useState('');
   const [appType, setAppType] = useState('business');
@@ -237,12 +238,13 @@ export function AppBuilder() {
   }
 
   async function pollBuild(buildId) {
-    setElapsed(0);
-    const deadline = Date.now() + 50 * 60 * 1000;
+    setElapsed(0); setBuildNote('');
+    const deadline = Date.now() + 4 * 60 * 60 * 1000;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 3000));
       const build = await session().api(`${base}/builds/${buildId}`);
       setElapsed(build.elapsed_seconds || 0);
+      setBuildNote(build.phase === 'queued' ? 'Waiting for a free builder' : (build.progress || ''));
       setStage(build.phase === 'queued' ? 0 : s => Math.max(s, 1));
       if (build.status === 'succeeded') return {id: build.artifact_id, digest: build.digest};
       if (build.status !== 'running') throw new Error(build.error || 'the build failed');
@@ -360,7 +362,8 @@ export function AppBuilder() {
         </div> : <p className="erp-muted">An owner or admin needs to approve this build.</p>)}
         {(busy === 'build' || busy === 'refine') && <ol className="builder-stages" aria-live="polite">
           {STAGES.map((s, i) => <li key={s} data-state={i < stage ? 'done' : i === stage ? 'active' : 'waiting'}>{i === stage && <span className="erp-spinner" aria-hidden="true" />}{s}</li>)}
-          {elapsed >= 30 && <li className="builder-elapsed" data-state="note">Working for {Math.floor(elapsed / 60)}m {String(elapsed % 60).padStart(2, '0')}s. Larger apps can take a few minutes. You can leave this page: the build keeps running and you get a notification when it is ready.</li>}
+          {buildNote && <li data-state="active"><span className="erp-spinner" aria-hidden="true" />Now: {buildNote}</li>}
+          {elapsed >= 30 && <li className="builder-elapsed" data-state="note">Working for {Math.floor(elapsed / 60)}m {String(elapsed % 60).padStart(2, '0')}s. Larger apps and Android or Flutter projects are written step by step and can take longer; finished steps are kept if anything is interrupted. You can leave this page: the build keeps running and you get a notification when it is ready.</li>}
         </ol>}
       </Step>}
 
@@ -420,7 +423,9 @@ export function AppBuilder() {
             <button type="submit" className="erp-primary" disabled={busy === 'github'}>{busy === 'github' ? 'Pushing…' : `Push ${current.label} to GitHub`}</button>
           </form>)}
         {pushResult && (pushResult.ok
-          ? <p className="builder-live" role="status">Pushed {pushResult.files} files to <a href={pushResult.url} target="_blank" rel="noopener">{pushResult.repo}</a> ({pushResult.branch}).</p>
+          ? <p className="builder-live" role="status">Pushed {pushResult.files} files to <a href={pushResult.url} target="_blank" rel="noopener">{pushResult.repo}</a> ({pushResult.branch}).
+              {pushResult.apk_build && <> GitHub is now building the Android APK. Download it from the <a href={pushResult.actions_url} target="_blank" rel="noopener">Actions tab</a> (artifact “android-apk”) in about 5 to 10 minutes.</>}
+              {pushResult.workflow_skipped && <> The APK build workflow was left out because this GitHub token cannot change workflows. Reconnect GitHub with the “workflow” permission and push again to get the APK.</>}</p>
           : <p className="erp-error" role="alert">{pushResult.message}</p>)}
       </Step>}
     </ol>

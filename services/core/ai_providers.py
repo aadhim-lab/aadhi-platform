@@ -114,7 +114,7 @@ def _split_system(messages):
 _FALLBACK_MODELS = ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5")
 
 
-def _claude_stream(cfg, model, messages, *, images, max_tokens, effort, timeout):
+def _claude_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, meta=None):
     try:
         import anthropic
     except ImportError:
@@ -142,6 +142,8 @@ def _claude_stream(cfg, model, messages, *, images, max_tokens, effort, timeout)
             for text in stream.text_stream:
                 yield text
             final = stream.get_final_message()
+            if meta is not None:
+                meta["truncated"] = final.stop_reason == "max_tokens"
             if final.stop_reason == "refusal":
                 yield "\n\n_The model declined this request._"
     except anthropic.RateLimitError as exc:
@@ -160,7 +162,7 @@ def _claude_stream(cfg, model, messages, *, images, max_tokens, effort, timeout)
 
 # ---------------------------------------------------------------- OpenAI ----
 
-def _openai_stream(cfg, model, messages, *, images, max_tokens, effort, timeout):
+def _openai_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, meta=None):
     base = _check_endpoint(cfg["base"], https_only=True)
     system, convo = _split_system(messages)
     items = []
@@ -186,6 +188,8 @@ def _openai_stream(cfg, model, messages, *, images, max_tokens, effort, timeout)
             kind = event.get("type")
             if kind == "response.output_text.delta" and isinstance(event.get("delta"), str):
                 yield event["delta"]
+            elif kind == "response.incomplete" and meta is not None:
+                meta["truncated"] = ((event.get("response") or {}).get("incomplete_details") or {}).get("reason") == "max_output_tokens"
             elif kind in ("response.failed", "error"):
                 message = (event.get("response") or {}).get("error") or event.get("error") or event
                 raise ProviderError(f"OpenAI stream error: {json.dumps(message)[:300]}")
@@ -193,7 +197,7 @@ def _openai_stream(cfg, model, messages, *, images, max_tokens, effort, timeout)
 
 # ------------------------------------------------- DeepSeek (chat format) ----
 
-def _chat_completions_stream(cfg, model, messages, *, images, max_tokens, effort, timeout):
+def _chat_completions_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, meta=None):
     base = _check_endpoint(cfg["base"], https_only=True)
     system, convo = _split_system(messages)
     payload = {"model": model, "stream": True, "max_tokens": max_tokens,
@@ -204,9 +208,12 @@ def _chat_completions_stream(cfg, model, messages, *, images, max_tokens, effort
                 event = json.loads(data)
             except ValueError:
                 continue
-            delta = ((event.get("choices") or [{}])[0].get("delta") or {})
+            choice = (event.get("choices") or [{}])[0]
+            delta = choice.get("delta") or {}
             if isinstance(delta.get("content"), str) and delta["content"]:
                 yield delta["content"]
+            if meta is not None and choice.get("finish_reason"):
+                meta["truncated"] = choice["finish_reason"] == "length"
 
 
 # ------------------------------------------------------------- Ollama -------
@@ -220,14 +227,14 @@ def ollama_keep_alive():
         return raw
 
 
-def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout):
+def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, meta=None, options=None):
     base = _check_endpoint(cfg["base"], https_only=False)
     system, convo = _split_system(messages)
     if images:
         convo[-1] = {**convo[-1], "images": [i["data"] for i in images]}
     payload = {"model": model, "stream": True, "keep_alive": ollama_keep_alive(),
                "messages": ([{"role": "system", "content": system}] if system else []) + convo,
-               "options": {"num_predict": max_tokens}}
+               "options": {"num_predict": max_tokens, **(options or {})}}
     think = _env("AADHI_OLLAMA_THINK", "false")
     if think in ("true", "false"):
         payload["think"] = think == "true"
@@ -246,15 +253,24 @@ def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout):
             if text:
                 yield text
             if event.get("done"):
+                if meta is not None:
+                    meta["truncated"] = event.get("done_reason") == "length"
                 break
 
 
 _ADAPTERS = {"claude": _claude_stream, "openai": _openai_stream, "deepseek": _chat_completions_stream, "local": _local_stream}
 
 
-def stream(provider, model, messages, *, images=None, max_tokens=8000, effort=None, timeout=60):
-    """Yield text deltas from ``provider``. Raises ProviderError on failure."""
-    cfg = provider_config(provider)
+def stream(provider, model, messages, *, images=None, max_tokens=8000, effort=None, timeout=60, meta=None, cfg=None, options=None):
+    """Yield text deltas from ``provider``. Raises ProviderError on failure.
+
+    ``meta`` (a dict) receives ``truncated=True`` when the model stopped at the token limit.
+    ``cfg`` overrides the server configuration (operator-defined routes); ``options`` are extra Ollama options.
+    """
+    cfg = cfg or provider_config(provider)
     if not cfg:
         raise ProviderError(f"{provider} is not configured", retryable=True)
-    yield from _ADAPTERS[provider](cfg, model, messages, images=images or [], max_tokens=max_tokens, effort=effort, timeout=timeout)
+    extra = {"meta": meta}
+    if provider == "local" and options:
+        extra["options"] = options
+    yield from _ADAPTERS[provider](cfg, model, messages, images=images or [], max_tokens=max_tokens, effort=effort, timeout=timeout, **extra)
