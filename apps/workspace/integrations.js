@@ -274,8 +274,18 @@ function snippets(endpoint, token) {
   ['VS Code', JSON.stringify({servers: {aadhi: {type: 'http', url: endpoint, headers: {Authorization: 'Bearer ' + t}}}}, null, 2)],
   ['OpenAI API', JSON.stringify({tools: [{type: 'mcp', server_label: 'aadhi', server_url: endpoint, headers: {Authorization: 'Bearer ' + t}, require_approval: 'always'}]}, null, 2)],
   ['Claude API', JSON.stringify({mcp_servers: [{type: 'url', url: endpoint, name: 'aadhi', authorization_token: t}]}, null, 2)],
+  ['Aadhi Universe model', universeSnippet(endpoint, t)],
   ['curl', "curl -s " + endpoint + " \\\n  -H 'Authorization: Bearer " + t + "' \\\n  -H 'Content-Type: application/json' \\\n  -H 'Accept: application/json, text/event-stream' \\\n  -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}'"],
  ];
+}
+
+// Aadhi Universe as an OpenAI-compatible model for n8n, Onyx, marimo, Open WebUI, Goose, OpenCode and similar tools.
+function universeSnippet(endpoint, t) {
+ const base = endpoint.replace(/\/mcp\/?$/, '') + '/api/openai/v1';
+ return '# Any tool with an "OpenAI-compatible" model setting (n8n, Onyx, marimo, Open WebUI, Goose, OpenCode...)\n' +
+  'Base URL:  ' + base + '\nAPI key:   ' + t + '\nModel:     aadhi-universe\n\n' +
+  "curl -s " + base + "/chat/completions \\\n  -H 'Authorization: Bearer " + t + "' \\\n  -H 'Content-Type: application/json' \\\n" +
+  "  -d '{\"model\":\"aadhi-universe\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}'";
 }
 
 function renderClients(container, tokens) {

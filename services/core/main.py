@@ -10,7 +10,8 @@ from fastapi.responses import FileResponse, RedirectResponse, JSONResponse, Stre
 from typing import Any
 import os
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer
+from starlette.concurrency import run_in_threadpool
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat
 from .ai_providers import ProviderError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -865,7 +866,7 @@ def ai_plan(tenant_id:str,uid=Depends(current_user)):
         raise HTTPException(403,"Access denied")
 
 class AiSettings(BaseModel):
-    mode: Literal["auto","aadhi","claude","openai","deepseek","local"] | None = None
+    mode: Literal["auto","aadhi","claude","openai","deepseek","ollama_cloud","local"] | None = None
     allow_cloud: bool | None = None
 
 @app.put("/api/tenants/{tenant_id}/ai-plan/settings")
@@ -1576,6 +1577,58 @@ async def mcp_endpoint(request: Request):
 @app.delete("/mcp/",include_in_schema=False)
 def mcp_stream_not_supported():
     return Response(status_code=405,headers={"Allow":"POST"})
+
+# ------------------------------------------- Aadhi Universe, OpenAI-compatible API
+
+def _compat_error(status,message,code="invalid_request_error",headers=None):
+    return JSONResponse(ai_compat.error_body(message,code),status_code=status,headers=headers)
+
+def _compat_auth(request: Request):
+    """Aadhi access tokens (the MCP tokens) authenticate outside tools. Returns (ctx, error_response)."""
+    header=request.headers.get("authorization","")
+    ctx=mcp_server.authenticate(header[7:].strip()) if header[:7].lower()=="bearer " else None
+    if not ctx:
+        return None,_compat_error(401,"Send an Aadhi access token as the API key (Settings > Integrations > Access tokens)","invalid_api_key",
+                                  {"WWW-Authenticate":'Bearer realm="aadhi-universe"'})
+    if not mcp_server.allow_request(ctx["token_id"]):
+        return None,_compat_error(429,"Too many requests for this token. Try again in a minute.","rate_limit_exceeded",{"Retry-After":"60"})
+    return ctx,None
+
+def _compat_failure(exc):
+    error=_assistant_error(exc)
+    return error.status_code,error.detail
+
+@app.get("/api/openai/v1/models")
+def compat_models(request: Request):
+    ctx,denied=_compat_auth(request)
+    if denied:
+        return denied
+    return ai_compat.list_models(ctx["tenant"])
+
+@app.post("/api/openai/v1/chat/completions")
+async def compat_chat(request: Request):
+    ctx,denied=_compat_auth(request)
+    if denied:
+        return denied
+    try:
+        body=await request.json()
+    except ValueError:
+        return _compat_error(400,"Request body must be valid JSON")
+    try:
+        prepared=await run_in_threadpool(ai_compat.prepare,ctx,body)
+    except ai_compat.CompatError as exc:
+        return _compat_error(exc.status,str(exc),exc.code)
+    except Exception as exc:
+        status,message=_compat_failure(exc)
+        return _compat_error(status,message,"server_error" if status>=500 else "invalid_request_error")
+    if body.get("stream") is True:
+        return StreamingResponse(ai_compat.sse(prepared,_compat_failure),media_type="text/event-stream",
+                                 headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
+    try:
+        return await run_in_threadpool(ai_compat.complete,prepared)
+    except Exception as exc:
+        status,message=_compat_failure(exc)
+        return _compat_error(status,message,"server_error" if status>=500 else "invalid_request_error")
 
 # ---------------------------------------------------------------- Agent Builder
 

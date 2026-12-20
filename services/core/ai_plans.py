@@ -40,10 +40,11 @@ PLANS = {
 # The same choices as the AI router (docs/ai-routing.md): clients pick a mode, the server picks the model.
 MODES = {
     "auto": {"name": "Auto", "summary": "Fastest healthy model that fits each request. Fast models for chat and writing, stronger ones for code and analysis.", "cloud": None},
-    "aadhi": {"name": "Aadhi LLM", "summary": "Sends each kind of work to the model that is best at it (writing, coding, reasoning, documents, research, translation), with fallback across providers.", "cloud": None},
+    "aadhi": {"name": "Aadhi Universe", "summary": "One Aadhi model over Claude, GPT, DeepSeek and open models. Sends each kind of work to the model that is best at it (writing, coding, reasoning, documents, research, translation), with fallback across providers.", "cloud": None},
     "claude": {"name": "Claude", "summary": "Anthropic's Claude models: Haiku for quick work, Sonnet for writing and documents, Opus for code and reasoning.", "cloud": "anthropic", "key": "AADHI_ANTHROPIC_API_KEY"},
     "openai": {"name": "OpenAI", "summary": "OpenAI's GPT models, from the fast tier for chat to the deep tier for reasoning.", "cloud": "openai", "key": "AADHI_OPENAI_API_KEY"},
     "deepseek": {"name": "DeepSeek", "summary": "DeepSeek Flash for quick answers and DeepSeek Pro for code and reasoning, at low cost.", "cloud": "deepseek", "key": "AADHI_DEEPSEEK_API_KEY"},
+    "ollama_cloud": {"name": "Open models", "summary": "Open-weight models (DeepSeek, Gemma, Nemotron and more) hosted on Ollama Cloud, at cloud speed.", "cloud": "ollama", "key": "AADHI_OLLAMA_API_KEY"},
     "local": {"name": "Local (private)", "summary": "Only the Aadhi-hosted open model. Data never leaves Aadhi servers; slower on long or complex work.", "cloud": False},
 }
 FREE_MODES = ("auto", "aadhi", "local")
@@ -106,7 +107,7 @@ def set_settings(uid, tenant, mode=None, allow_cloud=None):
     if mode not in MODES:
         raise ValueError("Unknown model choice")
     if mode not in FREE_MODES and plan_of(tenant) == "free":
-        raise ValueError(f"{MODES[mode]['name']} comes with Aadhi Pro. Auto, Aadhi LLM and Local are included in your plan.")
+        raise ValueError(f"{MODES[mode]['name']} comes with Aadhi Pro. Auto, Aadhi Universe and Local are included in your plan.")
     if not allow_cloud and mode not in ("local", "auto", "aadhi"):
         raise ValueError("Turn on cloud models to use " + MODES[mode]["name"])
     with storage.connection() as db:
@@ -183,6 +184,8 @@ def engines():
          "plans": ["pro", "enterprise"], "status": "configured" if "openai" in providers or os.environ.get("AADHI_OPENAI_API_KEY") else "with Pro"},
         {"id": "deepseek", "name": "DeepSeek", "detail": "Low-cost quick answers and strong code",
          "plans": ["pro", "enterprise"], "status": "configured" if os.environ.get("AADHI_DEEPSEEK_API_KEY") else "with Pro"},
+        {"id": "ollama_cloud", "name": "Open models (Ollama Cloud)", "detail": "DeepSeek, Gemma, Nemotron and other open models at cloud speed",
+         "plans": ["pro", "enterprise"], "status": "configured" if os.environ.get("AADHI_OLLAMA_API_KEY") else "with Pro"},
     ]
 
 
