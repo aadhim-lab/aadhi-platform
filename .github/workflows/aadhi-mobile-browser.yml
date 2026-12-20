@@ -1,10 +1,11 @@
 name: AADHI mobile browser
 on:
   push:
-    branches: [main, 'codex/native-browser-*']
+    branches: [main, 'codex/native-browser-*', 'claude/**']
     paths: ['apps/browser-mobile/**', '.github/workflows/aadhi-mobile-browser.yml']
   pull_request:
     paths: ['apps/browser-mobile/**', '.github/workflows/aadhi-mobile-browser.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -50,8 +51,18 @@ jobs:
             adb install apps/browser-mobile/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w io.aadhi.browser.test/io.aadhi.browser.BrowserSmokeTest | tee android-smoke.txt
             grep -F 'AADHI Android smoke passed' android-smoke.txt
+            adb shell am start -W -n io.aadhi.browser/.BrowserActivity
+            sleep 6
+            adb exec-out screencap -p > android-browser.png
+      - name: Publish Android screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aadhi-browser-android-screenshot
+          path: android-browser.png
+          if-no-files-found: warn
   ios:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 25
     defaults:
       run:
@@ -65,9 +76,29 @@ jobs:
         run: |
           set -o pipefail
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for group in reversed(list(json.load(sys.stdin)["devices"].values())) for d in group if d["name"].startswith("iPhone")))')
+          echo "SIM_DEVICE=$device" >> "$GITHUB_ENV"
+          # Boot the simulator fully before testing: a cold boot inside xcodebuild
+          # was timing out (AX not loaded, runner killed before tests started).
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
           xcodebuild test -project AadhiBrowser.xcodeproj -scheme AadhiBrowser \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+      - name: Screenshot the browser on the simulator
+        continue-on-error: true
+        run: |
+          xcrun simctl boot "$SIM_DEVICE" || true
+          xcrun simctl bootstatus "$SIM_DEVICE" -b
+          xcrun simctl install "$SIM_DEVICE" build/Build/Products/Debug-iphonesimulator/AadhiBrowser.app
+          xcrun simctl launch "$SIM_DEVICE" io.aadhi.browser --smoke-fixture
+          sleep 10
+          xcrun simctl io "$SIM_DEVICE" screenshot ios-browser.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aadhi-browser-ios-screenshot
+          path: apps/browser-mobile/ios/ios-browser.png
+          if-no-files-found: warn
       - name: Archive simulator preview
         run: ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/AadhiBrowser.app aadhi-browser-ios-simulator.zip
       - uses: actions/upload-artifact@v4

@@ -50,6 +50,7 @@ validation.
 | Path | Purpose |
 |---|---|
 | `apps/workspace/` | Web interface and account flows |
+| `apps/desktop/` | Aadhi Desktop for Windows: AI chat, AI-first browser, agents, code tools, MCP hub and MCP server |
 | `services/core/` | FastAPI, identity, planning, execution, models, storage |
 | `agents/catalogue.json` | Agent role catalogue |
 | `infra/` | Browser, database, and sandbox infrastructure |

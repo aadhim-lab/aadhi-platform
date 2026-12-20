@@ -14,7 +14,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.aadhi.browser
-        INFOPLIST_KEY_CFBundleDisplayName: AADHI Browser
+        INFOPLIST_KEY_CFBundleDisplayName: Aadhi
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
     scheme:
       testTargets: [BrowserUITests]
