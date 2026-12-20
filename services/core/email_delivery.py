@@ -29,7 +29,10 @@ from .storage import connection
 _log = logging.getLogger("aadhi.email_delivery")
 IST = timezone(timedelta(hours=5, minutes=30))
 EMAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,24}(?![\w-])")
-SEND_INTENT = re.compile(r"\b(e-?mails?|e-?mailed|mail|mails|send|sends|sent|deliver|notify|forward|share)\b", re.I)
+SEND_INTENT = re.compile(r"\b(e-?mails?|e-?mailed|mail|mails|send|sends|sent|deliver|notify|alert|forward|share|receive|receives|get|gets|cc)\b", re.I)
+# "Email me the weather", "send it to my inbox": the person asking is the recipient.
+SELF = re.compile(r"\b(e-?mail|mail)\s+(?:it\s+|this\s+|them\s+|that\s+)?(?:to\s+)?me\b|\b(?:send|forward|deliver|share)\b[^.]{0,80}\b(?:to\s+)?me\b[^.]{0,40}\b(?:by|via|over|on|through)\s+e-?mail\b|"
+                  r"\b(?:to|in|into|on)\s+my\s+(?:e-?mail|inbox|mailbox|mail)\b|\b(?:send|forward|deliver)\s+me\b[^.]{0,80}\be-?mails?\b", re.I)
 WEATHER = re.compile(r"\b(weather|forecast|temperature|rain|humidity|climate)\b", re.I)
 OFFERS = re.compile(r"\b(offers?|promotions?|promotional|promo|deals?|discounts?|coupons?|sale|campaign|newsletter)\b", re.I)
 MAX_RECIPIENTS = 10
@@ -70,10 +73,41 @@ def wants_email(text):
     return bool(recipients(text)) and bool(SEND_INTENT.search(EMAIL.sub(" ", text or "")))
 
 
+def wants_self(text):
+    """True when the request asks for an email to the person asking ("email me the weather")."""
+    return bool(SELF.search(EMAIL.sub(" ", text or "")))
+
+
+def wants_any(text):
+    return wants_email(text) or wants_self(text)
+
+
+def email_of(uid):
+    if not uid:
+        return None
+    try:
+        with connection() as db:
+            row = db.execute("SELECT email FROM users WHERE id=?", (uid,)).fetchone()
+            return row["email"] if row and EMAIL.fullmatch(row["email"] or "") else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def addresses(text, uid=None):
+    """Who the request goes to: the addresses typed, plus the person asking when they said "email me"."""
+    found = recipients(text)
+    me = email_of(uid) if wants_self(text) else None
+    if me and me.lower() not in {a.lower() for a in found}:
+        found.append(me)
+    return found[:MAX_RECIPIENTS]
+
+
 def kind_of(text):
+    from . import live_sources
     plain = EMAIL.sub(" ", text or "")
-    if WEATHER.search(plain):
-        return "weather"
+    live = live_sources.kind(plain)
+    if live:
+        return live
     if OFFERS.search(plain):
         return "offers"
     return "general"
@@ -179,7 +213,9 @@ def written(text, kind, data=None, model_call=None):
               " Return only JSON {\"subject\": str, \"title\": str, \"paragraphs\": [str], \"table\": [object] | null}. Plain text in "
               "paragraphs (no Markdown, no HTML), each paragraph under 80 words, at most 10 paragraphs. Use table rows (objects with the "
               "same keys) for lists of items or records. Never write code, setup steps or say you cannot send email: the platform sends it. "
-              "When records are given, use only those records and do not invent any.")
+              "When records are given, use only those records and do not invent any. Never invent live figures (prices, exchange rates, "
+              "stock levels, scores, news, statistics about named companies): when the request needs figures that are not in the records, "
+              "write the email without them and say in one sentence that live figures were not available today.")
     payload = {"request": EMAIL.sub("the recipient", text), "today": datetime.now(IST).strftime("%A, %d %B %Y")}
     if data is not None:
         payload["records"] = data[:80]
@@ -203,15 +239,18 @@ def fallback(text, kind, data=None):
     return {"subject": subject, "title": subject, "paragraphs": paragraphs, "table": (data or None) and data[:60], "source": "Aadhi rules (model unavailable)"}
 
 
-def compose(text, settings=None, data=None, model_call=None, request=None):
+def compose(text, settings=None, data=None, model_call=None, request=None, uid=None, tenant=None):
     """Subject, title, paragraphs and an optional table for the email the request describes."""
     settings = settings or {}
     kind = kind_of(text)
-    if kind == "weather" and data is None:
-        return weather(text, settings, request)
     if settings.get("message"):  # the owner wrote the content themselves
         return {"subject": settings.get("subject") or topic(text), "title": settings.get("subject") or topic(text),
                 "paragraphs": [p for p in str(settings["message"]).split("\n\n") if p.strip()], "table": data, "source": "Your message"}
+    if data is None:
+        from . import live_sources
+        live = live_sources.fetch(text, uid, tenant, settings, request)  # live sources raise rather than invent figures
+        if live:
+            return live
     try:
         content = written(text, kind, data, model_call)
         if data and not content.get("table"):
@@ -323,14 +362,25 @@ def send(uid, tenant, to, content, *, key=None, via=None):
 
 
 def deliver(uid, tenant, text, *, settings=None, data=None, key_prefix=None, model_call=None, request=None, to=None):
-    """Compose and send the email a request describes to every address it names."""
-    targets = to or recipients(text)
+    """Compose and send the email a request describes to every address it names.
+
+    A conditional request ("email me if the site is down") sends nothing when there is nothing to report:
+    the results then carry status "skipped"."""
+    targets = to or addresses(text, uid)
     if not targets:
         raise ValueError("Name the email address to send to")
-    content = compose(text, settings, data, model_call, request)
+    content = compose(text, settings, data, model_call, request, uid, tenant)
+    if content.get("alert") is False and _conditional(text):
+        note = f"No email needed: {(content.get('paragraphs') or ['nothing to report'])[0]}"
+        return content, [{"to": address, "ok": True, "status": "skipped", "message": note, "via": "none"} for address in targets]
     prefix = key_prefix or str(uuid.uuid4())
     results = [{"to": address, **send(uid, tenant, address, content, key=f"{prefix}:{address.lower()}")} for address in targets]
     return content, results
+
+
+def _conditional(text):
+    from . import live_sources
+    return live_sources.conditional(text)
 
 
 # ---------------------------------------------------------------- tasks
@@ -341,19 +391,20 @@ def task_step(task):
     tenant = current_tenant.get()
     run = current_run.get() or {}
     job = run.get("job") or ""
-    request = job if wants_email(job) and set(map(str.lower, recipients(task))) <= set(map(str.lower, recipients(job))) else task
+    request = job if wants_any(job) and set(map(str.lower, recipients(task))) <= set(map(str.lower, recipients(job))) else task
     if tenant is None:
         raise ValueError("Emails are sent from scheduled or approved runs only")
     content, results = deliver(run.get("uid"), tenant, request, key_prefix=f"task:{run.get('run') or uuid.uuid4()}")
     sent = [r for r in results if r["ok"]]
-    lines = [f"**{'Sent' if r['ok'] else 'Not sent'}** to {r['to']}: {r['message']}" for r in results]
+    lines = [f"**{'No email needed' if r.get('status') == 'skipped' else 'Sent' if r['ok'] else 'Not sent'}** to {r['to']}: {r['message']}" for r in results]
     preview = "\n\n".join(f"> {p}" for p in content.get("paragraphs") or [])
     table = content.get("table") or []
     if table:
         columns = list(dict.fromkeys(k for r in table for k in r))
         preview += "\n\n| " + " | ".join(columns) + " |\n|" + "---|" * len(columns) + "\n" + "\n".join(
             "| " + " | ".join(str(r.get(c, "")).replace("|", "/") for c in columns) + " |" for r in table[:30])
-    output = (f"## {'Email sent' if len(sent) == len(results) else 'Email not sent' if not sent else 'Email partly sent'}\n\n" + "\n".join(f"- {l}" for l in lines) +
+    skipped = all(r.get("status") == "skipped" for r in results)
+    output = (f"## {'Nothing to report' if skipped else 'Email sent' if len(sent) == len(results) else 'Email not sent' if not sent else 'Email partly sent'}\n\n" + "\n".join(f"- {l}" for l in lines) +
               f"\n\n**Subject:** {content['subject']}  \n**Source:** {content.get('source', 'Aadhi')}\n\n{preview}")
     if not sent:
         raise ValueError(results[0]["message"])

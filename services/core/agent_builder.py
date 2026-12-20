@@ -17,6 +17,7 @@ Safety model:
 """
 import calendar
 import json
+import logging
 import re
 import time
 import uuid
@@ -199,6 +200,8 @@ from . import agent_live as _live
 
 from . import email_delivery as _mail
 
+_log = logging.getLogger("aadhi.agent_builder")
+
 EMAIL_TEMPLATE = {
     "name": "Email Agent",
     "summary": "Writes the email you asked for and sends it to the addresses you named: live data where the request names a source "
@@ -235,13 +238,16 @@ def _words(text):
 
 
 def classify(text):
-    if _mail.wants_email(text):  # "send ... to someone@example.com" is an email agent, whatever the topic
+    if _mail.wants_any(text):  # "send ... to someone@example.com" / "email me ..." is an email agent, whatever the topic
         return "email_report"
     words = _words(text)
     scores = {key: sum(t["keywords"].get(w, 0) for w in words) for key, t in TEMPLATES.items() if t["keywords"]}
     if _live._urls(text):  # web addresses in the request point at the website monitor
         scores["web_monitor"] += 3
     best = max(scores, key=lambda k: scores[k])
+    from . import live_sources
+    if live_sources.kind(text) in ("weather", "news") and scores[best] < 6:
+        return "custom"  # "collect the top news" is a live-data agent, not a collections agent
     return best if scores[best] >= 3 else "custom"
 
 
@@ -430,12 +436,18 @@ def design(text):
     elif template == "email_report":
         settings = email_settings(text)
         content = {"weather": f"live weather for {settings.get('city')} from Open-Meteo", "offers": "e-commerce offers written by Aadhi AI",
-                   "general": "content written by Aadhi AI for your request"}[settings["content"]]
-        guardrails = [f"Sends only to the addresses you named: {', '.join(settings['recipients'])}.",
+                   "fx": "live ECB reference exchange rates", "website": "a live check of the web addresses you named",
+                   "news": "the latest headlines from Google News",
+                   "general": "records from your connected systems when the request names them, otherwise content written by Aadhi AI "
+                              "(it never invents live figures)"}[settings["content"]]
+        who = ", ".join(settings["recipients"] + (["you"] if _mail.wants_self(text) else []))
+        guardrails = [f"Sends only to the addresses you named: {who}.",
                       f"Content: {content}. You can set your own subject and message instead.",
                       "Leaves through your connected mailbox, or Aadhi mail when none is connected. Each run shows whether delivery succeeded.",
                       "Stops immediately when the organization-wide stop is on in the Control Tower.",
                       "Every run and email is written to the audit log."]
+        if _live_conditional(text):
+            guardrails.insert(1, "Sends only when there is something to report; quiet runs are logged as nothing to report.")
         autopilot = None
     elif template in _live.TEMPLATES:
         settings, extra = _live.design_settings(template, text)
@@ -466,6 +478,11 @@ def design(text):
     }
 
 
+def _live_conditional(text):
+    from . import live_sources
+    return live_sources.conditional(text)
+
+
 def email_settings(text):
     settings = {"recipients": _mail.recipients(text), "content": _mail.kind_of(text)}
     if settings["content"] == "weather":
@@ -489,8 +506,8 @@ def _validate_email_setting(key, value):
             raise ValueError(f"{key.title()} must be text under {limit} characters")
         return (value or "").strip() or None
     if key == "content":
-        if value not in ("weather", "offers", "general"):
-            raise ValueError("Content must be weather, offers or general")
+        if value not in ("weather", "offers", "general", "fx", "website", "news"):
+            raise ValueError("Content must be weather, offers, fx, website, news or general")
         return value
     raise ValueError(f"Unknown setting: {key}")
 
@@ -502,12 +519,15 @@ def _email_run(blueprint, uid, tenant, run_id, model_call=None):
     if settings.get("content") == "weather" and not _mail.WEATHER.search(text):
         text += " weather"
     try:
-        content = _mail.compose(text, settings, model_call=model_call)
+        content = _mail.compose(text, settings, model_call=model_call, uid=uid, tenant=tenant)
     except Exception as error:  # noqa: BLE001 - reported on the run, retried on the next schedule
         return f"Could not prepare the email: {str(error)[:200]}. Nothing was sent.", [], {"error": str(error)[:200]}, "failed"
+    if content.get("alert") is False and _live_conditional(text):
+        first = (content.get("paragraphs") or ["Nothing to report."])[0]
+        return f"Nothing to report, so no email was sent. {first}", [], {"sent": 0, "checked": len(content.get("table") or [])}, "no_action"
     via = _mail.channel(uid, tenant)
     items = []
-    for index, address in enumerate(settings.get("recipients") or _mail.recipients(text)):
+    for index, address in enumerate(settings.get("recipients") or _mail.addresses(text, uid)):
         result = _mail.send(uid, tenant, address, content, key=f"agent:{run_id}:{address.lower()}", via=via)
         items.append({"id": f"EMAIL-{index + 1}", "title": f"Email to {address}", "subtitle": content["subject"], "category": "Email",
                       "source": content.get("source", "Aadhi"), "amount": None, "currency": None, "due_label": "Sent now" if result["ok"] else "Not sent",
@@ -729,22 +749,48 @@ def _expense_run(settings, as_of):
     return (f"{len(items)} findings in this month's spend. Acting on {len(ready)} of them saves {_inr(total)}."), items, {"ready_total": total}
 
 
-def _custom_run(blueprint, model_call=None):
-    from .ai_gateway import generate
-    call = model_call or generate
+def _custom_run(blueprint, model_call=None, uid=None, tenant=None):
+    """A custom agent does the task: live data when the request needs it (weather, rates, website status,
+    news, records in a connected system), otherwise the organization's model writes the result itself."""
+    from . import live_sources
+    purpose = blueprint["purpose"]
+    base = {"id": "RESULT-1", "subtitle": purpose[:140], "amount": None, "currency": None, "due_date": None,
+            "reasons": [], "checks": [], "priority": "normal"}
     try:
-        draft = call([{"role": "system", "content": "You are an Aadhi agent. Produce a short, concrete plan and a draft output for the request. Advisory only: do not claim to have taken any action."},
-                      {"role": "user", "content": blueprint["purpose"]}])
+        live = live_sources.fetch(purpose, uid, tenant)
+    except Exception as error:  # noqa: BLE001 - reported, never replaced by invented figures
+        _log.info("Live data unavailable for a custom agent", exc_info=True)
+        return (f"Could not read the live data this agent needs: {str(error)[:200]}. It will try again on its next run.",
+                [], {"error": str(error)[:200]})
+    if live:
+        item = {**base, "title": live["title"], "category": "Live data", "source": live.get("source", "Live data"),
+                "due_label": "Ready", "recommendation": "info", "draft": live_sources.markdown(live)[:6000],
+                "table": (live.get("table") or [])[:100]}
+        first = (live.get("paragraphs") or [""])[0]
+        return f"{live['title']}: {first}"[:400], [item], {"rows": len(live.get("table") or []), "source": live.get("source")}
+    from .ai_gateway import generate
+    call = model_call or (lambda messages: generate(messages, timeout=180, max_tokens=3000))
+    try:
+        draft = call([{"role": "system", "content": "You are an Aadhi agent. Do the task the request describes and return the result itself "
+                       "(the report, summary, list, message, analysis or plan it asks for), written for a business user in Markdown. "
+                       "Do not write instructions on how someone could do it, and do not describe setup steps. Never invent live figures "
+                       "(prices, exchange rates, weather, stock levels, news, company statistics): say when such figures were not available. "
+                       "Do not claim to have taken actions in other systems."},
+                      {"role": "user", "content": purpose}])
+        draft = str(draft).split("</think>")[-1].strip()
+        if not draft:
+            raise ValueError("empty answer")
         source = "model"
     except Exception:
-        draft = ("A model is not available right now, so this agent prepared a checklist instead:\n"
-                 "1. Confirm which connected systems hold the data.\n2. Agree the output you expect and who approves it.\n"
-                 "3. Connect those systems in Integrations & MCP and run the agent again.")
+        draft = ("The AI model did not answer in time, so no result was produced on this run. It will try again on the next run; "
+                 "you can also press Run now.")
         source = "rules"
-    item = {"id": "DRAFT-1", "title": "Draft plan and output", "subtitle": blueprint["purpose"][:140], "category": "Draft",
-            "source": "Aadhi model" if source == "model" else "Aadhi rules", "amount": None, "currency": None, "due_date": None,
-            "due_label": "Ready for review", "recommendation": "act", "reasons": [], "checks": [], "draft": str(draft)[:6000], "priority": "normal"}
-    return "A draft is ready for your review. This agent type is a preview: it drafts and advises, and takes no action.", [item], {}
+    item = {**base, "title": "Result" if source == "model" else "No result this run", "category": "Result",
+            "source": "Aadhi AI" if source == "model" else "Aadhi rules", "due_label": "Ready" if source == "model" else "Retry",
+            "recommendation": "info", "draft": draft[:6000]}
+    if source != "model":
+        return "The AI model did not answer in time. Nothing was produced; the agent will try again on its next run.", [item], {"error": "model unavailable"}
+    return "The result is ready below.", [item], {}
 
 
 RUNNERS = {"bill_pay": _bill_run, "collections": _collections_run, "procurement": _procurement_run, "expense_audit": _expense_run}
@@ -767,10 +813,10 @@ def _live_prepare(blueprint, uid, tenant, source, as_of=None):
     return f"Read {len(records)} rows from {label}. " + summary, items, {**totals, "source_rows": len(records)}
 
 
-def prepare(blueprint, as_of=None, model_call=None):
+def prepare(blueprint, as_of=None, model_call=None, uid=None, tenant=None):
     as_of = as_of or datetime.now(IST).date()
     if blueprint["template"] == "custom":
-        return _custom_run(blueprint, model_call)
+        return _custom_run(blueprint, model_call, uid, tenant)
     if blueprint["template"] == "web_monitor":
         return _live.web_monitor_run(blueprint.get("settings") or {}, as_of, blueprint.get("_previous"))
     if blueprint["template"] == "fx_watch":
@@ -815,6 +861,10 @@ def _load_agent(db, tenant, agent_id):
 
 def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channel="workspace", background=False):
     blueprint = design(purpose)
+    if blueprint["template"] == "email_report" and _mail.wants_self(purpose):
+        me = _mail.email_of(uid)
+        if me and me.lower() not in {r.lower() for r in blueprint["settings"]["recipients"]}:
+            blueprint["settings"]["recipients"].append(me)
     if name is not None:
         name = name.strip()
         if not 1 <= len(name) <= 80:
@@ -1052,7 +1102,7 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
     if source and blueprint["template"] in LIVE_KEYS:
         summary, items, totals = _live_prepare(blueprint, uid or agent["created_by"], tenant, source, as_of)
     else:
-        summary, items, totals = prepare(blueprint, as_of, model_call)
+        summary, items, totals = prepare(blueprint, as_of, model_call, uid or agent["created_by"], tenant)
     limit = (blueprint.get("settings") or {}).get("auto_approve_limit") if not source else None
     auto = []
     if limit and blueprint["template"] != "custom":
@@ -1065,7 +1115,8 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
     if auto:
         summary += f" {len(auto)} routine item{'s' if len(auto) != 1 else ''} handled on autopilot."
     waiting = any(i["recommendation"] == "act" for i in items)
-    status = "awaiting_approval" if waiting else "completed" if auto else "no_action"
+    status = "awaiting_approval" if waiting else "completed" if auto or (blueprint["template"] == "custom" and items and not totals.get("error")) \
+        else "failed" if blueprint["template"] == "custom" else "no_action"
     run_id = str(uuid.uuid4())
     now = _now()
     action = TEMPLATES[blueprint["template"]]["action_done"]
