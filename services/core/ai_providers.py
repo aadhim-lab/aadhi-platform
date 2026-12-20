@@ -19,6 +19,8 @@ from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 
+from . import ai_budget
+
 
 class ProviderError(Exception):
     """A provider call failed. ``retryable`` tells the router to try another model."""
@@ -271,10 +273,29 @@ def _affinity(payload):
     return hashlib.sha256(json.dumps([head, first_user], default=str).encode()).digest()
 
 
+def model_servers():
+    """Specialist models on their own servers: AADHI_LOCAL_MODEL_SERVERS="qwen3-coder:30b=http://h1:11434|http://h2:11434;gpt-oss:20b=http://h3:11434".
+
+    A model listed here is only sent to its servers (so a large model never evicts the chat model from
+    the shared pool); every other model uses the shared pool.
+    """
+    out = {}
+    for entry in _env("AADHI_LOCAL_MODEL_SERVERS").split(";"):
+        model, _, urls = entry.partition("=")
+        bases = [u.strip() for u in urls.split("|") if u.strip()]
+        if model.strip() and bases:
+            out[model.strip()] = bases[:8]
+    return out
+
+
+def servers_for(cfg, model):
+    return model_servers().get(model or "") or cfg.get("pool") or [cfg["base"]]
+
+
 def _pool(cfg, payload=None):
     """Servers in order: fewest requests in flight first; among equally busy servers, the one this
     conversation went to before (by a stable hash), so its prompt is still cached there."""
-    bases = cfg.get("pool") or [cfg["base"]]
+    bases = servers_for(cfg, (payload or {}).get("model"))
     preferred = bases[_affinity(payload)[0] % len(bases)] if payload and len(bases) > 1 else bases[0]
     with _busy_lock:
         return sorted(bases, key=lambda b: (_busy.get(b, 0), b != preferred))
@@ -310,7 +331,8 @@ def local_pool_status():
     if not cfg:
         return []
     with _busy_lock:
-        return [{"server": i, "in_flight": _busy.get(b, 0)} for i, b in enumerate(cfg.get("pool") or [cfg["base"]])]
+        bases = list(dict.fromkeys((cfg.get("pool") or [cfg["base"]]) + [b for v in model_servers().values() for b in v]))
+        return [{"server": i, "in_flight": _busy.get(b, 0)} for i, b in enumerate(bases)]
 
 
 def warm_local(model, *, timeout=300, prime=None):
@@ -328,13 +350,24 @@ def warm_local(model, *, timeout=300, prime=None):
     if prime:
         payload["think"] = False
     failed = []
-    for base in cfg.get("pool") or [cfg["base"]]:
+    for base in servers_for(cfg, model):
         try:
             with _post(_check_endpoint(base, https_only=False) + "/api/chat", payload, {}, timeout) as response:
                 response.read(100_000)
         except ProviderError as exc:
             failed.append(f"{base}: {exc}")
     return failed
+
+
+def _set_think(payload, model):
+    """Thinking off by default for speed. gpt-oss cannot turn it off, only down, so it gets "low"."""
+    think = _env("AADHI_OLLAMA_THINK", "false")
+    if think not in ("true", "false"):
+        return
+    if (model or "").startswith("gpt-oss"):
+        payload["think"] = "high" if think == "true" else "low"
+    else:
+        payload["think"] = think == "true"
 
 
 def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, meta=None, options=None):
@@ -349,9 +382,7 @@ def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, 
     if not cloud:
         # Cloud models are always loaded and choose their own thinking behaviour.
         payload["keep_alive"] = ollama_keep_alive()
-        think = _env("AADHI_OLLAMA_THINK", "false")
-        if think in ("true", "false"):
-            payload["think"] = think == "true"
+        _set_think(payload, model)
     if cloud:
         opened = _post(_check_endpoint(cfg["base"], https_only=True) + "/api/chat", payload, {"Authorization": "Bearer " + cfg["key"]}, timeout)
     else:
@@ -380,11 +411,32 @@ _ADAPTERS = {"claude": _claude_stream, "openai": _openai_stream, "deepseek": _ch
              "ollama_cloud": _local_stream, "local": _local_stream}
 
 
-def stream(provider, model, messages, *, images=None, max_tokens=8000, effort=None, timeout=60, meta=None, cfg=None, options=None):
+def _chars(messages):
+    total = 0
+    for m in messages or []:
+        content = m.get("content") if isinstance(m, dict) else None
+        if isinstance(content, str):
+            total += len(content)
+        elif isinstance(content, list):
+            total += sum(len(json.dumps(part, default=str)) for part in content)
+        if isinstance(m, dict) and m.get("tool_calls"):
+            total += len(json.dumps(m["tool_calls"], default=str))
+    return total
+
+
+def _check_budget(provider, tenant):
+    reason = ai_budget.blocked(provider, tenant)
+    if reason:
+        raise ProviderError(reason[:1].upper() + reason[1:], retryable=True)
+
+
+def stream(provider, model, messages, *, images=None, max_tokens=8000, effort=None, timeout=60, meta=None, cfg=None, options=None, tenant=None):
     """Yield text deltas from ``provider``. Raises ProviderError on failure.
 
     ``meta`` (a dict) receives ``truncated=True`` when the model stopped at the token limit.
     ``cfg`` overrides the server configuration (operator-defined routes); ``options`` are extra Ollama options.
+    Paid providers are checked against their spending caps first and every call is added to the
+    ledger (ai_budget); ``tenant`` is the organization paying, by default the one in ai_plans' scope.
     """
     cfg = cfg or provider_config(provider)
     if not cfg:
@@ -392,7 +444,19 @@ def stream(provider, model, messages, *, images=None, max_tokens=8000, effort=No
     extra = {"meta": meta}
     if provider == "local" and options:
         extra["options"] = options
-    yield from _ADAPTERS[provider](cfg, model, messages, images=images or [], max_tokens=max_tokens, effort=effort, timeout=timeout, **extra)
+    adapter = _ADAPTERS[provider](cfg, model, messages, images=images or [], max_tokens=max_tokens, effort=effort, timeout=timeout, **extra)
+    if provider not in ai_budget.PAID:
+        yield from adapter
+        return
+    _check_budget(provider, tenant)
+    out = 0
+    try:
+        for text in adapter:
+            out += len(text)
+            yield text
+    finally:
+        if out:
+            ai_budget.record(provider, model, ai_budget.tokens(_chars(messages)) + 1000 * len(images or []), ai_budget.tokens(out), tenant)
 
 
 # ------------------------------------------- OpenAI-format tool calling ----
@@ -408,16 +472,28 @@ def _chat_completions_url(provider, cfg):
     return _check_endpoint(cfg["base"], https_only=False) + "/v1/chat/completions"
 
 
-def chat_completion(provider, model, body, *, timeout=60):
+def chat_completion(provider, model, body, *, timeout=60, tenant=None):
     """One non-streaming OpenAI-format chat completion (messages, tools, tool_choice...) on ``provider``.
 
-    Returns the provider's JSON response. Raises ProviderError on failure.
+    Returns the provider's JSON response. Raises ProviderError on failure. Paid calls are capped
+    and recorded like ``stream``.
     """
     cfg = provider_config(provider)
     if not cfg:
         raise ProviderError(f"{provider} is not configured", retryable=True)
     if provider == "local":
         return _local_chat_completion(cfg, model, body, timeout)
+    _check_budget(provider, tenant)
+    result = _remote_chat_completion(provider, cfg, model, body, timeout)
+    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    message = result["choices"][0]["message"]
+    prompt = usage.get("prompt_tokens") or ai_budget.tokens(_chars(body.get("messages")) + len(json.dumps(body.get("tools") or [])))
+    completion = usage.get("completion_tokens") or ai_budget.tokens(len(message.get("content") or "") + len(json.dumps(message.get("tool_calls") or [])))
+    ai_budget.record(provider, model, int(prompt), int(completion), tenant)
+    return result
+
+
+def _remote_chat_completion(provider, cfg, model, body, timeout):
     payload = {**body, "model": model, "stream": False}
     if provider == "openai" and "max_tokens" in payload:
         payload["max_completion_tokens"] = payload.pop("max_tokens")
@@ -467,9 +543,7 @@ def _local_chat_completion(cfg, model, body, timeout):
     payload = {"model": model, "messages": messages, "stream": False, "keep_alive": ollama_keep_alive(), "options": options}
     if body.get("tools"):
         payload["tools"] = body["tools"]
-    think = _env("AADHI_OLLAMA_THINK", "false")
-    if think in ("true", "false"):
-        payload["think"] = think == "true"
+    _set_think(payload, model)
     with _local_open(cfg, "/api/chat", payload, timeout) as response:
         raw = response.read(4_000_001)
     try:

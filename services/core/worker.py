@@ -17,7 +17,9 @@ def keep_model_warm():
                 # Sent as one system message, the way ai_providers joins them, so the cached prefix matches.
                 prime = [{"role": "system", "content": assistant.SYSTEM_PROMPT + "\n\n" + ai_router.STYLE["quick"]},
                          {"role": "user", "content": "hi"}]
-                for model in dict.fromkeys(ai_router.model_for("local", tier) for tier in ("fast", "balanced", "deep")):
+                specialists = [ai_router.local_model_for_task(t) for t in ai_router.TASKS]
+                models = [ai_router.model_for("local", tier) for tier in ("fast", "balanced", "deep")] + [m for m in specialists if m]
+                for model in dict.fromkeys(models):
                     for failure in ai_providers.warm_local(model, prime=prime):
                         logging.warning("Model warm-up failed: %s", failure)
         except Exception as exc:

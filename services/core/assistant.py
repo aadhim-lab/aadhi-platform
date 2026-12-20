@@ -1,7 +1,7 @@
 import os
 import time
 from threading import BoundedSemaphore
-from . import ai_gateway, ai_router, ai_sources, ai_search, storage, identity
+from . import ai_budget, ai_gateway, ai_router, ai_sources, ai_search, storage, identity
 
 def _concurrency():
     try:
@@ -159,7 +159,7 @@ def chat_events(uid,tenant,*,prompt,messages=None,mode=None,file_ids=None,urls=N
         try:
             yield {"type":"sources","sources":request["sources"],"notes":request["notes"],"task":request["task"],
                    "task_label":ai_router.TASKS[request["task"]]}
-            yield from ai_router.stream(request["messages"],mode=mode,task=request["task"],images=request["images"],deep=deep,allow_cloud=allow_cloud,
+            yield from ai_router.stream(request["messages"],mode=mode,task=request["task"],images=request["images"],deep=deep,allow_cloud=allow_cloud,tenant=tenant,
                                         max_tokens=int(os.environ.get("AADHI_ASSISTANT_MAX_TOKENS","8000")))
             authorize(uid,tenant)
         finally:
@@ -189,6 +189,6 @@ def status(tenant=None):
     if policy["free"]:
         modes=[m for m in modes if m["id"] in ai_router.FREE_MODES]
     return {"modes":modes,"providers":providers,"default_mode":policy["default_mode"],"allow_cloud":policy["allow_cloud"],"health":ai_router.health.snapshot(),
-            "tasks":ai_router.TASKS,"search_backend":ai_search.backend(),
+            "spend":ai_budget.status(),"tasks":ai_router.TASKS,"search_backend":ai_search.backend(),
             "uploads":{"max_mb":ai_sources.MAX_FILE_BYTES//1_000_000,"image_max_mb":ai_sources.MAX_IMAGE_BYTES//1_000_000,
                        "types":sorted(ai_sources.TEXT_EXTENSIONS|{"pdf","docx","xlsx","pptx"}|set(ai_sources.IMAGE_TYPES))}}

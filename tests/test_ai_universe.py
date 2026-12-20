@@ -153,7 +153,7 @@ class ToolCallingTests(CompatApiTests):
     def _upstream(self, responses):
         calls = []
 
-        def fake(provider, model, body, *, timeout=60):
+        def fake(provider, model, body, *, timeout=60, tenant=None):
             calls.append((provider, model, body))
             result = responses.pop(0)
             if isinstance(result, Exception):
@@ -412,3 +412,80 @@ class PoolAffinityTests(unittest.TestCase):
             self.assertNotEqual(ai_providers._pool(cfg, later)[0], first)  # a busy server is still skipped
         finally:
             ai_providers._busy[first] = 0
+
+
+class SpendingCapTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = patch.dict("os.environ", {"AADHI_DB_PATH": self.tmp.name + "/t.db", "AADHI_DATABASE_URL": "",
+                                        "AADHI_AI_PROVIDER": "ollama", "AADHI_AI_BASE_URL": "http://127.0.0.1:1", "AADHI_AI_MODEL": "qwen3:8b",
+                                        "AADHI_DEEPSEEK_API_KEY": "d", "AADHI_ANTHROPIC_API_KEY": "c", "AADHI_OPENAI_API_KEY": "o",
+                                        "AADHI_OLLAMA_API_KEY": "", "AADHI_DEEPSEEK_DAILY_USD": "0.01", "AADHI_ORG_DAILY_USD": "0.05"})
+        env.start()
+        self.addCleanup(env.stop)
+        ai_router.health.state.clear()
+
+    def test_prices_and_ledger_limits(self):
+        from services.core import ai_budget
+        self.assertEqual(ai_budget.price("claude", "claude-haiku-5-5-20261101"), (0.10, 0.50))
+        self.assertEqual(ai_budget.price("openai", "mystery-model"), ai_budget.UNKNOWN_PRICE)
+        self.assertIsNone(ai_budget.blocked("deepseek", "org1"))
+        self.assertIsNone(ai_budget.blocked("local", "org1"))
+        ai_budget.record("deepseek", "deepseek-flash", 10_000, 10_000, "org1")  # $0.015
+        self.assertIn("daily limit", ai_budget.blocked("deepseek", "org2"))
+        self.assertIsNone(ai_budget.blocked("claude", "org2"))
+        ai_budget.record("claude", "claude-sonnet-5-5", 10_000, 5_000, "org1")  # $0.07
+        self.assertIn("organization", ai_budget.blocked("claude", "org1"))
+        self.assertIsNone(ai_budget.blocked("claude", "org2"))
+        status = ai_budget.status()["providers"]
+        self.assertAlmostEqual(status["deepseek"]["today_usd"], 0.015, places=4)
+        with patch.dict("os.environ", {"AADHI_ANTHROPIC_BUDGET_USD": "0.05", "AADHI_ORG_DAILY_USD": "100"}):
+            self.assertIn("credit limit", ai_budget.blocked("claude", "org3"))
+
+    def test_everyday_work_goes_to_low_cost_models_and_capped_providers_are_skipped(self):
+        from services.core import ai_budget
+        quick = ai_router.candidates("aadhi", "quick")
+        self.assertEqual(quick[0][:2], ("deepseek", "deepseek-flash"))
+        self.assertEqual([c[1] for c in ai_router.candidates("aadhi", "writing")][:1], ["claude-haiku-5-5"])
+        self.assertNotIn("claude-opus-5-5", [c[1] for c in ai_router.candidates("aadhi", "code")])
+        self.assertNotIn("gpt-6.3-astra", [c[1] for c in ai_router.candidates("aadhi", "reasoning")])
+        auto = ai_router.candidates("auto", "analysis")
+        self.assertEqual(auto[0][0], "deepseek")  # Flash before Sonnet and Terra
+        self.assertEqual(auto[-1][0], "local")
+        ai_budget.record("deepseek", "deepseek-flash", 10_000, 10_000, "org1")
+        seen = []
+
+        def fake_stream(provider, model, sent, **kw):
+            seen.append(provider)
+            yield "ok"
+        with patch.object(ai_router.ai_providers, "stream", fake_stream):
+            ai_router.complete([{"role": "user", "content": "hi"}], mode="aadhi", task="quick", tenant="org2")
+        self.assertEqual(seen, ["openai"])
+
+    def test_provider_stream_refuses_and_records(self):
+        from services.core import ai_budget
+        ai_budget.record("deepseek", "deepseek-flash", 10_000, 10_000, "org1")
+        with self.assertRaises(ai_providers.ProviderError):
+            list(ai_providers.stream("deepseek", "deepseek-flash", [{"role": "user", "content": "hi"}], tenant="org2"))
+
+        def adapter(cfg, model, messages, **kw):
+            yield "x" * 4000
+        with patch.dict(ai_providers._ADAPTERS, {"openai": adapter}):
+            list(ai_providers.stream("openai", "gpt-6-luna", [{"role": "user", "content": "y" * 4000}], tenant="org2"))
+        self.assertGreater(ai_budget.status()["providers"]["openai"]["today_usd"], 0)
+
+
+class SpecialistLocalModelTests(unittest.TestCase):
+    def test_task_models_and_their_own_servers(self):
+        with patch.dict("os.environ", {"AADHI_AI_PROVIDER": "ollama", "AADHI_AI_BASE_URL": "http://a:1", "AADHI_AI_EXTRA_BASE_URLS": "http://b:1",
+                                       "AADHI_AI_MODEL": "qwen3:8b", "AADHI_LOCAL_CODE_MODEL": "qwen3-coder:30b",
+                                       "AADHI_LOCAL_MODEL_SERVERS": "qwen3-coder:30b=http://c:1|http://d:1",
+                                       "AADHI_DEEPSEEK_API_KEY": "", "AADHI_OPENAI_API_KEY": "", "AADHI_ANTHROPIC_API_KEY": "",
+                                       "ANTHROPIC_API_KEY": "", "AADHI_OLLAMA_API_KEY": ""}):
+            self.assertEqual(ai_router.candidates("local", "code")[0][1], "qwen3-coder:30b")
+            self.assertEqual(ai_router.candidates("local", "quick")[0][1], "qwen3:8b")
+            cfg = ai_providers.provider_config("local")
+            self.assertEqual(set(ai_providers._pool(cfg, {"model": "qwen3-coder:30b"})), {"http://c:1", "http://d:1"})
+            self.assertEqual(set(ai_providers._pool(cfg, {"model": "qwen3:8b"})), {"http://a:1", "http://b:1"})
+            self.assertEqual(len(ai_providers.local_pool_status()), 4)
