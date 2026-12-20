@@ -1,0 +1,28 @@
+name: Aadhi live smoke test
+# Exercises the desktop client against the live server every 6 hours: sign-in, chat
+# speed and context, links, uploads, search, an agent task end to end, and session
+# renewal. It fails when any step fails or the first chat token takes over 20 s.
+# Needs repository secrets AADHI_QA_EMAIL and AADHI_QA_PASSWORD (a verified QA account).
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: npm run test:live
+        env:
+          AADHI_QA_EMAIL: ${{ secrets.AADHI_QA_EMAIL }}
+          AADHI_QA_PASSWORD: ${{ secrets.AADHI_QA_PASSWORD }}
