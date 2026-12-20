@@ -206,6 +206,7 @@ class AgentActionTests(unittest.TestCase):
             self.assertEqual(done["kind"], "email")
             self.assertEqual(done["status"], "queued")  # the owner typed the address: no second approval
             self.assertEqual(done["records"][0]["to"], "mechvignesh65@gmail.com")
+            self.assertTrue(done["records"][0]["subject"].startswith("Products: 2 records from Acme ERP"), done["records"][0]["subject"])
             self.assertEqual(done["records"][0]["table"][0], {"Product Name": "Ball bearing 6204", "Price": "120.00"})
             self.assertTrue(agent_actions.run_due())
             finished = client.get(f"{base}/agent-actions/{done['id']}", headers=h).json()

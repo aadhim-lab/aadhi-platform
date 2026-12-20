@@ -222,6 +222,18 @@ def compose(text, settings=None, data=None, model_call=None, request=None):
         return fallback(text, kind, data)
 
 
+def records_email(target, rows, limit=100):
+    """Records read from a connected system, as an email. No model: it is instant and shows exactly what was read."""
+    title = re.sub(r"(?i)^(manage|list of|all|view)\s+|\s+(list|report)$", "", target["title"]).strip() or target["title"]
+    day = datetime.now(IST).strftime("%d %b %Y")
+    shown = rows[:limit]
+    paragraphs = [f"{len(rows)} {title.lower()} records read from {target['connector']} ({target['title']}) on {day}."]
+    if len(rows) > len(shown):
+        paragraphs.append(f"The first {len(shown)} are listed below.")
+    return {"subject": f"{title}: {len(rows)} records from {target['connector']}, {day}", "title": f"{title} from {target['connector']}",
+            "paragraphs": paragraphs, "table": shown, "source": target["connector"]}
+
+
 def as_text(content):
     lines = list(content.get("paragraphs") or [])
     table = content.get("table") or []
