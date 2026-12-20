@@ -501,9 +501,7 @@ def _mail_list(uid, tenant, agent, instruction, target, rows, columns, named, mo
     from . import email_delivery
     if not rows:
         raise ValueError(f"Read '{target['title']}' in {target['connector']}, but it has no records to send")
-    content = email_delivery.compose(instruction, data=rows[:60], model_call=model_call)
-    if not content.get("table"):
-        content["table"] = rows[:60]
+    content = email_delivery.records_email(target, rows)
     body = email_delivery.as_text(content)
     drafts = [{"to": address, "name": "", "subject": content["subject"], "body": body[:5000], "table": rows[:60],
                "paragraphs": content.get("paragraphs") or []} for address in named]
