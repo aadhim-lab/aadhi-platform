@@ -1419,6 +1419,10 @@ async function viewSettings(main, options) {
     !st.health.ok ? h('p', {class: 'faint small'}, st.health.error || '', ' For a local preview server use http://127.0.0.1:18080.') : null);
     if (st.signedIn) {
       card.append(h('div', {class: 'row', style: {marginTop: '14px'}}, h('span', {class: 'dot ok'}), h('b', {}, st.email)),
+        st.emailVerified === false ? h('div', {class: 'card', style: {marginTop: '12px', borderColor: 'var(--warn, #f59e0b)'}},
+          h('b', {}, 'Verify your email'), h('p', {class: 'muted small', style: {margin: '4px 0 10px'}}, 'Chat, uploads and agent tasks on Aadhi Cloud unlock once you confirm your email address. Open the link we sent you, then come back here.'),
+          h('div', {class: 'row'}, h('button', {class: 'btn sm', onclick: async () => { try { await api('workspace:resend-verification'); toast('Verification email sent', 'ok'); } catch (e) { fail(e); } }}, 'Resend email'),
+            h('button', {class: 'btn sm ghost', onclick: async () => { await refreshInfo(); go('settings', {tab: 'workspace'}); }}, 'I have verified'))) : null,
         st.tenants.length ? [h('label', {class: 'lbl'}, 'Organization'), h('select', {class: 'field', onchange: async e => { await api('workspace:set-tenant', e.target.value); await refreshInfo(); toast('Organization switched', 'ok'); }},
           st.tenants.map(t => h('option', {value: t.id, selected: t.id === st.tenantId}, `${t.name} (${t.role})`)))] : null,
         h('div', {class: 'row', style: {marginTop: '14px'}}, h('button', {class: 'btn', onclick: () => api('workspace:open-web', '/app')}, '↗ Open web workspace'),

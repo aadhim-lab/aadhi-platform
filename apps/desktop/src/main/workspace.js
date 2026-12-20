@@ -129,6 +129,8 @@ class WorkspaceClient {
     return this.status();
   }
 
+  resendVerification() { return this.request('POST', '/api/verify-email/resend', {}); }
+
   async profile() {
     this.me = await this.request('GET', '/api/me');
     return this.me;
@@ -136,7 +138,7 @@ class WorkspaceClient {
 
   status() {
     return {url: this.base, email: this.store.get('workspaceEmail'), signedIn: Boolean(this.token || this.store.getSecret('workspace.password')), remembered: Boolean(this.store.getSecret('workspace.password')),
-      tenantId: this.tenant, tenants: this.me?.tenants || []};
+      tenantId: this.tenant, tenants: this.me?.tenants || [], emailVerified: this.me ? this.me.email_verified !== false : true};
   }
 
   t(route) {

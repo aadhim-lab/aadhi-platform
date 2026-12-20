@@ -201,12 +201,13 @@ app.whenReady().then(async () => {
     'model:ollama-models': () => models.ollamaAvailable(),
 
     'workspace:status': async () => {
-      if (workspace.token && !workspace.me) { try { await workspace.profile(); } catch {} }
+      if (workspace.token && (!workspace.me || workspace.me.email_verified === false)) { try { await workspace.profile(); } catch {} }
       return {...workspace.status(), health: await workspace.health()};
     },
     'workspace:login': ({email, password, url, remember}) => workspace.login(email, password, url, remember !== false),
     'workspace:register': ({email, password, tenantName, url, remember}) => workspace.register(email, password, tenantName, url, remember !== false),
     'workspace:logout': () => workspace.logout(),
+    'workspace:resend-verification': () => workspace.resendVerification(),
     'workspace:set-tenant': id => { store.set('tenantId', id); return workspace.status(); },
     'workspace:agents': async () => {
       const [list, caps] = await Promise.all([workspace.agents(), workspace.capabilities().catch(() => ({supported: []}))]);
@@ -475,6 +476,8 @@ function truncate(value) {
 
 function friendlyModelError(error) {
   const message = String(error?.message || error);
+  if (/email_unverified|Verify your email/i.test(message)) return 'Verify your email address to use Aadhi Cloud chat and agents. Use the link we emailed you, or resend it from Settings → Workspace.';
+  if (/subscription_expired|402/.test(message)) return 'Your Aadhi plan has expired. Renew it in the web workspace to keep using Aadhi Cloud, or pick another model in Settings → AI models.';
   if (/401|invalid x-api-key|incorrect api key|authentication/i.test(message)) return 'The model provider rejected the API key. Check it in Settings → AI models.';
   if (/ECONNREFUSED|fetch failed/i.test(message)) return 'Could not reach the model. Check your connection, or that Ollama is running, then try again.';
   if (/^Aadhi 50[234]/.test(message)) return 'The Aadhi Cloud model is busy or warming up (tried 3 times). Try again in a moment, or add a Claude, OpenAI or DeepSeek key in Settings → AI models for faster answers.';
