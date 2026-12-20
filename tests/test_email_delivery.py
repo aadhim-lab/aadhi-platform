@@ -302,3 +302,10 @@ class PegTests(unittest.TestCase):
         self.assertAlmostEqual(aed["rate"], 98.8 / 1.07 / 3.6725, places=3)
         self.assertIn("peg", aed["source"])
         self.assertIn("No reference rate is published for KWD", summary)
+
+    def test_email_says_which_rates_come_from_a_peg(self):
+        def rates(method, url, **_):
+            return 200, {}, json.dumps({"rates": {"2026-12-18": {"USD": 1.07, "INR": 98.8}, "2026-12-19": {"USD": 1.07, "INR": 98.8}}}).encode()
+        content = ed.compose("Send USD and AED to INR exchange rates to a@b.com", request=rates)
+        self.assertIn("AED is worked out from its official US dollar peg (3.6725 per USD)", " ".join(content["paragraphs"]))
+        self.assertEqual(content["source"], "ECB reference rates (Frankfurter), with dollar pegs")
