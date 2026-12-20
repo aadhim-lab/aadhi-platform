@@ -61,8 +61,23 @@ flowchart LR
 | vps4 | Idle | Reserved for isolated browser and build runtimes. |
 | vps5 | Self-hosted GitHub Actions runner | Runs the [integration workflow](../.github/workflows/aadhi-integration-tests.yml) (PostgreSQL migration and restore, Compose startup, sandbox checks). |
 
-Host IP addresses and logins are kept out of this public repository. They are
-in the operators' private notes.
+### Host inventory
+
+All hosts are Hostinger VPSs running Ubuntu. Passwords, keys and tokens are never
+written here. They stay on the hosts and in the operators' private notes.
+
+| Host | Public IP | Hostinger VM | CPU / RAM | Access | Open inbound ports |
+|---|---|---|---|---|---|
+| vps1 | `69.62.81.165` | | | SSH (operators' keys) | 22, 80, 443 |
+| vps2 | `72.62.44.219` | | 8 cores / 31 GB | SSH | 22, 80, 443 (n8n). 11434 only from vps1. |
+| vps3 | `179.197.253.154` | 2115473 | 8 cores / 31 GB | SSH as root (key) or `claudeuser` | 22. 11434 only from vps1. |
+| vps4 | `72.60.83.77` | 2115474 | 8 cores / 31 GB | SSH as root (key) or `claudeuser` | No firewall yet. Nothing runs there. |
+| vps5 | `72.61.64.66` | 1148803 | 8 cores / 32 GB | SSH as root (key) or `claudeuser` | No firewall yet. Docker and Traefik template, CI runner. |
+| spare | `72.61.202.23` | | 4 cores / 16 GB | | Not part of the platform |
+
+DNS for `aadhi.io` is managed in Hostinger.
+`aadhi.io`, `aadhi.online`, `aadhi.shop` and `*.aadhi.online` point to vps1, and
+`n8n.aadhi.io` points to vps2.
 
 ### Domains and routing
 

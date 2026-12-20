@@ -24,7 +24,7 @@ MCP tools: `search_agents`, `workspace_summary`, `list_tasks`, `get_task_plans`,
 `list_custom_agents`, `get_custom_agent_run`, and with write scope
 `create_task` and `run_custom_agent`.
 
-## What runs today (vps2)
+## What runs today (vps2, `72.62.44.219`)
 
 The "Aadhi Universe" organization holds the agents' token. It is connected to
 the company's real ERP (the same connector the agents read 52 products from)

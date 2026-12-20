@@ -12,11 +12,13 @@ Ground rules:
 
 ## 1. Deploy a change to vps1
 
+Hosts and IPs are in the [host inventory](architecture.md#host-inventory).
+
 Prerequisites: the PR is merged into the live branch, CI is green, and you hold
 the deploy slot.
 
 ```sh
-ssh vps1
+ssh <deploy-user>@69.62.81.165   # vps1: a sudo-capable user in the docker group, or your ~/.ssh/config alias
 cd /opt/aadhi-platform
 git fetch origin claude/monday-demo-erp-appfactory
 git checkout -q -B deploy FETCH_HEAD          # makes sure deploy.sh itself is current
@@ -122,12 +124,12 @@ On the new server (as root):
 
 1. Install Ollama as a systemd service, with the same version and service overrides as vps2 (`systemctl cat ollama` on vps2). Bind it with `OLLAMA_HOST=0.0.0.0:11434`.
 2. Pull the same models as vps2 (`ollama list` on vps2, at least `qwen3:8b`).
-3. Firewall: `ufw default deny incoming`, `ufw allow OpenSSH`, `ufw allow from <vps1-ip> to any port 11434 proto tcp`, `ufw enable`.
-4. Check from vps1: `curl -s http://<new-server-ip>:11434/api/tags` lists the models. From any other machine the port must be refused.
+3. Firewall: `ufw default deny incoming`, `ufw allow OpenSSH`, `ufw allow from 69.62.81.165 to any port 11434 proto tcp` (vps1), `ufw enable`.
+4. Check from vps1: `curl -s http://<new-server-ip>:11434/api/tags` (for vps3: `http://179.197.253.154:11434`) lists the models. From any other machine the port must be refused.
 
 On vps1:
 
-5. Back up `platform.env`, then add or extend `AADHI_AI_EXTRA_BASE_URLS=http://<new-server-ip>:11434` (comma-separated for several servers, at most 8 in total).
+5. Back up `platform.env`, then add or extend `AADHI_AI_EXTRA_BASE_URLS=http://<new-server-ip>:11434` (today: `http://179.197.253.154:11434` for vps3) (comma-separated for several servers, at most 8 in total).
 6. `docker compose -f deploy/vps1/docker-compose.yml up -d`, then wait for `/api/ready`.
 7. Within 5 minutes the worker's warm-up loads the model on every server. Check on the new server: `curl -s 127.0.0.1:11434/api/ps` shows the model with context `16384` (the `AADHI_OLLAMA_NUM_CTX` value).
 8. Send 4 chats at once in `mode='local'` and check that both servers' Ollama logs (`journalctl -u ollama -f`) show requests.
