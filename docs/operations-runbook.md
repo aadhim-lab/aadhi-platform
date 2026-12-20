@@ -201,7 +201,11 @@ pegs.
 The API is down or restarting. Run `docker compose -f deploy/vps1/docker-compose.yml ps` and check the
 `api` logs. If a deploy just failed, [roll back](#roll-back) the application image.
 
-## 6. Backups
+## 6. Live health check
+
+The workflow [Aadhi live smoke test](../.github/workflows/aadhi-live-smoke.yml) is on `main`. It runs every 6 hours, and you can start it by hand from GitHub Actions (or `gh workflow run aadhi-live-smoke.yml --repo aadhim-lab/aadhi-platform --ref main`). It signs in with the test-only QA account (secrets `AADHI_QA_EMAIL` and `AADHI_QA_PASSWORD`). Then it checks the agents catalogue, streamed chat (it fails if the first token takes over 20 s), context, reading a link, upload, search, an agent task end to end, session renewal and sign-out. The first run on 20 Dec 2026 passed all 15 steps, with a first token in 0.9 to 1.5 s on qwen3:8b.
+
+## 7. Backups
 
 | What | Where | When |
 |---|---|---|
