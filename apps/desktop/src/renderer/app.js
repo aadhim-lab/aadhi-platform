@@ -282,7 +282,7 @@ function chatPane({conversationId, compact = false, includePage = false, onNew})
     if (message.error) body.append(h('div', {class: 'pill bad', style: {marginTop: '6px'}}, message.error));
     if (message.model) body.append(h('div', {class: 'faint small', style: {marginTop: '4px'}}, message.model));
     body.append(msgActions(() => message.content));
-    return h('div', {class: 'msg assistant'}, h('div', {class: 'avatar'}, h('img', {src: 'assets/mark-simple.png', alt: ''})), body);
+    return h('div', {class: 'msg assistant'}, h('div', {class: 'avatar'}, h('img', {src: 'assets/mark.png', alt: ''})), body);
   }
   function msgActions(getText) {
     return h('div', {class: 'msg-actions'},
@@ -523,7 +523,7 @@ async function viewBrowser(main) {
     if (!state.aiPanel) return;
     pane = chatPane({conversationId: state.browserChatId, compact: true, includePage: true, onNew: id => { state.browserChatId = id; }});
     panelHost.append(h('aside', {class: 'ai-panel'},
-      h('div', {class: 'head'}, h('img', {src: 'assets/mark-simple.png', alt: '', style: {height: '20px'}}), h('b', {}, 'Aadhi AI'), h('span', {class: 'spacer'}),
+      h('div', {class: 'head'}, h('img', {src: 'assets/mark.png', alt: '', style: {height: '20px'}}), h('b', {}, 'Aadhi AI'), h('span', {class: 'spacer'}),
         h('button', {class: 'btn sm ghost', title: 'New conversation', onclick: () => { state.browserChatId = null; renderPanel(); }}, '＋ New'),
         h('button', {class: 'tb-btn sm', title: 'Close side panel', onclick: () => { state.aiPanel = false; renderPanel(); requestAnimationFrame(syncBrowserBounds); }}, icon('close', 16))),
       h('div', {class: 'actions'}, BROWSER_ACTIONS.map(([label, text]) => h('button', {class: 'btn sm', onclick: () => askAi(text)}, label))),
@@ -571,7 +571,7 @@ async function viewBrowser(main) {
           const target = order.indexOf(t.id) + (after ? 1 : 0);
           api('browser:command', {name: 'move', input: {id, index: target, group: t.group || null}});
         }},
-        h('span', {class: 'fav'}, t.loading ? h('span', {class: 'spinner'}) : t.favicon ? h('img', {src: t.favicon, alt: '', onerror: e => e.target.replaceWith(icon('globe', 16))}) : t.url ? icon('globe', 16) : h('img', {src: 'assets/mark-simple.png', alt: ''})),
+        h('span', {class: 'fav'}, t.loading ? h('span', {class: 'spinner'}) : t.favicon ? h('img', {src: t.favicon, alt: '', onerror: e => e.target.replaceWith(icon('globe', 16))}) : t.url ? icon('globe', 16) : h('img', {src: 'assets/mark.png', alt: ''})),
         h('span', {class: 'title'}, t.title || 'New tab'),
         h('button', {class: 'x', title: 'Close tab (Ctrl+W)', 'aria-label': 'Close tab', onclick: e => { e.stopPropagation(); api('browser:command', {name: 'close', input: t.id}); }}, icon('close', 14)));
       strip.push(el);

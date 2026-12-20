@@ -197,6 +197,7 @@ struct BrowserView: View {
     @State private var pinError = ""
     @State private var retryAfter = Date.distantPast
     @State private var hasPin = BrowserParentPIN.read().0 != errSecItemNotFound
+    @State private var showTabGrid = false
 
     private func switchMode() {
         childMode.toggle()
@@ -299,18 +300,13 @@ struct BrowserView: View {
             }
             .background(BrowserTheme.toolbar)
             StatusLine(browser: tabs[selected]).id(ObjectIdentifier(tabs[selected]))
-            BrowserPage(web: tabs[selected].web).id(ObjectIdentifier(tabs[selected]))
+            ZStack {
+                BrowserPage(web: tabs[selected].web)
+                NewTabPage(browser: tabs[selected], bookmarks: { showBookmarks = true })
+            }
+            .id(ObjectIdentifier(tabs[selected]))
             BottomBar(browser: tabs[selected], tabCount: tabs.count) {
-                Menu {
-                    ForEach(tabs.indices, id: \.self) { index in
-                        Button {
-                            selected = index
-                        } label: {
-                            TabMenuLabel(browser: tabs[index], index: index, selected: selected == index)
-                        }
-                        .accessibilityIdentifier("browser-tab-\(index + 1)")
-                    }
-                } label: {
+                Button { showTabGrid = true } label: {
                     Text("\(tabs.count)")
                         .font(.system(size: 12, weight: .bold))
                         .frame(width: 22, height: 22)
@@ -349,6 +345,18 @@ struct BrowserView: View {
             }
         }
         .sheet(isPresented: $showAI) { AadhiAISheet(web: tabs[selected].web) }
+        .fullScreenCover(isPresented: $showTabGrid) {
+            TabGrid(tabs: tabs, selected: selected, select: { index in
+                selected = index
+                showTabGrid = false
+            }, close: { index in
+                selected = index
+                closeTab()
+            }, newTab: {
+                newTab()
+                showTabGrid = false
+            }, done: { showTabGrid = false })
+        }
         .sheet(isPresented: $showBookmarks) {
             NavigationStack {
                 List {
@@ -390,18 +398,133 @@ struct BrowserView: View {
     }
 }
 
-struct TabMenuLabel: View {
+/// Chrome-style New Tab page: the Aadhi mark, a search box and workspace shortcuts.
+struct NewTabPage: View {
     @ObservedObject var browser: BrowserModel
-    let index: Int
-    let selected: Bool
+    let bookmarks: () -> Void
+    @State private var query = ""
+
+    private let shortcuts: [(String, String, String?)] = [
+        ("sparkles", "Chat", "https://aadhi.online/app?open-assistant=1"),
+        ("diamond", "Agents", "https://aadhi.online/agents"),
+        ("checkmark.square", "Tasks", "https://aadhi.online/tasks"),
+        ("house", "Workspace", "https://aadhi.online/app"),
+        ("globe", "Aadhi.io", "https://aadhi.io/"),
+        ("star", "Bookmarks", nil),
+    ]
 
     var body: some View {
-        let label = "\(index + 1) · \(browser.title)"
-        if selected {
-            Label(label, systemImage: "checkmark")
-        } else {
-            Text(label)
+        if browser.web.url == nil && browser.status != "Loading…" {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Image("AadhiMark").resizable().scaledToFit().frame(width: 88, height: 88)
+                        .accessibilityLabel("Aadhi")
+                        .padding(.top, 40)
+                    Text("Aadhi").font(.custom("Inter-Regular", size: 26, relativeTo: .title).weight(.semibold))
+                        .padding(.top, 6).padding(.bottom, 22)
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField("New tab search", text: $query, prompt: Text("Search or type web address"))
+                            .accessibilityIdentifier("ntp-search")
+                            .keyboardType(.webSearch)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.go)
+                            .onSubmit { browser.navigate(query) }
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(height: 52)
+                    .background(Capsule().fill(BrowserTheme.toolbar))
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 18) {
+                        ForEach(shortcuts, id: \.1) { shortcut in
+                            Button {
+                                if let url = shortcut.2 { browser.navigate(url) } else { bookmarks() }
+                            } label: {
+                                VStack(spacing: 6) {
+                                    Image(systemName: shortcut.0).font(.system(size: 20))
+                                        .foregroundStyle(BrowserTheme.accent)
+                                        .frame(width: 52, height: 52)
+                                        .background(Circle().fill(BrowserTheme.toolbar))
+                                    Text(shortcut.1).font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
+                                        .foregroundStyle(.primary).lineLimit(1)
+                                }
+                            }
+                            .accessibilityLabel("Open \(shortcut.1)")
+                        }
+                    }
+                    .padding(.top, 28)
+                }
+                .padding(.horizontal, 20)
+            }
+            .background(BrowserTheme.frame)
         }
+    }
+}
+
+/// Chrome-style tab switcher: a grid of tab cards.
+struct TabGrid: View {
+    let tabs: [BrowserModel]
+    let selected: Int
+    let select: (Int) -> Void
+    let close: (Int) -> Void
+    let newTab: () -> Void
+    let done: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(tabs.indices, id: \.self) { index in
+                        TabCard(browser: tabs[index], current: index == selected,
+                                open: { select(index) }, close: { close(index) })
+                            .accessibilityIdentifier("browser-tab-\(index + 1)")
+                    }
+                }
+                .padding(12)
+            }
+            .background(BrowserTheme.frame)
+            .navigationTitle(tabs.count == 1 ? "1 tab" : "\(tabs.count) tabs")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(action: newTab) { Image(systemName: "plus") }
+                        .accessibilityLabel("New tab")
+                        .disabled(tabs.count >= 12)
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+struct TabCard: View {
+    @ObservedObject var browser: BrowserModel
+    let current: Bool
+    let open: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(browser.web.url == nil ? "New tab" : browser.title)
+                    .font(.custom("Inter-Regular", size: 14, relativeTo: .subheadline).weight(.medium))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Button(action: close) { Image(systemName: "xmark").font(.system(size: 12, weight: .bold)) }
+                    .accessibilityLabel("Close \(browser.title)")
+            }
+            Text(browser.web.url?.host ?? "Aadhi")
+                .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
+                .foregroundStyle(.secondary).lineLimit(1)
+            RoundedRectangle(cornerRadius: 10).fill(BrowserTheme.omnibox).frame(height: 120)
+                .overlay(Image("AadhiMark").resizable().scaledToFit().frame(width: 36).opacity(browser.web.url == nil ? 0.9 : 0.25))
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 16).fill(BrowserTheme.toolbar))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(current ? BrowserTheme.brand : .clear, lineWidth: 2))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
     }
 }
 
