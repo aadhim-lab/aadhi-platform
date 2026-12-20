@@ -193,6 +193,67 @@ def records_from(html, search=None, limit=200):
     return {"records": rows[:limit], "columns": [header[i] for i in keep], "message": f"Read {len(rows[:limit])} records"}
 
 
+AJAX_URL = (re.compile(r"""["']?ajax["']?\s*:\s*\{[^{}]*?["']?url["']?\s*:\s*(?:[A-Za-z_$.]+\s*\+\s*)?["']([^"']+)["']""", re.S),
+            re.compile(r"""["']?ajax["']?\s*:\s*(?:[A-Za-z_$.]+\s*\+\s*)?["']([^"']+)["']"""),
+            re.compile(r"""["']?sAjaxSource["']?\s*:\s*(?:[A-Za-z_$.]+\s*\+\s*)?["']([^"']+)["']"""))
+CSRF = re.compile(r"""<(?:input|meta)[^>]*name=["']([^"']*(?:csrf|token)[^"']*)["'][^>]*(?:value|content)=["']([^"']+)["']""", re.I)
+CSRF_JS = re.compile(r"""["']?((?:csrf_test_name|csrf_token|_token|csrfName|csrf))["']?\s*[:,]\s*["']([a-f0-9]{16,})["']""", re.I)
+CELL_TAGS = re.compile(r"(?s)<[^>]+>")
+
+
+def _cell(value):
+    if isinstance(value, (dict, list)):
+        return json.dumps(value)[:200]
+    return " ".join(unescape(CELL_TAGS.sub(" ", str("" if value is None else value))).split())[:200]
+
+
+def ajax_records(session, html, page_url, search=None, limit=200):
+    """Rows from the page's DataTables (or similar) AJAX source, keyed by the table header."""
+    scripts = " ".join(re.findall(r"(?is)<script[^>]*>(.*?)</script>", html))
+    source = next((m.group(1) for pattern in AJAX_URL for m in [pattern.search(scripts)] if m), None)
+    if not source or source.startswith(("http://", "https://")) and urlsplit(source).hostname != session.host:
+        return None
+    if not source.startswith(("http://", "https://", "/")):
+        base = re.search(r"""base_url\s*=\s*["']([^"']+)["']""", scripts + html)
+        source = urljoin(base.group(1) if base else session.base, source)
+    data = {"draw": "1", "start": "0", "length": str(max(1, min(500, limit))), "search[value]": search or "", "search[regex]": "false"}
+    for name, value in CSRF.findall(html) + CSRF_JS.findall(scripts):
+        data.setdefault(name, value)
+    found = tables(html, limit=1)
+    header = [h for h in (found[0]["header"] if found else [])]
+    for index, name in enumerate(header):
+        data[f"columns[{index}][data]"] = str(index)
+    payload = None
+    for method in ("POST", "GET"):
+        try:
+            status, _, _, text = session.send(method, source if method == "POST" else source + ("&" if "?" in source else "?") + urlencode(data),
+                                              data if method == "POST" else None, ajax=True)
+        except WebAppError:
+            continue
+        try:
+            payload = json.loads(text.strip())
+        except ValueError:
+            continue
+        if status < 400:
+            break
+    if not isinstance(payload, (dict, list)):
+        return None
+    rows = payload if isinstance(payload, list) else next((payload[k] for k in ("data", "aaData", "rows", "records", "items") if isinstance(payload.get(k), list)), [])
+    records = []
+    for row in rows[:limit]:
+        if isinstance(row, list):
+            record = {(header[i] if i < len(header) and header[i] else f"Column {i + 1}"): _cell(v) for i, v in enumerate(row)}
+        elif isinstance(row, dict):
+            record = {str(k)[:80]: _cell(v) for k, v in row.items()}
+        else:
+            continue
+        record = {k: v for k, v in record.items() if not ACTION_COLUMN.match(k.strip())}
+        if record and (not search or search.lower() in " ".join(record.values()).lower()):
+            records.append(record)
+    columns = list(dict.fromkeys(k for r in records for k in r))
+    return {"records": records, "columns": columns, "message": f"Read {len(records)} records"}
+
+
 # ---------------------------------------------------------------- HTTP session
 
 class Session:
@@ -439,7 +500,14 @@ def call(base_url, username, password, tool, arguments, request=None):
         status, url, _, html = session.send("GET", tool["list"]["page"])
         if status >= 400:
             return {"status": status, "records": [], "message": f"The page returned HTTP {status}"}, True
-        return {"status": status, **records_from(html, arguments.get("search"), int(arguments.get("limit") or 200))}, False
+        limit = int(arguments.get("limit") or 200)
+        result = records_from(html, arguments.get("search"), limit)
+        if not result["records"]:
+            # Many ERPs draw the table in the browser from an AJAX endpoint (DataTables); read that instead.
+            loaded = ajax_records(session, html, url, arguments.get("search"), limit)
+            if loaded is not None:
+                result = loaded
+        return {"status": status, **result}, False
     spec = tool["form"]
     status, page_url, _, html = session.send("GET", spec["page"])
     page = parse(html)

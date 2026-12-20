@@ -30,6 +30,8 @@ const GOALS = [
   'Propose an architecture for a dealer portal connected to our ERP',
 ];
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+// Schedules run in India time, so show their times in IST whatever the browser's zone is.
+const istTime = seconds => new Date(seconds * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata'}) + ' IST';
 const FILTERS = [['', 'All'], ['requires_review', 'Needs approval'], ['scheduled', 'Scheduled'], ['active', 'Running'], ['succeeded', 'Done'], ['failed', 'Failed'], ['draft', 'Drafts']];
 
 export function SchedulePicker({value, onChange}) {
@@ -126,7 +128,7 @@ function TaskDetail({id, tenant, canRun, agentName, onChanged, onClose}) {
     {item.schedules.length > 0 && <>
       <h3 className="tk-sub">Schedules</h3>
       <ul className="ax-list">{item.schedules.map(s => <li key={s.id} className="ax-history"><span><strong>{s.description}</strong>
-        <small>{s.paused ? 'Paused' : 'Next run ' + new Date(s.next_at * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'})}{s.run_count ? ` · ran ${s.run_count} times` : ''}</small></span>
+        <small>{s.paused ? 'Paused' : 'Next run ' + istTime(s.next_at)}{s.run_count ? ` · ran ${s.run_count} times` : ''}</small></span>
         {canRun && <span className="ax-row">
           <button type="button" onClick={() => scheduleAction(s, 'run')} disabled={Boolean(busy)}>Run now</button>
           <button type="button" onClick={() => scheduleAction(s, s.paused ? 'resume' : 'pause')} disabled={Boolean(busy)}>{s.paused ? 'Resume' : 'Pause'}</button>
@@ -260,10 +262,10 @@ export function Tasks() {
       </div>}
     </section>
 
-    <div className="ax-columns">
+    <div className="ax-columns tk-columns">
       <section className="ax-panel" aria-labelledby="task-list">
         <div className="ax-panel-head"><h2 id="task-list">Your tasks</h2><p>Select a task to see its plan, results and schedules.</p></div>
-        <div className="mk-chips" role="group" aria-label="Filter tasks">{FILTERS.map(([k, l]) => <button key={k || 'all'} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+        <div className="mk-chips tk-filters" role="group" aria-label="Filter tasks">{FILTERS.map(([k, l]) => <button key={k || 'all'} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
           {l}{k && k !== 'active' && counts[k] ? ` (${counts[k]})` : ''}</button>)}</div>
         {!tasks.data ? <p className="erp-muted">Loading tasks…</p> : !list.length ? <Empty title={filter ? 'No tasks here' : 'No tasks yet'}>Describe a goal above to create the first one.</Empty> :
           <ul className="ax-list tk-list">{list.slice(0, 40).map(t => <li key={t.id}>
@@ -280,7 +282,7 @@ export function Tasks() {
         {!(schedules.data || []).length ? <Empty title="No schedules">Approve a plan and choose “Approve and schedule”.</Empty> :
           <ul className="ax-list">{schedules.data.map(s => <li key={s.id} className="ax-history">
             <span><strong>{s.description || 'Recurring'}</strong>
-              <small>{s.job_description ? s.job_description.slice(0, 90) + ' · ' : ''}{s.paused ? 'Paused' : 'Next ' + new Date(s.next_at * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'})}</small></span>
+              <small>{s.job_description ? s.job_description.slice(0, 90) + ' · ' : ''}{s.paused ? 'Paused' : 'Next ' + istTime(s.next_at)}</small></span>
             <span className="ax-row">{s.last_status && <Status value={s.last_status} />}{s.job_id && <button type="button" className="ax-link" onClick={() => openTask(s.job_id)}>Open</button>}</span>
           </li>)}</ul>}
       </section>

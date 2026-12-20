@@ -35,6 +35,7 @@ async def lifespan(app):
     agent_actions.initialize()
     agent_hosts.initialize()
     mailer.initialize()
+    from . import email_delivery; email_delivery.initialize()
     accounts.initialize()
     billing.initialize()
     yield
@@ -124,6 +125,13 @@ async def account_guard(request, call_next):
 
 @app.middleware("http")
 async def security_headers(request, call_next):
+    if not agent_hosts.enabled() and agent_hosts.public_url():
+        label = _agent_host(request)
+        if label:
+            # Agent subdomains are retired: send old bookmarks to the agent's page in the workspace.
+            found = agent_hosts.resolve(label)
+            target = agent_hosts.public_url() + (found["path"] if found else "/workspace")
+            return RedirectResponse(target, status_code=301)
     slug = _site_host(request)
     if slug and agent_hosts.label_in_use(slug):
         slug = None  # an agent address: served by the workspace itself
