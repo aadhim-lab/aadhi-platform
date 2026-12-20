@@ -122,8 +122,41 @@ def expert(agent,task):
         model=model_for(None)
     except Exception:
         model=None
-    text=generate([{"role":"system","content":_expert_prompt(agent)},{"role":"user","content":task}],model,timeout=float(os.environ.get("AADHI_AGENT_TIMEOUT","240")),max_tokens=8000)
-    return {"output":text.split("</think>")[-1].strip(),"format":"markdown","agent":agent["name"]}
+    messages=[{"role":"system","content":_expert_prompt(agent)},{"role":"user","content":task}]
+    timeout=float(os.environ.get("AADHI_AGENT_TIMEOUT","240"))
+    text=_answer_text(generate(messages,model,timeout=timeout,max_tokens=8000))
+    if not text:
+        # A reasoning model can spend its whole budget thinking and answer nothing: ask again without thinking.
+        _log.info("Empty answer from the model; retrying without thinking")
+        text=_answer_text(generate(messages,model,timeout=timeout,max_tokens=8000,think=False))
+    if not text:
+        raise ValueError("The AI model returned an empty answer. The run will be retried.")
+    return {"output":text,"format":"markdown","agent":agent["name"]}
+
+def _answer_text(text):
+    """The answer without any reasoning block ("<think>...</think>"), or "" when there is none."""
+    text=str(text or "")
+    if "<think>" in text and "</think>" not in text:
+        return ""  # cut off while still thinking
+    return text.split("</think>")[-1].strip()
+
+def _require_output(result):
+    """A step that succeeds must have produced something: an empty result is a failure, retried like any other."""
+    def meaningful(value):
+        if isinstance(value,str):
+            return bool(value.strip())
+        if isinstance(value,(list,dict)):
+            return bool(value)
+        return value is not None
+    labels={"format","agent","source","model","next_action"}
+    if isinstance(result,dict):
+        empty=not any(meaningful(v) for k,v in result.items() if k not in labels)
+    else:
+        empty=not meaningful(result)
+    if empty or (isinstance(result,dict) and "output" in result and not meaningful(result["output"])
+                 and not any(meaningful(result.get(k)) for k in ("structured","data","records","items","table","delivered","files"))):
+        raise ValueError("The agent returned an empty result. The run will be retried.")
+    return result
 
 def _structured_or_expert(agent_id,handler):
     """Structured agents take JSON; plain-language requests get an expert answer and, for
@@ -257,7 +290,7 @@ def run_once(registry=None):
         model_scope=use_tenant(row["tenant_id"])
         run_scope=current_run.set(_run_context(row))
         try:
-            result=registry.execute_step(resolve_task(body,row["step"],previous),row["step"])
+            result=_require_output(registry.execute_step(resolve_task(body,row["step"],previous),row["step"]))
         finally:
             current_tenant.reset(scope)
             _tenant.reset(model_scope)
