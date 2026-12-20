@@ -282,3 +282,30 @@ class WarmLocalModelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeepAliveTests(unittest.TestCase):
+    def test_comments_while_waiting_then_chunks(self):
+        import time as _time
+        from services.core import ai_compat
+
+        def slow():
+            _time.sleep(0.25)
+            yield "data: 1\n\n"
+            yield "data: [DONE]\n\n"
+        out = list(ai_compat.with_keepalive(slow(), interval=0.05))
+        self.assertGreaterEqual(out.count(": keep-alive\n\n"), 2)
+        self.assertEqual([o for o in out if o.startswith("data:")], ["data: 1\n\n", "data: [DONE]\n\n"])
+
+    def test_errors_reach_the_consumer(self):
+        from services.core import ai_compat
+
+        def broken():
+            yield "data: 1\n\n"
+            raise RuntimeError("boom")
+        with self.assertRaises(RuntimeError):
+            list(ai_compat.with_keepalive(broken(), interval=0.05))
+
+    def test_local_agent_calls_get_a_long_timeout(self):
+        from services.core import ai_compat
+        self.assertGreaterEqual(ai_compat._timeout("local"), 900)
