@@ -13,6 +13,8 @@ Endpoints and keys come only from server configuration, never from customers.
 """
 import json
 import os
+import threading
+from contextlib import contextmanager
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
@@ -59,7 +61,9 @@ def provider_config(name):
             return None
         if _env("AADHI_AI_PROVIDER", "ollama") != "ollama":
             return None
-        return {"name": name, "base": _env("AADHI_AI_BASE_URL", "http://127.0.0.1:11434")}
+        base = _env("AADHI_AI_BASE_URL", "http://127.0.0.1:11434")
+        extra = [b.strip() for b in _env("AADHI_AI_EXTRA_BASE_URLS").split(",") if b.strip()]
+        return {"name": name, "base": base, "pool": list(dict.fromkeys([base] + extra))[:8]}
     return None
 
 
@@ -246,22 +250,68 @@ def local_options():
         return {}
 
 
+# Several Aadhi-hosted Ollama servers (AADHI_AI_BASE_URL plus AADHI_AI_EXTRA_BASE_URLS) share the load:
+# each request goes to the server with the fewest requests in flight, and moves to the next server
+# when one cannot be reached. A CPU server answers one request at a time, so each server added
+# roughly doubles how many people the local model can serve at once.
+_busy_lock = threading.Lock()
+_busy = {}
+
+
+def _pool(cfg):
+    bases = cfg.get("pool") or [cfg["base"]]
+    with _busy_lock:
+        return sorted(bases, key=lambda b: _busy.get(b, 0))
+
+
+@contextmanager
+def _local_open(cfg, path, payload, timeout):
+    """POST to the least busy local Ollama server, failing over on connection errors."""
+    errors = []
+    for base in _pool(cfg):
+        url = _check_endpoint(base, https_only=False) + path
+        try:
+            response = _post(url, payload, {}, timeout)
+        except ProviderError as exc:
+            if exc.status is None:  # unreachable: try the next server
+                errors.append(f"{base}: {exc}")
+                continue
+            raise
+        with _busy_lock:
+            _busy[base] = _busy.get(base, 0) + 1
+        try:
+            with response:
+                yield response
+        finally:
+            with _busy_lock:
+                _busy[base] -= 1
+        return
+    raise ProviderError("No local model server reachable: " + " | ".join(errors)[:600])
+
+
+def local_pool_status():
+    cfg = provider_config("local")
+    if not cfg:
+        return []
+    with _busy_lock:
+        return [{"server": i, "in_flight": _busy.get(b, 0)} for i, b in enumerate(cfg.get("pool") or [cfg["base"]])]
+
+
 def warm_local(model, *, timeout=300):
-    """Load ``model`` on the private Ollama server without generating anything (keeps the first chat fast)."""
+    """Load ``model`` on every private Ollama server without generating anything (keeps the first chat fast)."""
     cfg = provider_config("local")
     if not cfg:
         return False
-    base = _check_endpoint(cfg["base"], https_only=False)
     payload = {"model": model, "messages": [], "keep_alive": ollama_keep_alive(), "options": local_options()}
-    with _post(base + "/api/chat", payload, {}, timeout) as response:
-        response.read(100_000)
+    for base in cfg.get("pool") or [cfg["base"]]:
+        with _post(_check_endpoint(base, https_only=False) + "/api/chat", payload, {}, timeout) as response:
+            response.read(100_000)
     return True
 
 
 def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, meta=None, options=None):
     """Ollama ``/api/chat``: the private server (``local``) or Ollama Cloud (``ollama_cloud``, HTTPS + key)."""
     cloud = cfg.get("name") == "ollama_cloud"
-    base = _check_endpoint(cfg["base"], https_only=cloud)
     system, convo = _split_system(messages)
     if images:
         convo[-1] = {**convo[-1], "images": [i["data"] for i in images]}
@@ -274,8 +324,11 @@ def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, 
         think = _env("AADHI_OLLAMA_THINK", "false")
         if think in ("true", "false"):
             payload["think"] = think == "true"
-    headers = {"Authorization": "Bearer " + cfg["key"]} if cloud else {}
-    with _post(base + "/api/chat", payload, headers, timeout) as response:
+    if cloud:
+        opened = _post(_check_endpoint(cfg["base"], https_only=True) + "/api/chat", payload, {"Authorization": "Bearer " + cfg["key"]}, timeout)
+    else:
+        opened = _local_open(cfg, "/api/chat", payload, timeout)
+    with opened as response:
         for raw in response:
             line = raw.decode("utf-8", "replace").strip()
             if not line:
@@ -358,7 +411,6 @@ def chat_completion(provider, model, body, *, timeout=60):
 def _local_chat_completion(cfg, model, body, timeout):
     """Tool calling on the private Ollama server through its native /api/chat, so the request shares
     the context size and keep-alive of every other local request (no model reload)."""
-    base = _check_endpoint(cfg["base"], https_only=False)
     messages = []
     for m in body.get("messages") or []:
         m = dict(m)
@@ -390,7 +442,7 @@ def _local_chat_completion(cfg, model, body, timeout):
     think = _env("AADHI_OLLAMA_THINK", "false")
     if think in ("true", "false"):
         payload["think"] = think == "true"
-    with _post(base + "/api/chat", payload, {}, timeout) as response:
+    with _local_open(cfg, "/api/chat", payload, timeout) as response:
         raw = response.read(4_000_001)
     try:
         result = json.loads(raw)

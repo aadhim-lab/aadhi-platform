@@ -309,3 +309,33 @@ class KeepAliveTests(unittest.TestCase):
     def test_local_agent_calls_get_a_long_timeout(self):
         from services.core import ai_compat
         self.assertGreaterEqual(ai_compat._timeout("local"), 900)
+
+
+class LocalPoolTests(unittest.TestCase):
+    """Several Aadhi-hosted Ollama servers share the load and cover for each other."""
+
+    def setUp(self):
+        self.a, self.b = FakeProviders(), FakeProviders()
+        self.addCleanup(self.a.close)
+        self.addCleanup(self.b.close)
+
+    def _env(self, primary, extra):
+        return patch.dict("os.environ", {"AADHI_AI_PROVIDER": "ollama", "AADHI_AI_BASE_URL": primary, "AADHI_AI_EXTRA_BASE_URLS": extra,
+                                         "AADHI_AI_MODEL": "fixture", "AADHI_OLLAMA_NUM_CTX": "16384"})
+
+    def test_fails_over_to_a_reachable_server(self):
+        with self._env("http://127.0.0.1:9", self.b.base):
+            text = "".join(ai_providers.stream("local", "fixture", [{"role": "user", "content": "hi"}], timeout=5))
+        self.assertEqual(text, "Local answer")
+        self.assertEqual(len(self.b.requests), 1)
+
+    def test_busy_server_is_skipped_and_warmup_covers_all(self):
+        with self._env(self.a.base, self.b.base):
+            first = ai_providers.stream("local", "fixture", [{"role": "user", "content": "one"}], timeout=5)
+            next(first)  # request 1 is still streaming on server A
+            "".join(ai_providers.stream("local", "fixture", [{"role": "user", "content": "two"}], timeout=5))
+            list(first)
+            self.assertEqual([len(self.a.requests), len(self.b.requests)], [1, 1])
+            self.assertTrue(all(s["in_flight"] == 0 for s in ai_providers.local_pool_status()))
+            ai_providers.warm_local("fixture")
+        self.assertEqual([len(self.a.requests), len(self.b.requests)], [2, 2])
