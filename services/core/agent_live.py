@@ -16,7 +16,7 @@ from . import connector_http
 MAX_URLS = 10
 URL = re.compile(r"\b((?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/[^\s,;)\"']*)?)", re.I)
 CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "JPY", "AUD", "CAD", "CHF", "CNY", "HKD", "SAR", "MYR", "THB", "NZD", "SEK", "ZAR"]
-FX_API = "https://api.frankfurter.app"
+FX_API = "https://api.frankfurter.dev/v1"  # api.frankfurter.app now redirects here
 
 TEMPLATES = {
     "web_monitor": {
@@ -215,7 +215,13 @@ def web_monitor_run(settings, as_of, previous=None, request=None):
 def _rates(path, request=None):
     import json
     request = request or connector_http.request
-    status, _, body = request("GET", FX_API + path, headers={"Accept": "application/json", "User-Agent": "AadhiCurrencyWatch/1.0"}, timeout=15)
+    url = FX_API + path
+    for _ in range(3):  # follow a moved service (301/302/307/308) instead of failing
+        status, headers, body = request("GET", url, headers={"Accept": "application/json", "User-Agent": "AadhiCurrencyWatch/1.0"}, timeout=15)
+        if status in (301, 302, 303, 307, 308) and headers.get("location", "").startswith("https://"):
+            url = headers["location"]
+            continue
+        break
     if status != 200:
         raise RuntimeError(f"rate service answered HTTP {status}")
     return json.loads(body.decode())
@@ -228,7 +234,7 @@ def fx_watch_run(settings, as_of, request=None):
     symbols = ",".join(currencies + [base])
     try:
         start = (as_of - timedelta(days=7)).isoformat()
-        series = _rates(f"/{start}..?from=EUR&to={symbols}", request)
+        series = _rates(f"/{start}..?base=EUR&symbols={symbols}", request)
     except Exception as error:  # noqa: BLE001
         return (f"Could not read live rates ({str(error)[:120]}). The agent will try again on its next run.", [],
                 {"error": str(error)[:200]})
