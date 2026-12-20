@@ -137,6 +137,7 @@ Set in the API and worker environment file (never in code):
 | `AADHI_<PROVIDER>_EXTRA_MODELS` | Comma-separated extra model ids users may pick with `provider:model`. |
 | `AADHI_AI_BASE_URL`, `AADHI_AI_MODEL` | Private Ollama route and model (the `local` provider). |
 | `AADHI_OLLAMA_KEEP_ALIVE` | Default `-1` (keep loaded). |
+| `AADHI_LOCAL_SOURCE_CHARS` | Total characters of fetched pages, files and search results sent to the Aadhi-hosted CPU model (default 12000, about 3,000 tokens; each source gets an equal share). Cloud models get the full text. |
 | `AADHI_AI_EXTRA_BASE_URLS` | More Aadhi-hosted Ollama servers (comma-separated) running the same local models. Each request goes to the server with the fewest requests in flight and fails over when one is unreachable; warm-up loads every server. A CPU server answers one request at a time, so each server adds capacity. |
 | `AADHI_OLLAMA_NUM_CTX` | Context size sent with every local request (chat, agents, App Builder, warm-up). One value for all, because Ollama reloads the model when it changes. |
 | `AADHI_OLLAMA_WARM_SECONDS` | The worker re-loads the local model(s) this often if Ollama dropped them (default 240; `0` turns it off). |

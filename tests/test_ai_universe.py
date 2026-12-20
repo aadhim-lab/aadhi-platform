@@ -339,3 +339,18 @@ class LocalPoolTests(unittest.TestCase):
             self.assertTrue(all(s["in_flight"] == 0 for s in ai_providers.local_pool_status()))
             ai_providers.warm_local("fixture")
         self.assertEqual([len(self.a.requests), len(self.b.requests)], [2, 2])
+
+
+class LocalPromptBudgetTests(unittest.TestCase):
+    def test_sources_are_shortened_for_the_local_model_only(self):
+        block = "Sources for this question (numbered for citations):\n\n" + "\n\n".join(
+            f'<source n="{i}" title="t{i}" origin="u{i}">\n' + ("word " * 5000) + "\n</source>" for i in (1, 2, 3))
+        messages = [{"role": "system", "content": "You are Aadhi."}, {"role": "system", "content": block}, {"role": "user", "content": "summarise"}]
+        with patch.dict("os.environ", {"AADHI_LOCAL_SOURCE_CHARS": "6000"}):
+            fitted = ai_router.fit_local(messages)
+        short = fitted[1]["content"]
+        self.assertLess(len(short), 7000)
+        self.assertEqual(short.count("</source>"), 3)  # every source keeps a share
+        self.assertIn("shortened", short)
+        self.assertEqual(fitted[2], messages[2])
+        self.assertEqual(messages[1]["content"], block)  # the caller's copy (used for cloud models) is unchanged
