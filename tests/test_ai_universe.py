@@ -211,11 +211,73 @@ class ToolCallingTests(CompatApiTests):
             return R()
         with patch.object(ai_providers, "_post", fake_post), patch.dict("os.environ", {"AADHI_OPENAI_API_KEY": "k", "AADHI_OPENAI_BASE_URL": "https://api.openai.com/v1"}):
             ai_providers.chat_completion("openai", "gpt", {"messages": [], "max_tokens": 5})
-            ai_providers.chat_completion("local", "fixture", {"messages": []})
         self.assertEqual(captured[0][0], "https://api.openai.com/v1/chat/completions")
         self.assertEqual(captured[0][1]["max_completion_tokens"], 5)
-        self.assertEqual(captured[1][0], self.fake.base + "/v1/chat/completions")
-        self.assertEqual(captured[1][2], {})
+
+
+
+
+class WarmLocalModelTests(unittest.TestCase):
+    """The local model must not reload between chat, agents and App Builder (CPU reloads take a minute)."""
+
+    def setUp(self):
+        env = patch.dict("os.environ", {"AADHI_AI_PROVIDER": "ollama", "AADHI_AI_BASE_URL": "http://127.0.0.1:1", "AADHI_AI_MODEL": "qwen3:8b",
+                                        "AADHI_OLLAMA_NUM_CTX": "16384", "AADHI_OLLAMA_KEEP_ALIVE": "-1", "AADHI_OLLAMA_API_KEY": ""})
+        env.start()
+        self.addCleanup(env.stop)
+        self.calls = []
+
+    def _post(self, reply):
+        outer = self
+
+        class R:
+            def __init__(self, body):
+                self.lines = [body]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def __iter__(self):
+                return iter(self.lines)
+
+            def read(self, n):
+                return self.lines[0]
+
+        def fake(url, payload, headers, timeout):
+            outer.calls.append((url, payload))
+            return R(json.dumps(reply).encode())
+        return patch.object(ai_providers, "_post", fake)
+
+    def test_chat_and_warmup_share_context_and_keep_alive(self):
+        with self._post({"message": {"content": "hi"}, "done": True}):
+            list(ai_providers.stream("local", "qwen3:8b", [{"role": "user", "content": "hello"}]))
+            self.assertTrue(ai_providers.warm_local("qwen3:8b"))
+        for url, payload in self.calls:
+            self.assertEqual(url, "http://127.0.0.1:1/api/chat")
+            self.assertEqual(payload["options"]["num_ctx"], 16384)
+            self.assertEqual(payload["keep_alive"], -1)
+        self.assertEqual(self.calls[1][1]["messages"], [])
+
+    def test_local_tool_calls_use_native_api_and_openai_shape(self):
+        reply = {"message": {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "list_products", "arguments": {"limit": 5}}}]},
+                 "done": True, "prompt_eval_count": 30, "eval_count": 7}
+        history = [{"role": "user", "content": "products?"},
+                   {"role": "assistant", "content": None, "tool_calls": [{"id": "c0", "type": "function", "function": {"name": "list_products", "arguments": "{\"limit\": 2}"}}]},
+                   {"role": "tool", "tool_call_id": "c0", "content": "[]"}]
+        with self._post(reply):
+            result = ai_providers.chat_completion("local", "qwen3:8b", {"messages": history, "tools": [{"type": "function"}], "max_tokens": 100})
+        url, payload = self.calls[0]
+        self.assertEqual(url, "http://127.0.0.1:1/api/chat")
+        self.assertEqual(payload["options"], {"num_ctx": 16384, "num_predict": 100})
+        self.assertEqual(payload["messages"][1]["tool_calls"][0]["function"]["arguments"], {"limit": 2})
+        message = result["choices"][0]["message"]
+        self.assertEqual(result["choices"][0]["finish_reason"], "tool_calls")
+        self.assertEqual(message["tool_calls"][0]["function"], {"name": "list_products", "arguments": "{\"limit\": 5}"})
+        self.assertTrue(message["tool_calls"][0]["id"])
+        self.assertEqual(result["usage"]["total_tokens"], 37)
 
 
 if __name__ == "__main__":

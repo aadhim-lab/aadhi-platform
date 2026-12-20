@@ -233,6 +233,31 @@ def ollama_keep_alive():
         return raw
 
 
+def local_options():
+    """Ollama options every request to the Aadhi-hosted model shares.
+
+    Ollama reloads a model whenever ``num_ctx`` changes between requests, which takes a minute or
+    more on CPU. Chat, agents and App Builder therefore all send the same context size.
+    """
+    raw = _env("AADHI_OLLAMA_NUM_CTX")
+    try:
+        return {"num_ctx": max(2048, min(int(raw), 131072))} if raw else {}
+    except ValueError:
+        return {}
+
+
+def warm_local(model, *, timeout=300):
+    """Load ``model`` on the private Ollama server without generating anything (keeps the first chat fast)."""
+    cfg = provider_config("local")
+    if not cfg:
+        return False
+    base = _check_endpoint(cfg["base"], https_only=False)
+    payload = {"model": model, "messages": [], "keep_alive": ollama_keep_alive(), "options": local_options()}
+    with _post(base + "/api/chat", payload, {}, timeout) as response:
+        response.read(100_000)
+    return True
+
+
 def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, meta=None, options=None):
     """Ollama ``/api/chat``: the private server (``local``) or Ollama Cloud (``ollama_cloud``, HTTPS + key)."""
     cloud = cfg.get("name") == "ollama_cloud"
@@ -242,7 +267,7 @@ def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, 
         convo[-1] = {**convo[-1], "images": [i["data"] for i in images]}
     payload = {"model": model, "stream": True,
                "messages": ([{"role": "system", "content": system}] if system else []) + convo,
-               "options": {"num_predict": max_tokens, **(options or {})}}
+               "options": {"num_predict": max_tokens, **({} if cloud else local_options()), **(options or {})}}
     if not cloud:
         # Cloud models are always loaded and choose their own thinking behaviour.
         payload["keep_alive"] = ollama_keep_alive()
@@ -310,6 +335,8 @@ def chat_completion(provider, model, body, *, timeout=60):
     cfg = provider_config(provider)
     if not cfg:
         raise ProviderError(f"{provider} is not configured", retryable=True)
+    if provider == "local":
+        return _local_chat_completion(cfg, model, body, timeout)
     payload = {**body, "model": model, "stream": False}
     if provider == "openai" and "max_tokens" in payload:
         payload["max_completion_tokens"] = payload.pop("max_tokens")
@@ -326,3 +353,64 @@ def chat_completion(provider, model, body, *, timeout=60):
     if not isinstance(message, dict) or not (message.get("content") or message.get("tool_calls")):
         raise ProviderError("Empty model response")
     return result
+
+
+def _local_chat_completion(cfg, model, body, timeout):
+    """Tool calling on the private Ollama server through its native /api/chat, so the request shares
+    the context size and keep-alive of every other local request (no model reload)."""
+    base = _check_endpoint(cfg["base"], https_only=False)
+    messages = []
+    for m in body.get("messages") or []:
+        m = dict(m)
+        if isinstance(m.get("content"), list):
+            m["content"] = "\n".join(p.get("text", "") for p in m["content"] if isinstance(p, dict))
+        if m.get("content") is None:
+            m["content"] = ""
+        if m.get("tool_calls"):
+            calls = []
+            for call in m["tool_calls"]:
+                fn = dict(call.get("function") or {})
+                if isinstance(fn.get("arguments"), str):
+                    try:
+                        fn["arguments"] = json.loads(fn["arguments"] or "{}")
+                    except ValueError:
+                        fn["arguments"] = {}
+                calls.append({"function": fn})
+            m["tool_calls"] = calls
+        messages.append(m)
+    options = {**local_options()}
+    if body.get("max_tokens"):
+        options["num_predict"] = body["max_tokens"]
+    for key in ("temperature", "top_p", "seed", "stop"):
+        if key in body:
+            options[key] = body[key]
+    payload = {"model": model, "messages": messages, "stream": False, "keep_alive": ollama_keep_alive(), "options": options}
+    if body.get("tools"):
+        payload["tools"] = body["tools"]
+    think = _env("AADHI_OLLAMA_THINK", "false")
+    if think in ("true", "false"):
+        payload["think"] = think == "true"
+    with _post(base + "/api/chat", payload, {}, timeout) as response:
+        raw = response.read(4_000_001)
+    try:
+        result = json.loads(raw)
+        message = result["message"]
+    except (ValueError, KeyError, TypeError):
+        raise ProviderError("Invalid model response") from None
+    if result.get("error"):
+        raise ProviderError(f"Ollama error: {str(result['error'])[:300]}")
+    out = {"role": "assistant", "content": message.get("content") or None}
+    calls = []
+    for index, call in enumerate(message.get("tool_calls") or []):
+        fn = call.get("function") or {}
+        args = fn.get("arguments")
+        calls.append({"id": call.get("id") or f"call_{index}_{abs(hash(json.dumps(fn, sort_keys=True, default=str))) % 10**8}",
+                      "type": "function",
+                      "function": {"name": fn.get("name", ""), "arguments": args if isinstance(args, str) else json.dumps(args or {})}})
+    if calls:
+        out["tool_calls"] = calls
+    if not (out["content"] or calls):
+        raise ProviderError("Empty model response")
+    prompt, completion = result.get("prompt_eval_count", 0), result.get("eval_count", 0)
+    return {"choices": [{"message": out, "finish_reason": "tool_calls" if calls else ("length" if result.get("done_reason") == "length" else "stop")}],
+            "usage": {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}}
