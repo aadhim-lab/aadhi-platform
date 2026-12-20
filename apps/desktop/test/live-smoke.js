@@ -8,6 +8,15 @@ const store = {get: k => mem[k], set: (k, v) => { mem[k] = v; }, getSecret: k =>
 const ws = new WorkspaceClient(store);
 ws.canRemember = () => true;
 const t0 = () => Date.now();
+// A run's per-step output: the API returns it in `results`, as a JSON list (sometimes as text).
+// A run that "succeeds" without producing anything fails the check.
+function stepResults(r) {
+  let results = r.results;
+  if (typeof results === 'string') { try { results = JSON.parse(results); } catch { throw new Error('run results are not JSON'); } }
+  const empty = v => v == null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
+  if (!Array.isArray(results) || !results.length || results.every(empty)) throw new Error('run succeeded but returned no result');
+  return results;
+}
 const out = [];
 async function step(name, fn) {
   const s = t0();
@@ -59,7 +68,10 @@ async function step(name, fn) {
     for (let i = 0; i < 40; i++) {
       const runs = await ws.runs();
       const r = (runs.items || runs).find(x => x.id === id);
-      if (r && ['succeeded', 'completed', 'failed', 'cancelled'].includes(r.status)) { if (r.status === 'failed') throw new Error('run failed: ' + JSON.stringify(r).slice(0, 300)); return {status: r.status, output: JSON.stringify(r.output || r.result || {}).slice(0, 200)}; }
+      if (r && ['succeeded', 'completed', 'failed', 'cancelled'].includes(r.status)) {
+        if (r.status !== 'succeeded' && r.status !== 'completed') throw new Error('run ' + r.status + ': ' + JSON.stringify(r).slice(0, 300));
+        return {status: r.status, output: JSON.stringify(stepResults(r)).slice(0, 200)};
+      }
       await new Promise(res => setTimeout(res, 3000));
     }
     throw new Error('run did not finish in 2 minutes');
