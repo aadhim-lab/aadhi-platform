@@ -261,13 +261,11 @@ def _web_app(approved_blueprint, kind, model_call, checkpoint):
               "index.html, styles.css and app.js. " + brief + " " + DESIGN_RULES + " You write one file per answer. Output only "
               "that file's full content: no Markdown fences, no file markers and no commentary.")
     files = checkpoint.state.setdefault("files", {})
-    for number, (name, instruction) in enumerate(WEB_STEPS, 1):
-        if name in files:
-            continue
-        _progress(checkpoint, f"Writing {name} ({number} of {len(WEB_STEPS)})")
+
+    def write(name, instruction, number):
         context = "" if name == "index.html" else "\n\nMarkup outline of index.html (tag#id.class attributes):\n" + html_outline(files["index.html"])
 
-        def step(name=name, instruction=instruction, context=context):
+        def step():
             body = _single_file(model_call([
                 {"role": "system", "content": system},
                 {"role": "user", "content": "Approved blueprint:\n" + json.dumps(approved_blueprint, ensure_ascii=False) + context + "\n\n" + instruction},
@@ -275,8 +273,30 @@ def _web_app(approved_blueprint, kind, model_call, checkpoint):
             if name == "index.html" and "<" not in body:
                 raise ValueError("index.html has no markup")
             return body
-        files[name] = _stepping(checkpoint, "web:" + name, lambda: _retry(step))
+        return _stepping(checkpoint, "web:" + name, lambda: _retry(step))
+
+    first, rest = WEB_STEPS[0], [s for s in WEB_STEPS[1:] if s[0] not in files]
+    if first[0] not in files:
+        _progress(checkpoint, f"Writing {first[0]} (1 of {len(WEB_STEPS)})")
+        files[first[0]] = write(first[0], first[1], 1)
         checkpoint.save()
+    if rest:
+        # styles.css and app.js depend only on the markup: write them at the same time
+        # (on separate model servers when several are pooled).
+        _progress(checkpoint, "Writing " + " and ".join(n for n, _ in rest) + f" ({len(WEB_STEPS) - len(rest) + 1}-{len(WEB_STEPS)} of {len(WEB_STEPS)})")
+        import contextvars
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(rest)) as pool:
+            futures = {name: pool.submit(contextvars.copy_context().run, write, name, instruction, 0) for name, instruction in rest}
+            error = None
+            for name, future in futures.items():
+                try:
+                    files[name] = future.result()
+                except Exception as exc:  # noqa: BLE001 - keep the other file, then report the failure
+                    error = error or exc
+            checkpoint.save()
+            if error:
+                raise error
     index = files["index.html"]
     lowered = index.lower()
     if "styles.css" not in lowered:

@@ -380,11 +380,23 @@ class BuildCheckpoint:
             except ValueError:
                 self.state = {}
 
+    _lock = threading.Lock()
+
     def save(self, progress=None):
+        if progress is None:
+            with self._lock:  # steps may run in parallel threads
+                for _ in range(5):
+                    try:
+                        payload = json.dumps(self.state, ensure_ascii=False)
+                        break
+                    except RuntimeError:  # another step changed the state mid-dump
+                        time.sleep(0.05)
+                else:
+                    return
         with connection() as db:
             if progress is None:
                 db.execute("UPDATE artifact_builds SET checkpoint=?, heartbeat=? WHERE id=?",
-                           (json.dumps(self.state, ensure_ascii=False), time.time(), self.bid))
+                           (payload, time.time(), self.bid))
             else:
                 db.execute("UPDATE artifact_builds SET progress=?, heartbeat=? WHERE id=?", (progress[:200], time.time(), self.bid))
 
