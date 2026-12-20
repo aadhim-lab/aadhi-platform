@@ -359,6 +359,17 @@ def warm_local(model, *, timeout=300, prime=None):
     return failed
 
 
+def _set_think(payload, model):
+    """Thinking off by default for speed. gpt-oss cannot turn it off, only down, so it gets "low"."""
+    think = _env("AADHI_OLLAMA_THINK", "false")
+    if think not in ("true", "false"):
+        return
+    if (model or "").startswith("gpt-oss"):
+        payload["think"] = "high" if think == "true" else "low"
+    else:
+        payload["think"] = think == "true"
+
+
 def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, meta=None, options=None):
     """Ollama ``/api/chat``: the private server (``local``) or Ollama Cloud (``ollama_cloud``, HTTPS + key)."""
     cloud = cfg.get("name") == "ollama_cloud"
@@ -371,9 +382,7 @@ def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, 
     if not cloud:
         # Cloud models are always loaded and choose their own thinking behaviour.
         payload["keep_alive"] = ollama_keep_alive()
-        think = _env("AADHI_OLLAMA_THINK", "false")
-        if think in ("true", "false"):
-            payload["think"] = think == "true"
+        _set_think(payload, model)
     if cloud:
         opened = _post(_check_endpoint(cfg["base"], https_only=True) + "/api/chat", payload, {"Authorization": "Bearer " + cfg["key"]}, timeout)
     else:
@@ -534,9 +543,7 @@ def _local_chat_completion(cfg, model, body, timeout):
     payload = {"model": model, "messages": messages, "stream": False, "keep_alive": ollama_keep_alive(), "options": options}
     if body.get("tools"):
         payload["tools"] = body["tools"]
-    think = _env("AADHI_OLLAMA_THINK", "false")
-    if think in ("true", "false"):
-        payload["think"] = think == "true"
+    _set_think(payload, model)
     with _local_open(cfg, "/api/chat", payload, timeout) as response:
         raw = response.read(4_000_001)
     try:
