@@ -37,6 +37,8 @@ WEATHER = re.compile(r"\b(weather|forecast|temperature|rain|humidity|climate)\b"
 OFFERS = re.compile(r"\b(offers?|promotions?|promotional|promo|deals?|discounts?|coupons?|sale|campaign|newsletter)\b", re.I)
 MAX_RECIPIENTS = 10
 DEFAULT_CITY = "Chennai"
+CITY_ALIASES = {"bangalore": "Bengaluru", "bombay": "Mumbai", "madras": "Chennai", "calcutta": "Kolkata", "trivandrum": "Thiruvananthapuram",
+                "pondicherry": "Puducherry", "gurgaon": "Gurugram", "baroda": "Vadodara", "cochin": "Kochi", "mysore": "Mysuru"}
 
 # The task step being executed (set by the task runner): {"run": queue id, "uid": approving user, "job": description}.
 current_run = contextvars.ContextVar("aadhi_current_run", default=None)
@@ -152,10 +154,13 @@ def _get_json(url, request=None):
 def weather(text, settings=None, request=None):
     """Live weather from Open-Meteo (no key needed): current conditions and the next 3 days."""
     city = (settings or {}).get("city") or city_of(text) or DEFAULT_CITY
-    places = _get_json("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=" + quote(city), request)
+    lookup = CITY_ALIASES.get(city.strip().lower(), city)
+    places = _get_json("https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&format=json&name=" + quote(lookup), request)
     if not places.get("results"):
         raise ValueError(f"Could not find the place '{city}'")
-    place = places["results"][0]
+    # The city itself, not a neighbourhood that shares its name ("Bangalore Town"): prefer capitals, then the largest place.
+    rank = {"PPLC": 3, "PPLA": 2, "PPLA2": 1}
+    place = max(places["results"], key=lambda p: (rank.get(p.get("feature_code"), 0), p.get("population") or 0))
     data = _get_json("https://api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=3"
                      f"&latitude={place['latitude']}&longitude={place['longitude']}"
                      "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation"

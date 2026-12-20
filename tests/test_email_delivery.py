@@ -261,3 +261,28 @@ class LiveAgentApiTests(ApiTests):
             self.assertIn("Weather for Chennai", result["output"])
             self.assertIn("| Date |", result["output"])
             self.assertNotIn("Next steps", result["output"])
+
+
+class ProviderTests(unittest.TestCase):
+    def test_moved_rate_service_is_followed(self):
+        from services.core import agent_live
+        calls = []
+        def moved(method, url, **_):
+            calls.append(url)
+            if "old.example" not in url and len(calls) == 1:
+                return 301, {"location": "https://old.example/v1/rates"}, b""
+            return 200, {}, json.dumps({"rates": {"2026-12-18": {"USD": 1.05, "INR": 89.0}, "2026-12-19": {"USD": 1.05, "INR": 89.2}}}).encode()
+        summary, items, _ = agent_live.fx_watch_run({"base": "INR", "currencies": ["USD"]}, __import__("datetime").date(2026, 12, 20), moved)
+        self.assertEqual(len(items), 1, summary)
+        self.assertIn("base=EUR&symbols=USD,INR", calls[0])
+        self.assertEqual(calls[1], "https://old.example/v1/rates")
+
+    def test_weather_picks_the_city_not_a_namesake(self):
+        def geo(method, url, **_):
+            if "geocoding" in url:
+                self.assertIn("name=Bengaluru", url)
+                return 200, {}, json.dumps({"results": [
+                    {"name": "Bangalore Town", "feature_code": "PPL", "population": 0, "latitude": 1, "longitude": 1},
+                    {"name": "Bengaluru", "admin1": "Karnataka", "country": "India", "feature_code": "PPLA", "population": 8443675, "latitude": 12.97, "longitude": 77.59}]}).encode()
+            return fake_weather(method, url)
+        self.assertEqual(ed.weather("weather in Bangalore", request=geo)["city"], "Bengaluru")
