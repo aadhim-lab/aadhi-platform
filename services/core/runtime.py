@@ -97,6 +97,13 @@ def _live_result(task):
     from .email_delivery import current_run
     from .erp_agent import current_tenant
     run=current_run.get() or {}
+    job=run.get("job")
+    if job and job.strip()!=(task or "").strip() and live_sources.kind(job)!=live_sources.kind(task):
+        # A step of a larger plan ("analyse competitor pricing ... currency ...") is written by the agent;
+        # only a task that itself asks for live data is answered with that data.
+        return None
+    if job and live_sources.kind(task) is None and job.strip()!=(task or "").strip():
+        return None  # records from connected systems only when the task itself is the request
     try:
         content=live_sources.fetch(task,run.get("uid"),current_tenant.get())
     except Exception as error:

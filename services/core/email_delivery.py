@@ -212,7 +212,9 @@ def _clean_text(value, limit):
 def written(text, kind, data=None, model_call=None):
     """Content written by the organization's model for the request (offers, summaries, updates)."""
     brief = {"offers": "Write a short promotional email listing 6 current e-commerce offers. Each offer: product or category, the deal "
-                       "(discount or price), and a short reason to buy. Group them in a list; add a short intro and a clear call to action.",
+                       "(discount or price), and a short reason to buy. Group them in a list; add a short intro and a clear call to action. "
+                       "When product records are given, feature those products with their real prices and do not invent discounts "
+                       "the request does not state.",
              "general": "Write the email the request asks for, with the actual content (not instructions on how to produce it)."}[kind if kind in ("offers", "general") else "general"]
     system = ("You are an Aadhi agent that writes the email a business asked to be sent. " + brief +
               " Return only JSON {\"subject\": str, \"title\": str, \"paragraphs\": [str], \"table\": [object] | null}. Plain text in "
@@ -256,9 +258,20 @@ def compose(text, settings=None, data=None, model_call=None, request=None, uid=N
         live = live_sources.fetch(text, uid, tenant, settings, request)  # live sources raise rather than invent figures
         if live:
             return live
+    if kind == "offers" and data is None:
+        from . import live_sources
+        data = live_sources.catalogue(uid, tenant)  # feature the products the business really sells
+    content = None
+    for attempt in range(2):  # one retry: a slow or malformed model answer should not turn into a template email
+        try:
+            content = written(text, kind, data, model_call)
+            break
+        except Exception:  # noqa: BLE001
+            _log.info("Model could not write the email (attempt %s)", attempt + 1, exc_info=True)
     try:
-        content = written(text, kind, data, model_call)
-        if data and not content.get("table"):
+        if content is None:
+            raise ValueError("model unavailable")
+        if data and not content.get("table") and kind != "offers":
             content["table"] = data[:60]
         return content
     except Exception:  # noqa: BLE001 - the email still goes out with the facts

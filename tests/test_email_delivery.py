@@ -309,3 +309,40 @@ class PegTests(unittest.TestCase):
         content = ed.compose("Send USD and AED to INR exchange rates to a@b.com", request=rates)
         self.assertIn("AED is worked out from its official US dollar peg (3.6725 per USD)", " ".join(content["paragraphs"]))
         self.assertEqual(content["source"], "ECB reference rates (Frankfurter), with dollar pegs")
+
+
+class EndToEndRegressionTests(unittest.TestCase):
+    def test_news_topic_is_what_the_news_is_about(self):
+        from services.core import live_sources as ls
+        self.assertEqual(ls.news_topic("Every morning collect the top tech news headlines for the leadership team"), "tech")
+        self.assertEqual(ls.news_topic("news about electric vehicles daily"), "electric vehicles")
+
+    def test_a_mention_of_currency_is_not_an_exchange_rate_request(self):
+        from services.core import live_sources as ls
+        self.assertIsNone(ls.kind("Analyse competitor prices and currency impact for imported electronics"))
+        self.assertEqual(ls.kind("Send the dollar to rupee and USD to INR exchange rate daily"), "fx")
+
+    def test_a_step_of_a_larger_plan_is_not_replaced_by_live_data(self):
+        from services.core.erp_agent import current_tenant
+        run = ed.current_run.set({"run": "r", "uid": None, "job": "Prepare a competitive pricing checklist for an online electronics store"})
+        scope = current_tenant.set("t")
+        try:
+            with patch("services.core.runtime.generate", return_value="## Checklist\n1. Compare prices"), \
+                    patch("services.core.connector_http.request", side_effect=AssertionError("no live call")):
+                result = runtime.expert({"name": "Pricing Agent"}, "Review the weather of competitor pricing and currency news for the store")
+        finally:
+            current_tenant.reset(scope)
+            ed.current_run.reset(run)
+        self.assertEqual(result["output"], "## Checklist\n1. Compare prices")
+
+    def test_offers_feature_the_real_catalogue_and_retry_the_model_once(self):
+        calls = []
+        def model(messages):
+            calls.append(json.loads(messages[1]["content"]).get("records"))
+            if len(calls) == 1:
+                raise TimeoutError("slow")
+            return json.dumps({"subject": "Today's picks", "title": "Today's picks", "paragraphs": ["Bearings at 120."]})
+        with patch("services.core.live_sources.catalogue", return_value=[{"Product": "Ball bearing", "Price": "120"}]):
+            content = ed.compose("Send daily promotion emails with offers to a@b.com", model_call=model, uid="u", tenant="t")
+        self.assertEqual(content["subject"], "Today's picks")
+        self.assertEqual(calls[1], [{"Product": "Ball bearing", "Price": "120"}])

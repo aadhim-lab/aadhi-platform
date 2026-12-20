@@ -24,7 +24,8 @@ from urllib.parse import quote
 _log = logging.getLogger("aadhi.live_sources")
 IST = timezone(timedelta(hours=5, minutes=30))
 
-FX = re.compile(r"\b(exchange rates?|forex|fx|currency|currencies|conversion rates?|dollar rate|euro rate|rupee rate)\b", re.I)
+FX = re.compile(r"\b(exchange rates?|forex|fx rates?|currency rates?|currency exchange|conversion rates?|dollar rate|euro rate|rupee rate|"
+                r"(?:usd|eur|gbp|aed|dollar|euro|pound|dirham)\s+(?:to|vs|against)\s+(?:inr|rupees?))\b", re.I)
 PAIR = re.compile(r"\b([A-Z]{3})\s*(?:to|/|-|vs\.?|versus|against|in)\s*([A-Z]{3})\b")
 WEBSITE_WORDS = re.compile(r"\b(up|down|uptime|downtime|status|online|offline|reachable|unreachable|available|availability|"
                            r"monitor|monitoring|check|working|health|healthy|slow|outage|loads?|responding)\b", re.I)
@@ -103,7 +104,19 @@ def website(text, request=None):
 
 
 def news_topic(text):
+    """What the news is about: the words right before "news"/"headlines" ("top tech news" -> "tech"), else what is left."""
     from . import email_delivery
+    plain = email_delivery.EMAIL.sub(" ", text or "")
+    near = re.search(r"((?:[\w&-]+\s+){0,3})(?:news|headlines?|top stories)\b", plain, re.I)
+    if near:
+        words = " ".join(_NEWS_STOP.sub(" ", near.group(1)).split()).strip(" .,:;-")
+        if words:
+            return words[:80]
+    about = re.search(r"(?:news|headlines?)\s+(?:about|on|for|regarding|from)\s+([\w&\- ]{3,60})", plain, re.I)
+    if about:
+        words = " ".join(_NEWS_STOP.sub(" ", about.group(1)).split()).strip(" .,:;-")
+        if words:
+            return words[:80]
     words = " ".join(_NEWS_STOP.sub(" ", email_delivery.EMAIL.sub(" ", text or "")).split()).strip(" .,:;-")
     return words[:80] or "India business"
 
@@ -158,6 +171,23 @@ def records(uid, tenant, text):
     content["alert"] = True
     content["target"] = {k: target[k] for k in ("connector_id", "connector", "tool", "title")}
     return content
+
+
+def catalogue(uid, tenant, limit=40):
+    """Products (or items, services) from a connected system, so promotions feature what the business really sells."""
+    if not uid or not tenant:
+        return None
+    from . import agent_actions
+    try:
+        available = agent_actions.targets(uid, tenant)
+        target = agent_actions._best_read("products product items catalog catalogue", {"connector_id": None}, available)
+        if not target:
+            return None
+        rows = agent_actions.read_rows(uid, tenant, target)
+    except Exception:  # noqa: BLE001 - the email is still written without the catalogue
+        _log.info("Could not read the product catalogue for offers", exc_info=True)
+        return None
+    return rows[:limit] or None
 
 
 def fetch(text, uid=None, tenant=None, settings=None, request=None):
