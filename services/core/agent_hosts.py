@@ -44,6 +44,20 @@ def initialize():
             target_host TEXT NOT NULL, expires_at BIGINT NOT NULL)""")
 
 
+def enabled():
+    """Per-agent subdomains (acme-erp.aadhi.online) are off unless the operator turns them on.
+
+    Every agent address opened the same workspace, needed a cross-origin sign-in hand-off and
+    shared the *.aadhi.online namespace with customers' published apps, for no isolation benefit.
+    Agents now have plain links inside the workspace (aadhi.online/erp); old addresses redirect.
+    """
+    return os.environ.get("AADHI_AGENT_SUBDOMAINS", "0") == "1"
+
+
+def public_url():
+    return os.environ.get("AADHI_PUBLIC_URL", "").strip().rstrip("/")
+
+
 def domain():
     return os.environ.get("AADHI_SITES_DOMAIN", "").strip().lower()
 
@@ -139,8 +153,13 @@ def _view(db, row, handle):
         if not found:
             return None
         title, path, status = found["name"], "/agent-builder?agent=" + agent_id, found["status"]
-    host = row["label"] + ("." + domain() if domain() else "")
-    return {"label": row["label"], "host": host, "url": "https://" + host if domain() else None,
+    if enabled():
+        host = row["label"] + ("." + domain() if domain() else "")
+        url = "https://" + host if domain() else None
+    else:
+        host = (public_url().split("://", 1)[-1] if public_url() else "") + path
+        url = public_url() + path if public_url() else None
+    return {"label": row["label"], "host": host, "url": url, "subdomain": enabled(),
             "kind": row["kind"], "agent": row["agent_key"], "title": title, "path": path, "status": status,
             "workspace": handle}
 
@@ -152,7 +171,7 @@ def list_hosts(uid, tenant):
         handle = _sync(db, tenant)
         rows = db.execute("SELECT * FROM agent_hosts WHERE tenant_id=? ORDER BY kind, created_at", (tenant,)).fetchall()
         hosts = [v for v in (_view(db, r, handle) for r in rows) if v and v["status"] != "retired"]
-    return {"workspace": handle, "domain": domain() or None, "hosts": hosts}
+    return {"workspace": handle, "domain": domain() or None, "subdomains": enabled(), "hosts": hosts}
 
 
 def set_handle(uid, tenant, handle):

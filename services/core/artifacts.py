@@ -52,7 +52,8 @@ def initialize():
         base_id TEXT, change_request TEXT, status TEXT NOT NULL,
         artifact_id TEXT, digest TEXT, error TEXT, started REAL NOT NULL)""")
         from .scheduling import add_columns
-        add_columns(db, "artifact_builds", {"heartbeat": "REAL", "attempts": "INTEGER NOT NULL DEFAULT 0", "finished": "REAL"})
+        add_columns(db, "artifact_builds", {"heartbeat": "REAL", "attempts": "INTEGER NOT NULL DEFAULT 0", "finished": "REAL",
+                                            "progress": "TEXT", "checkpoint": "TEXT"})
         add_columns(db, "artifacts", {"created_at": "REAL"})
 
 def activate_preview(uid, tenant, plan_id, artifact_id):
@@ -82,7 +83,7 @@ def activate_preview(uid, tenant, plan_id, artifact_id):
         )
     return {"plan_id": plan_id, "artifact_id": artifact_id}
 
-def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
+def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False,checkpoint=None):
     from . import ai_plans
     ai_plans.use_tenant(tenant)
     if restore and (base_id is None or change_request is not None):
@@ -96,8 +97,17 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
         if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
             raise PermissionError("Tenant stopped")
     if base_id is None:
-        design=blueprint(row["description"])
-        files=source(design)["files"]
+        state=checkpoint.state if checkpoint is not None else {}
+        if "blueprint" in state:
+            design=state["blueprint"]
+        else:
+            if checkpoint is not None:
+                checkpoint.save("Designing the app blueprint")
+            design=blueprint(row["description"])
+            if checkpoint is not None:
+                state["blueprint"]=design
+                checkpoint.save()
+        files=source(design,checkpoint=checkpoint)["files"] if checkpoint is not None else source(design)["files"]
     else:
         base=get(uid,tenant,base_id)
         if base["plan_id"]!=pid:
@@ -111,7 +121,7 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False):
             context=json.dumps(app_kit.revision_context(files)) if app_kit.is_kit(files) else base["files"]
             if len(context.encode("utf-8"))>_revision_limit():
                 raise ValueError("Source bundle exceeds the revision context limit")
-            files=revise_source(files,change_request)
+            files=revise_source(files,change_request,checkpoint=checkpoint) if checkpoint is not None else revise_source(files,change_request)
     payload=base["files"] if restore else json.dumps(validate_files(files),sort_keys=True)
     validation_code=_static_validation_code(files) if base_id is not None else None
     digest=hashlib.sha256(payload.encode()).hexdigest()
@@ -255,7 +265,7 @@ _log = logging.getLogger("aadhi.builds")
 
 
 def _stale_after():
-    return float(os.environ.get("AADHI_FACTORY_BUILD_STALE", "2700"))
+    return float(os.environ.get("AADHI_FACTORY_BUILD_STALE", "900"))
 
 
 def start_build(uid, tenant, pid, *, base_id=None, change_request=None, runner=None):
@@ -268,7 +278,7 @@ def start_build(uid, tenant, pid, *, base_id=None, change_request=None, runner=N
         if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?", (tenant,)).fetchone():
             raise PermissionError("Tenant stopped")
         running = db.execute(
-            "SELECT id FROM artifact_builds WHERE tenant_id=? AND plan_id=? AND status='running' AND started>? ORDER BY started DESC LIMIT 1",
+            "SELECT id FROM artifact_builds WHERE tenant_id=? AND plan_id=? AND status='running' AND COALESCE(heartbeat,started)>? ORDER BY started DESC LIMIT 1",
             (tenant, pid, time.time() - _stale_after()),
         ).fetchone()
         if running:
@@ -331,22 +341,60 @@ def _heartbeat(bid, stop):
             _log.warning("Build heartbeat failed", exc_info=True)
 
 
+class BuildCheckpoint:
+    """Finished steps of a build (blueprint, files written so far) kept in the database.
+
+    A build restarted after a crash or a deploy, or retried after a failure, picks up the
+    finished steps instead of asking the model again.
+    """
+
+    def __init__(self, bid, tenant, pid, base_id, change_request):
+        self.bid = bid
+        self.state = {}
+        with connection() as db:
+            row = db.execute("SELECT checkpoint FROM artifact_builds WHERE id=?", (bid,)).fetchone()
+            raw = row["checkpoint"] if row else None
+            if not raw:
+                # A retry of a build that failed for the same app and change resumes its work.
+                prior = db.execute(
+                    """SELECT checkpoint FROM artifact_builds WHERE tenant_id=? AND plan_id=? AND id<>? AND status='failed'
+                       AND checkpoint IS NOT NULL AND COALESCE(base_id,'')=? AND COALESCE(change_request,'')=?
+                       AND started>? ORDER BY started DESC LIMIT 1""",
+                    (tenant, pid, bid, base_id or "", change_request or "", time.time() - 7 * 86400)).fetchone()
+                raw = prior["checkpoint"] if prior else None
+        if raw:
+            try:
+                self.state = json.loads(raw)
+            except ValueError:
+                self.state = {}
+
+    def save(self, progress=None):
+        with connection() as db:
+            if progress is None:
+                db.execute("UPDATE artifact_builds SET checkpoint=?, heartbeat=? WHERE id=?",
+                           (json.dumps(self.state, ensure_ascii=False), time.time(), self.bid))
+            else:
+                db.execute("UPDATE artifact_builds SET progress=?, heartbeat=? WHERE id=?", (progress[:200], time.time(), self.bid))
+
+
 def _run_build(bid, uid, tenant, pid, base_id, change_request):
     status, artifact_id, digest, error = "failed", None, None, None
     stop = threading.Event()
     threading.Thread(target=_heartbeat, args=(bid, stop), daemon=True).start()
     try:
-        result = create(uid, tenant, pid, base_id=base_id, change_request=change_request)
+        checkpoint = BuildCheckpoint(bid, tenant, pid, base_id, change_request)
+        result = create(uid, tenant, pid, base_id=base_id, change_request=change_request, checkpoint=checkpoint)
         status, artifact_id, digest = "succeeded", result["id"], result["digest"]
     except PermissionError:
         error = "Generation was stopped or is not allowed for your role."
     except LookupError:
         error = "The approved plan or source version was not found."
     except ValueError as exc:
-        error = str(exc) if str(exc) == "Source bundle exceeds the revision context limit" else "The model did not return a usable app. Please retry."
+        _log.warning("Build %s: unusable model output: %s", bid, exc)
+        error = str(exc) if str(exc) == "Source bundle exceeds the revision context limit" else "The model did not return a usable app. Please retry: finished steps are kept."
     except Exception:
         _log.exception("Build %s failed", bid)
-        error = "The model did not finish the app. Please retry."
+        error = "The model did not finish the app. Please retry: finished steps are kept."
     finally:
         stop.set()
     with connection() as db:
@@ -367,17 +415,20 @@ def build_status(uid, tenant, bid):
     with connection() as db:
         require_membership(db, uid, tenant)
         row = db.execute(
-            "SELECT id,plan_id,base_id,status,artifact_id,digest,error,started FROM artifact_builds WHERE id=? AND tenant_id=?",
+            "SELECT id,plan_id,base_id,status,artifact_id,digest,error,started,heartbeat,progress FROM artifact_builds WHERE id=? AND tenant_id=?",
             (bid, tenant),
         ).fetchone()
     if not row:
         raise LookupError("Build not found")
     result = dict(row)
     elapsed = time.time() - result.pop("started")
+    beat = result.pop("heartbeat", None)
+    quiet = time.time() - beat if beat else elapsed
     result["phase"] = result["status"]
     if result["status"] == "queued":
         result["status"] = "running"  # waiting for a free builder; clients keep polling
-    if result["status"] == "running" and elapsed > _stale_after():
+    # A build is only given up when its worker stopped reporting (a long build keeps beating).
+    if result["status"] == "running" and result["phase"] == "running" and quiet > _stale_after():
         result["status"], result["error"] = "failed", "The build was interrupted. Please retry."
     result["elapsed_seconds"] = int(elapsed)
     return result
