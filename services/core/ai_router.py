@@ -15,6 +15,7 @@ Failures before the first token fall through to the next candidate, and a provid
 that keeps failing is skipped for a short cool-down, so one slow or broken provider
 no longer surfaces as "502 Model request failed".
 """
+import logging
 import os
 import re
 import threading
@@ -22,6 +23,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from . import ai_providers
 from .ai_providers import ProviderError
+
+log = logging.getLogger("aadhi.ai_router")
 
 # --------------------------------------------------------------- catalogue --
 
@@ -289,9 +292,9 @@ def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, de
         started = time.monotonic()
         produced = False
         try:
-            sent = fit_local(full) if provider == "local" else full
+            sent, limit = (fit_local(full, task), local_max_tokens(task, max_tokens)) if provider == "local" else (full, max_tokens)
             for text in ai_providers.stream(provider, model, sent, images=images if provider in VISION or provider == "local" else None,
-                                            max_tokens=max_tokens, effort=effort, timeout=_timeouts(provider)):
+                                            max_tokens=limit, effort=effort, timeout=_timeouts(provider)):
                 if not produced:
                     produced = True
                     health.success(provider, time.monotonic() - started)
@@ -320,24 +323,45 @@ def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, de
 SOURCE_MARK = "Sources for this question"
 
 
-def fit_local(messages):
+# On CPU the model writes about 10-12 tokens a second, so a 700-token summary alone took ~60 s.
+LOCAL_BRIEF = ("You are running on Aadhi's own servers, where long answers are slow. Keep the answer under about "
+               "200 words: lead with the key points as short bullets, unless the user explicitly asks for more detail.")
+LOCAL_LONG_TASKS = ("code", "writing", "translation")
+
+
+def local_max_tokens(task, max_tokens):
+    """Cap output on the CPU model for summaries and Q&A; code, writing and translation keep the caller's limit."""
+    if task in LOCAL_LONG_TASKS:
+        return max_tokens
+    try:
+        cap = max(200, int(os.environ.get("AADHI_LOCAL_MAX_TOKENS", "900")))
+    except ValueError:
+        cap = 900
+    return min(max_tokens, cap)
+
+
+def fit_local(messages, task=None):
     """Keep prompts for the Aadhi-hosted CPU model short enough to answer quickly.
 
     Measured on the 8-core CPU servers: the model reads about 55 prompt tokens a second, so a
     2,200-token page took ~40 s before the first word. Fetched pages, files and search results are
-    cut to AADHI_LOCAL_SOURCE_CHARS in total (default 6,000 characters, about 1,500 tokens, ~25 s
-    cold and instant when cached); cloud models still get the full text.
+    cut to AADHI_LOCAL_SOURCE_CHARS in total (default 3,500 characters, under 1,000 tokens); cloud
+    models still get the full text. Summaries and Q&A are also asked to stay short (see LOCAL_BRIEF).
     """
     try:
-        budget = max(2000, int(os.environ.get("AADHI_LOCAL_SOURCE_CHARS", "6000")))
+        budget = max(1500, int(os.environ.get("AADHI_LOCAL_SOURCE_CHARS", "3500")))
     except ValueError:
-        budget = 6000
+        budget = 3500
     out = []
     for m in messages:
         content = m.get("content")
         if m.get("role") == "system" and isinstance(content, str) and content.startswith(SOURCE_MARK) and len(content) > budget:
             m = {**m, "content": _shorten_sources(content, budget)}
         out.append(m)
+    if task not in LOCAL_LONG_TASKS:
+        last_system = max((i for i, m in enumerate(out) if m.get("role") == "system"), default=-1)
+        out.insert(last_system + 1, {"role": "system", "content": LOCAL_BRIEF})
+    log.info("local prompt: %d chars, task=%s", sum(len(m["content"]) for m in out if isinstance(m.get("content"), str)), task)
     return out
 
 
