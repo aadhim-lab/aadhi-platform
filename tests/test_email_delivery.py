@@ -286,3 +286,19 @@ class ProviderTests(unittest.TestCase):
                     {"name": "Bengaluru", "admin1": "Karnataka", "country": "India", "feature_code": "PPLA", "population": 8443675, "latitude": 12.97, "longitude": 77.59}]}).encode()
             return fake_weather(method, url)
         self.assertEqual(ed.weather("weather in Bangalore", request=geo)["city"], "Bengaluru")
+
+
+class PegTests(unittest.TestCase):
+    def test_dollar_pegged_currencies_are_included(self):
+        from datetime import date
+        from services.core import agent_live
+        seen = []
+        def rates(method, url, **_):
+            seen.append(url)
+            return 200, {}, json.dumps({"rates": {"2026-12-18": {"USD": 1.07, "INR": 98.8}, "2026-12-19": {"USD": 1.07, "INR": 98.8}}}).encode()
+        summary, items, _ = agent_live.fx_watch_run({"base": "INR", "currencies": ["USD", "AED", "KWD"]}, date(2026, 12, 20), rates)
+        self.assertNotIn("AED", seen[0])
+        aed = next(i for i in items if i["id"] == "FX-AEDINR")
+        self.assertAlmostEqual(aed["rate"], 98.8 / 1.07 / 3.6725, places=3)
+        self.assertIn("peg", aed["source"])
+        self.assertIn("No reference rate is published for KWD", summary)
