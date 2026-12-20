@@ -58,6 +58,7 @@ function EmailDrafts({drafts, editable, onChange}) {
   </li>)}</ol>;
 }
 
+const NAMED_EMAIL = /[\w.%+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}/gi;
 const EMAIL_INTENT = /\b(e-?mail|mail|send (them|each|every|a message|an? (note|reminder|update))|notify|remind)\b/i;
 const toCsv = rows => { const cols = [...new Set(rows.flatMap(r => Object.keys(r)))]; const q = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? ''); return [cols.join(','), ...rows.map(r => cols.map(c => q(r[c])).join(','))].join('\n'); };
 
@@ -88,7 +89,7 @@ export function AgentActions({fixedAgent, embedded}) {
     const words = lowered.match(/[a-z]+/g) || [];
     const stems = words.filter(w => w.length > 3).map(w => w.replace(/(ies|es|s)$/, ''));
     const hints = agents.find(a => a.id === forAgent)?.hints || [];
-    const wantsRead = /\b(list|show|find|how many|which|existing|all our|report|summar|analy|email|mail|remind|notify|send)\b/.test(lowered) && !/\b(add|create|register|enter|insert)\b/.test(lowered);
+    const wantsRead = /\b(fetch|get|pull|read|export|retrieve|view|list|show|find|how many|which|existing|all our|all the|report|summar|analy|count|email|mail|remind|notify|send)\b/.test(lowered.replace(NAMED_EMAIL, ' ')) && !/\b(add|create|register|enter|insert|generate|new)\b/.test(lowered.replace(NAMED_EMAIL, ' '));
     let best = null, bestScore = 0;
     for (const t of list) {
       const title = t.title.toLowerCase();
@@ -137,6 +138,7 @@ export function AgentActions({fixedAgent, embedded}) {
     try {
       const created = await api(tenant, '/agent-actions', 'POST', {agent, instruction: instruction.trim(), connector_id: chosen.connector_id, tool: chosen.tool});
       setDraft(created); setRecords(created.records); history.reload();
+      if (created.connector_id !== chosen.connector_id || created.tool !== chosen.tool) { setTarget(created.connector_id + '|' + created.tool); setPicked(true); }
     } catch (e) { setError(e.message); } finally { setBusy(''); }
   }
   async function approve(yes) {
@@ -182,7 +184,7 @@ export function AgentActions({fixedAgent, embedded}) {
       <div className="ax-row">
         <span className="erp-muted">{chosen?.access === 'write' ? 'The agent decides how many records from your request (say “5 customers” to set it).' : ''}</span>
         <button className="ax-primary" disabled={!chosen?.enabled || Boolean(busy)}>{busy === 'prepare' ? (chosen?.access === 'read' ? 'Reading your system…' : 'The agent is preparing records…')
-          : chosen?.access === 'read' ? (EMAIL_INTENT.test(instruction) ? 'Read the list and draft emails' : 'Read and answer') : 'Prepare records'}</button>
+          : chosen?.access === 'read' ? (/[\w.%+-]+@[\w-]+\.[a-z]{2,}/i.test(instruction) ? (canDecide ? 'Read and send the email' : 'Read and prepare the email') : EMAIL_INTENT.test(instruction) ? 'Read the list and draft emails' : 'Read and answer') : 'Prepare records'}</button>
       </div>
       {error && <p className="erp-error" role="alert">{error}</p>}
     </form>}
@@ -190,7 +192,7 @@ export function AgentActions({fixedAgent, embedded}) {
       <div className="ax-panel-head ax-row"><h2>{current.agent_name}: {current.tool_title} in {current.connector_name}</h2><Status value={current.status} /></div>
       <p className="erp-muted">{current.instruction} · {current.kind === 'read' ? `read ${current.total} records just now` : 'prepared by ' + (current.generated_by === 'model' ? 'the AI model' : current.generated_by === 'rules' ? 'the rules engine (model unavailable)' : 'you')}
         {current.kind === 'email' && ` · ${current.total} emails from ${current.source_total} records · sending through ${current.channel?.connector || 'email'}`}</p>
-      {current.kind === 'email' && current.channel?.tool === 'outbox' && <p className="ax-note">No email provider is connected, so approved emails go to the Aadhi outbox (sandbox). <a href="/integrations" data-page>Connect Gmail, Zoho or any mailbox</a> to send for real.</p>}
+      {current.kind === 'email' && current.channel?.tool === 'outbox' && <p className="ax-note">No email provider is connected and Aadhi mail is not set up, so emails are not sent. <a href="/integrations" data-page>Connect Gmail, Zoho or any mailbox</a> to send for real.</p>}
       {current.kind === 'read' && current.answer && <div className="rx-result"><Markdown text={current.answer} /></div>}
       {current.kind === 'email' ? <EmailDrafts drafts={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />
         : <RecordsTable records={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />}

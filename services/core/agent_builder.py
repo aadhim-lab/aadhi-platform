@@ -197,7 +197,26 @@ TEMPLATES = {
 from . import agent_templates_more as _more
 from . import agent_live as _live
 
-TEMPLATES = {**{k: v for k, v in TEMPLATES.items() if k != "custom"}, **_more.TEMPLATES, **_live.TEMPLATES, "custom": TEMPLATES["custom"]}
+from . import email_delivery as _mail
+
+EMAIL_TEMPLATE = {
+    "name": "Email Agent",
+    "summary": "Writes the email you asked for and sends it to the addresses you named: live data where the request names a source "
+               "(weather), otherwise content written by Aadhi AI (offers, updates, summaries). Runs on its schedule and whenever you press Run now.",
+    "keywords": {},
+    "sources": ["Live data for the request (weather from Open-Meteo)", "Aadhi AI for offers, updates and summaries",
+                "Your connected mailbox, or Aadhi mail when none is connected"],
+    "steps": [
+        ("read", "Gather", "Fetch the live data the request needs, or have Aadhi AI write the content."),
+        ("plan", "Write", "Compose the email: subject, message and a table of items."),
+        ("act", "Send", "Send it to the addresses you named, through your mailbox or Aadhi mail."),
+        ("report", "Report", "Each run shows who it went to, when, and whether delivery succeeded."),
+    ],
+    "action": "Send email", "action_done": "Sent",
+    "live": True,
+}
+TEMPLATES = {**{k: v for k, v in TEMPLATES.items() if k != "custom"}, **_more.TEMPLATES, **_live.TEMPLATES,
+             "email_report": EMAIL_TEMPLATE, "custom": TEMPLATES["custom"]}
 
 BILL_CATEGORIES = {
     "power": ["electricity", "power", "energy"],
@@ -216,6 +235,8 @@ def _words(text):
 
 
 def classify(text):
+    if _mail.wants_email(text):  # "send ... to someone@example.com" is an email agent, whatever the topic
+        return "email_report"
     words = _words(text)
     scores = {key: sum(t["keywords"].get(w, 0) for w in words) for key, t in TEMPLATES.items() if t["keywords"]}
     if _live._urls(text):  # web addresses in the request point at the website monitor
@@ -406,6 +427,16 @@ def design(text):
     elif template in _more.TEMPLATES:
         settings, extra = _more.design_settings(template, limit, window)
         guardrails[1:1] = extra
+    elif template == "email_report":
+        settings = email_settings(text)
+        content = {"weather": f"live weather for {settings.get('city')} from Open-Meteo", "offers": "e-commerce offers written by Aadhi AI",
+                   "general": "content written by Aadhi AI for your request"}[settings["content"]]
+        guardrails = [f"Sends only to the addresses you named: {', '.join(settings['recipients'])}.",
+                      f"Content: {content}. You can set your own subject and message instead.",
+                      "Leaves through your connected mailbox, or Aadhi mail when none is connected. Each run shows whether delivery succeeded.",
+                      "Stops immediately when the organization-wide stop is on in the Control Tower.",
+                      "Every run and email is written to the audit log."]
+        autopilot = None
     elif template in _live.TEMPLATES:
         settings, extra = _live.design_settings(template, text)
         guardrails[0] = "Works live on the public internet: it only reads public pages and data, and alerts only after your approval."
@@ -433,6 +464,63 @@ def design(text):
         "requirements": [{**{k: n[k] for k in ("key", "label", "why", "required", "templates")}, "connect": n["templates"][0]} for n in _live.REQUIREMENTS.get(template, [])],
         "preview": template == "custom",
     }
+
+
+def email_settings(text):
+    settings = {"recipients": _mail.recipients(text), "content": _mail.kind_of(text)}
+    if settings["content"] == "weather":
+        settings["city"] = _mail.city_of(text) or _mail.DEFAULT_CITY
+    return settings
+
+
+def _validate_email_setting(key, value):
+    if key == "recipients":
+        if not isinstance(value, list) or not 1 <= len(value) <= _mail.MAX_RECIPIENTS or \
+                not all(isinstance(v, str) and _mail.EMAIL.fullmatch(v.strip()) for v in value):
+            raise ValueError(f"Give 1 to {_mail.MAX_RECIPIENTS} valid email addresses")
+        return list(dict.fromkeys(v.strip() for v in value))
+    if key == "city":
+        if not isinstance(value, str) or not 2 <= len(value.strip()) <= 80:
+            raise ValueError("City must be 2 to 80 characters")
+        return value.strip()
+    if key in ("subject", "message"):
+        limit = 150 if key == "subject" else 5000
+        if value is not None and (not isinstance(value, str) or len(value) > limit):
+            raise ValueError(f"{key.title()} must be text under {limit} characters")
+        return (value or "").strip() or None
+    if key == "content":
+        if value not in ("weather", "offers", "general"):
+            raise ValueError("Content must be weather, offers or general")
+        return value
+    raise ValueError(f"Unknown setting: {key}")
+
+
+def _email_run(blueprint, uid, tenant, run_id, model_call=None):
+    """Compose the email and send it to the named addresses. Returns summary, items, totals, status."""
+    settings = blueprint.get("settings") or {}
+    text = blueprint["purpose"]
+    if settings.get("content") == "weather" and not _mail.WEATHER.search(text):
+        text += " weather"
+    try:
+        content = _mail.compose(text, settings, model_call=model_call)
+    except Exception as error:  # noqa: BLE001 - reported on the run, retried on the next schedule
+        return f"Could not prepare the email: {str(error)[:200]}. Nothing was sent.", [], {"error": str(error)[:200]}, "failed"
+    via = _mail.channel(uid, tenant)
+    items = []
+    for index, address in enumerate(settings.get("recipients") or _mail.recipients(text)):
+        result = _mail.send(uid, tenant, address, content, key=f"agent:{run_id}:{address.lower()}", via=via)
+        items.append({"id": f"EMAIL-{index + 1}", "title": f"Email to {address}", "subtitle": content["subject"], "category": "Email",
+                      "source": content.get("source", "Aadhi"), "amount": None, "currency": None, "due_label": "Sent now" if result["ok"] else "Not sent",
+                      "recommendation": "auto" if result["ok"] else "hold", "reasons": [] if result["ok"] else [result["message"]],
+                      "checks": [f"Via {via.get('connector', 'email')}"], "draft": _mail.as_text(content)[:6000], "to": address, "priority": "normal",
+                      "outcome": {"status": "Sent" if result["ok"] else "Not sent", "confirmation": result["message"][:200], "live": True}})
+    sent = sum(1 for i in items if i["recommendation"] == "auto")
+    if not items:
+        return "No email address is set for this agent. Add one in its settings.", [], {}, "failed"
+    summary = (f"Sent “{content['subject']}” to {', '.join(i['to'] for i in items if i['recommendation'] == 'auto')} via {via.get('connector', 'email')}."
+               if sent == len(items) else
+               f"Sent {sent} of {len(items)} emails. " + "; ".join(i["reasons"][0] for i in items if i["recommendation"] != "auto")[:400])
+    return summary, items, {"sent": sent, "recipients": len(items), "via": via.get("connector")}, "completed" if sent else "failed"
 
 
 def channels(tenant, agent_id):
@@ -751,7 +839,17 @@ def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channe
                     next_run(blueprint.get("schedule")), uid, now, now))
         _event(db, tenant, uid, channel, "agent.deployed", agent=agent_id, detail=f"{blueprint['name']} ({blueprint['template']})")
         row = db.execute("SELECT * FROM custom_agents WHERE id=?", (agent_id,)).fetchone()
-        return _agent_view(dict(row), tenant)
+        view = _agent_view(dict(row), tenant)
+    if blueprint["template"] == "email_report" and SEND_NOW.search(_mail.EMAIL.sub(" ", purpose)):
+        # "... send a test email now": the first run starts with the deploy.
+        try:
+            view["first_run"] = start_run(uid, tenant, agent_id, trigger="deploy", channel=channel)
+        except PermissionError as error:
+            view["first_run_error"] = str(error)
+    return view
+
+
+SEND_NOW = re.compile(r"\b(now|right away|immediately|test e-?mail|test mail|straight away)\b", re.I)
 
 
 def _validate_schedule(schedule):
@@ -814,12 +912,17 @@ def _merge_settings(template, current, changes):
                "collections": {"min_days_overdue", "escalate_after_days"},
                "procurement": {"per_item_limit"}, "expense_audit": {"unused_after_days", "per_item_limit"},
                **_more.SETTINGS_KEYS, **_live.SETTINGS_KEYS}.get(template, set())
-    if template not in ("custom", *_live.TEMPLATES):
+    if template == "email_report":
+        allowed = {"recipients", "city", "subject", "message", "content"}
+    if template not in ("custom", "email_report", *_live.TEMPLATES):
         allowed = set(allowed) | {"auto_approve_limit"}
     merged = dict(current)
     for key, value in (changes or {}).items():
         if key not in allowed:
             raise ValueError(f"Unknown setting: {key}")
+        if template == "email_report":
+            merged[key] = _validate_email_setting(key, value)
+            continue
         if template in _live.TEMPLATES:
             merged[key] = _live.validate_setting(key, value)
             continue
@@ -932,10 +1035,18 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
         if agent["status"] != "active":
             raise PermissionError("This agent is paused")
         blueprint = json.loads(agent["blueprint"])
+        if blueprint["template"] == "custom" and _mail.wants_email(agent["purpose"]):
+            # Agents created before email agents existed only drafted; they now send what was asked for.
+            blueprint.update({k: v for k, v in design(agent["purpose"]).items() if k not in ("name", "schedule", "schedule_label")})
+            db.execute("UPDATE custom_agents SET template=?,blueprint=?,updated_at=? WHERE id=?",
+                       ("email_report", json.dumps(blueprint), _now(), agent_id))
+            agent["template"] = "email_report"
         if blueprint["template"] == "web_monitor":
             last = db.execute("SELECT proposals FROM custom_agent_runs WHERE tenant_id=? AND agent_id=? ORDER BY created_at DESC LIMIT 1",
                               (tenant, agent_id)).fetchone()
             blueprint["_previous"] = (json.loads(last["proposals"]).get("totals") or {}).get("fingerprints") if last else None
+    if blueprint["template"] == "email_report":
+        return _start_email_run(uid, tenant, agent, blueprint, trigger, channel, model_call)
     source = (blueprint.get("settings") or {}).get("data_source")
     if source and blueprint["template"] in LIVE_KEYS:
         summary, items, totals = _live_prepare(blueprint, uid or agent["created_by"], tenant, source, as_of)
@@ -985,6 +1096,37 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
                                  f"{len(auto)} items actioned within your {_inr(limit)} limit. " + summary[:300], link)
         row = db.execute("SELECT * FROM custom_agent_runs WHERE id=?", (run_id,)).fetchone()
         return _run_view(dict(row), agent["name"])
+
+
+def _start_email_run(uid, tenant, agent, blueprint, trigger, channel, model_call=None):
+    """Email agents act on their own: the owner named the recipients when deploying the agent."""
+    run_id = str(uuid.uuid4())
+    actor = uid or agent["created_by"]
+    with connection() as db:
+        db.execute("""INSERT INTO custom_agent_runs(id,tenant_id,agent_id,status,trigger,summary,proposals,started_by,created_at)
+                      VALUES (?,?,?,?,?,?,?,?,?)""",
+                   (run_id, tenant, agent["id"], "running", trigger, "Preparing and sending the email…",
+                    json.dumps({"items": [], "totals": {}, "action": blueprint["action"]}), uid, _now()))
+    summary, items, totals, status = _email_run(blueprint, actor, tenant, run_id, model_call)
+    now = _now()
+    with connection() as other:
+        other.execute("UPDATE custom_agent_runs SET status=?,summary=?,proposals=?,decided_by=?,decided_at=? WHERE id=?",
+                      (status, summary, json.dumps({"items": items, "totals": totals, "action": blueprint["action"]}), "policy:named-recipients", now, run_id))
+        for item in items:
+            other.execute("""INSERT INTO custom_agent_actions(id,tenant_id,agent_id,run_id,item_id,action,target,amount,currency,status,confirmation,approved_by,created_at)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                          (str(uuid.uuid4()), tenant, agent["id"], run_id, item["id"], "Send email", item["to"], None, None,
+                           "completed" if item["recommendation"] == "auto" else "failed", item["outcome"]["confirmation"], "policy:named-recipients", now))
+        _event(other, tenant, uid, channel, "run.started", agent=agent["id"], run=run_id, detail=f"{trigger}: {summary[:200]}")
+        notifications.notify(other, tenant, "success" if status == "completed" else "failure",
+                             f"{agent['name']}: {'email sent' if status == 'completed' else 'email not sent'}", summary[:500],
+                             "/agent-builder?agent=" + agent["id"])
+        row = other.execute("SELECT * FROM custom_agent_runs WHERE id=?", (run_id,)).fetchone()
+        view = _run_view(dict(row), agent["name"])
+        view["actions"] = [dict(a) for a in other.execute(
+            "SELECT item_id,action,target,amount,currency,status,confirmation,created_at FROM custom_agent_actions WHERE tenant_id=? AND run_id=? ORDER BY created_at,item_id",
+            (tenant, run_id))]
+        return view
 
 
 def list_runs(uid, tenant, agent_id=None, limit=20):

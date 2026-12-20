@@ -1501,3 +1501,16 @@ body[data-assistant=open] .ai-launcher{opacity:0;pointer-events:none}
 .env-option input[type=radio]{position:absolute!important;left:14px;top:16px;width:16px!important;height:16px;margin:0!important;display:block}
 .ai-title strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .env-option{align-content:start}
+
+/* Tasks & schedules: aligned picker, compact filters, rows that keep their status inside */
+.tk-pick-row{align-items:stretch}
+.tk-agents:not([open]){align-content:center}
+.tk-filters{gap:6px}
+.tk-filters button{padding:6px 12px;font-size:14px;line-height:1.3}
+.tk-row>span{flex:1 1 auto}
+.tk-row>.at-status{flex:none}
+.tk-cadence label{align-content:end}
+.tk-cadence input,.tk-cadence select{height:44px;box-sizing:border-box}
+.tk-zone{padding-bottom:12px}
+.ax-history>span:first-child{min-width:0;overflow-wrap:anywhere}
+@media(min-width:1100px){.tk-columns{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}}

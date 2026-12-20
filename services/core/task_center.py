@@ -1,4 +1,4 @@
-"""Tasks & schedules: one view of every task, its plan, its runs and its schedules.
+r"""Tasks & schedules: one view of every task, its plan, its runs and its schedules.
 
 A task is a job created on the Tasks page. Its status is worked out from what happened to it,
 so a task never looks stuck as a "draft" once it has a plan, a run or a schedule:

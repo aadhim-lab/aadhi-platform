@@ -2,9 +2,9 @@ import React, {useCallback, useEffect, useState} from 'react';
 
 const session = () => window.aadhiSession;
 const inr = value => value == null ? '' : '₹' + Math.round(value).toLocaleString('en-IN');
-const when = seconds => seconds ? new Date(seconds * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'}) : '—';
+const when = seconds => seconds ? new Date(seconds * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata'}) + ' IST' : '—';
 const STEP_ICON = {read: '⇣', check: '✓', plan: '◇', approve: '✋', act: '▶', report: '▤'};
-const TEMPLATE_LABEL = {bill_pay: 'Payments', collections: 'Receivables', procurement: 'Procurement', expense_audit: 'Spend control', gst_compliance: 'Tax & compliance', cashflow: 'Treasury', sales_followup: 'Sales', support_triage: 'Customer support', payroll_audit: 'Payroll', web_monitor: 'Websites (live)', fx_watch: 'Exchange rates (live)', custom: 'Custom (preview)'};
+const TEMPLATE_LABEL = {bill_pay: 'Payments', collections: 'Receivables', procurement: 'Procurement', expense_audit: 'Spend control', gst_compliance: 'Tax & compliance', cashflow: 'Treasury', sales_followup: 'Sales', support_triage: 'Customer support', payroll_audit: 'Payroll', web_monitor: 'Websites (live)', fx_watch: 'Exchange rates (live)', email_report: 'Email (sends for real)', custom: 'Custom (preview)'};
 const CONNECT_NAMES = {rest_razorpayx: 'RazorpayX', sample_erp: 'an ERP', smtp_email: 'email (SMTP)', rest_salesforce: 'a CRM', rest_servicenow: 'a helpdesk',
   rest_slack: 'Slack', rest_whatsapp: 'WhatsApp', rest_google_sheets: 'Google Sheets'};
 
@@ -98,7 +98,7 @@ function needsFor(requirements, connectors) {
 const EVENT_LABEL = {'agent.deployed': 'Deployed', 'agent.updated': 'Settings changed', 'agent.paused': 'Paused', 'agent.resumed': 'Resumed',
   'agent.retired': 'Retired', 'run.started': 'Run started', 'run.approved': 'Approved', 'run.rejected': 'Rejected'};
 const RUN_LABEL = {awaiting_approval: ['Awaiting approval', 'warn'], completed: ['Completed', 'good'], rejected: ['Rejected', 'bad'],
-  no_action: ['Nothing to do', 'info'], cancelled: ['Cancelled', 'info']};
+  no_action: ['Nothing to do', 'info'], cancelled: ['Cancelled', 'info'], running: ['Sending…', 'info'], failed: ['Not sent', 'bad']};
 
 function Badge({tone, children}) {
   return <span className="erp-badge" data-tone={tone}>{children}</span>;
@@ -218,7 +218,7 @@ function RunView({run, canManage, busy, onDecide, live}) {
         onClick={() => onDecide({approve: chosen.map(i => i.id), override: [...overrides]})}>{busy === 'decide' ? 'Approving…' : `Approve ${chosen.length} selected · ${run.action || 'act'}${live ? '' : ' (sandbox)'}`}</button>
       <button type="button" disabled={Boolean(busy)} onClick={() => onDecide({reject: true})}>Reject run</button>
     </div> : <p className="erp-muted">An owner or admin approves this run in the workspace.</p>)}
-    {run.status === 'completed' && run.actions?.length > 0 && <p className="erp-muted">{live ? `${run.actions.length} alerts raised to your organization.` : `${run.actions.length} actions completed in the Aadhi sandbox. No real money moved and no message left the platform.`}</p>}
+    {run.status === 'completed' && run.actions?.length > 0 && <p className="erp-muted">{run.totals?.recipients ? `${run.totals.sent} of ${run.totals.recipients} emails sent via ${run.totals.via}.` : live ? `${run.actions.length} alerts raised to your organization.` : `${run.actions.length} actions completed in the Aadhi sandbox. No real money moved and no message left the platform.`}</p>}
   </div>;
 }
 

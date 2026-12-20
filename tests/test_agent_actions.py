@@ -16,7 +16,7 @@ LOGIN = """<html><title>Acme ERP</title><body><form action="/login" method="post
 <label for="em">Email</label><input id="em" type="email" name="email"><input type="password" name="password">
 <input type="hidden" name="token" value="t1"><button>Login</button></form></body></html>"""
 HOME = """<html><title>Dashboard</title><body><a href="/add_customer">Add Customer</a><a href="/customers">Customers</a>
-<a href="/customer_list">Manage Customers</a><a href="/logout">Logout</a><a href="/backup">Backup</a></body></html>"""
+<a href="/customer_list">Manage Customers</a><a href="/product/manage_product">Manage Products</a><a href="/logout">Logout</a><a href="/backup">Backup</a></body></html>"""
 FORM = """<html><body><h1>Add Customer</h1><form id="cf" action="/add_customer" method="post">
 <input type="hidden" name="csrf" value="fresh"><label for="n">Customer name</label><input id="n" name="customer_name" required>
 <input name="city"><select name="group"><option value="retail">Retail</option><option value="wholesale">Wholesale</option></select>
@@ -55,6 +55,10 @@ class FakeErp(BaseHTTPRequestHandler):
                               "<tr><td>1</td><td>Vetri Automation</td><td>buy@vetri.example</td><td>Chennai</td><td>Edit</td></tr>"
                               "<tr><td>2</td><td>Nova Packaging</td><td>ops@nova.example</td><td>Pune</td><td>Edit</td></tr>"
                               "<tr><td>3</td><td>No Mail Traders</td><td></td><td>Delhi</td><td>Edit</td></tr></table>")
+        if self.path == "/product/manage_product":
+            return self._send(200, "<h1>Products</h1><table id='ProductList'><thead><tr><th>Sl</th><th>Product Name</th><th>Price</th><th>Action</th></tr></thead>"
+                              "<tbody></tbody></table><input type='hidden' name='csrf_test_name' value='c1'>"
+                              "<script>var base_url='/';$('#ProductList').DataTable({serverSide:true,ajax:{url: base_url + 'product/CheckProductList',type:'POST'}});</script>")
         self._send(404, "missing")
 
     def do_POST(self):
@@ -63,6 +67,9 @@ class FakeErp(BaseHTTPRequestHandler):
             if data.get("email") == ["admin@acme.test"] and data.get("password") == ["pw"] and data.get("token") == ["t1"]:
                 return self._send(302, "", headers=[("Location", "/home"), ("Set-Cookie", "sid=ok; Path=/")])
             return self._send(200, LOGIN.replace("<body>", "<body><div class='alert alert-danger'>Wrong password</div>"))
+        if self.path == "/product/CheckProductList" and self._session() and data.get("csrf_test_name") == ["c1"]:
+            return self._send(200, json.dumps({"draw": 1, "recordsTotal": 2, "data": [["1", "<a href='#'>Ball bearing 6204</a>", "120.00", "<button>Edit</button>"],
+                                                                                        ["2", "Shaft seal", "45.50", ""]]}), "application/json")
         if self.path == "/add_customer" and self._session():
             if FakeErp.reject:
                 return self._send(200, json.dumps({"status": "error", "message": "Data modification is not allowed."}), "application/json")
@@ -151,7 +158,7 @@ class AgentActionTests(unittest.TestCase):
             conn = client.post(base + "/connectors", json={"template": "webapp_forms", "name": "Acme ERP", "base_url": url, "auth_type": "basic", "secret": "admin@acme.test:pw"}, headers=h).json()
             tested = client.post(f"{base}/connectors/{conn['id']}/test", headers=h).json()
             lists = [t for t in tested["tools"] if t["access"] == "read" and t["name"].startswith("list_")]
-            self.assertEqual([t["title"] for t in lists], ["Manage Customers"])
+            self.assertEqual([t["title"] for t in lists], ["Manage Customers", "Manage Products"])
             target = next(t for t in client.get(base + "/agent-actions/targets", headers=h).json() if t["tool"] == lists[0]["name"])
             self.assertTrue(target["enabled"])
             self.assertEqual(target["access"], "read")
@@ -174,8 +181,40 @@ class AgentActionTests(unittest.TestCase):
             client.post(f"{base}/approvals/action/{drafted['id']}", json={"approve": True}, headers=h)
             self.assertTrue(agent_actions.run_due())
             done = client.get(f"{base}/agent-actions/{drafted['id']}", headers=h).json()
-            self.assertEqual(done["status"], "succeeded", done)
-            self.assertIn("outbox", done["results"][0]["message"])
+            # Without any mail server nothing can leave, and the batch says so instead of claiming success.
+            self.assertEqual(done["status"], "failed", done)
+            self.assertIn("Not sent", done["results"][0]["message"])
+
+    def test_fetch_records_and_send_them_to_a_named_address(self):
+        sent = []
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db", "AADHI_CONNECTOR_ALLOW_PRIVATE": "1",
+                                                                         "AADHI_SMTP_HOST": "smtp.example.test", "AADHI_EMAIL_VERIFICATION": "off"}), \
+                patch("services.core.mailer._deliver", side_effect=lambda *a: sent.append(a)), \
+                patch("services.core.email_delivery.written", side_effect=ValueError("no model")), TestClient(app) as client:
+            creds = {"email": "owner@example.test", "password": "long-password-owner"}
+            tenant = client.post("/api/register", json={**creds, "tenant_name": "Acme"}).json()["tenant_id"]
+            h = {"Authorization": "Bearer " + client.post("/api/login", json=creds).json()["access_token"]}
+            base = f"/api/tenants/{tenant}"
+            url = f"http://127.0.0.1:{self.server.server_port}"
+            conn = client.post(base + "/connectors", json={"template": "webapp_forms", "name": "Acme ERP", "base_url": url, "auth_type": "basic", "secret": "admin@acme.test:pw"}, headers=h).json()
+            client.post(f"{base}/connectors/{conn['id']}/test", headers=h)
+            # The person left "Add Customer" selected; the request is a read, so the agent reads the product list instead.
+            done = client.post(base + "/agent-actions", json={"agent": "erp", "instruction": "fetch products from the system and send email to mechvignesh65@gmail.com now",
+                                                              "connector_id": conn["id"], "tool": "submit_add_customer"}, headers=h).json()
+            self.assertEqual(done.get("tool_title"), "Manage Products", done)
+            self.assertEqual(done["kind"], "email")
+            self.assertEqual(done["status"], "queued")  # the owner typed the address: no second approval
+            self.assertEqual(done["records"][0]["to"], "mechvignesh65@gmail.com")
+            self.assertEqual(done["records"][0]["table"][0]["Product Name"], "Ball bearing 6204")
+            self.assertTrue(agent_actions.run_due())
+            finished = client.get(f"{base}/agent-actions/{done['id']}", headers=h).json()
+            self.assertEqual(finished["status"], "succeeded", finished)
+            self.assertEqual(sent[0][0], "mechvignesh65@gmail.com")
+            self.assertIn("Shaft seal", sent[0][3])
+            missing = client.post(base + "/agent-actions", json={"agent": "erp", "instruction": "fetch invoices and email them to a@example.com",
+                                                                 "connector_id": conn["id"], "tool": "submit_add_customer"}, headers=h)
+            self.assertEqual(missing.status_code, 404)
+            self.assertIn("no list page for invoice", missing.json()["detail"])
 
 
 if __name__ == "__main__":
