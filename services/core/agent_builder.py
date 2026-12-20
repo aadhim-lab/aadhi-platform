@@ -1035,8 +1035,9 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
         if agent["status"] != "active":
             raise PermissionError("This agent is paused")
         blueprint = json.loads(agent["blueprint"])
-        if blueprint["template"] == "custom" and _mail.wants_email(agent["purpose"]):
-            # Agents created before email agents existed only drafted; they now send what was asked for.
+        if blueprint["template"] != "email_report" and classify(agent["purpose"]) == "email_report":
+            # Agents created before email agents existed only drafted (or were taken for a website monitor
+            # because of the address's domain); they now send what was asked for.
             blueprint.update({k: v for k, v in design(agent["purpose"]).items() if k not in ("name", "schedule", "schedule_label")})
             db.execute("UPDATE custom_agents SET template=?,blueprint=?,updated_at=? WHERE id=?",
                        ("email_report", json.dumps(blueprint), _now(), agent_id))
