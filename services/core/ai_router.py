@@ -118,8 +118,17 @@ _WRITE = re.compile(r"\b(format|reformat|rewrite|proofread|polish|draft|write (a
                     r"document|documentation|report|summar(y|ise|ize)|bullet|table|memo|proposal|tone|grammar|copy ?write)\b", re.I)
 _REASON = re.compile(r"\b(prove|proof|derive|calculate|solve|equation|integral|probability|optimi[sz]e|strategy|step by step|"
                      r"trade-?offs?|architect(ure)?|design a|plan for|why does|compare .* and|pros and cons|root cause|complex|in depth|deep dive)\b", re.I)
+# Word problems: two or more numbers plus a quantity question ("A shop sells 3 pens for ₹45...how much for 8?").
+_NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
+_WORD_PROBLEM = re.compile(r"\b(how (many|much|long|far|old)|what (is|was|will be) the (total|cost|price|speed|average|ratio|share|profit|loss|interest|time)|"
+                           r"total|altogether|in all|each|per|percent(age)?|average|ratio|profit|loss|discount|interest|remaining|left over|"
+                           r"faster|slower|older|younger|split|share|divide|twice|thrice|half)\b|%|₹|\$", re.I)
 _RESEARCH = re.compile(r"\b(latest|today|current|news|price of|stock price|weather|this week|recent|2025|2026|2027|who won|release date|search)\b", re.I)
 _TRANSLATE = re.compile(r"\b(translate|translation|in (hindi|tamil|telugu|kannada|malayalam|marathi|bengali|french|spanish|german|arabic|chinese|japanese))\b", re.I)
+
+
+def _word_problem(text):
+    return len(_NUMBER.findall(text)) >= 2 and len(text) >= 40 and bool(_WORD_PROBLEM.search(text))
 
 
 def classify(prompt, *, has_sources=False):
@@ -135,6 +144,8 @@ def classify(prompt, *, has_sources=False):
         return "reasoning"
     if _WRITE.search(text):
         return "writing"
+    if _word_problem(text):
+        return "reasoning"
     if _RESEARCH.search(text):
         return "research"
     return "quick"

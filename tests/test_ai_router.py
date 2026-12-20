@@ -73,6 +73,11 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(ai_router.classify("What is the latest news on the RBI repo rate?"), "research")
         self.assertEqual(ai_router.classify("Translate this to Hindi"), "translation")
         self.assertEqual(ai_router.classify("hi there"), "quick")
+        self.assertEqual(ai_router.classify("A shop sells 3 pens for ₹45. If Ravi buys 8 pens and pays with ₹200, how much change does he get?"), "reasoning")
+        self.assertEqual(ai_router.classify("A train covers 240 km in 3 hours. What is the average speed and how long for 400 km?"), "reasoning")
+        self.assertEqual(ai_router.classify("what is 12 x 12"), "quick")
+        self.assertEqual(ai_router.classify("Write a 120-word email announcing 20% off on 3 items"), "writing")
+        self.assertEqual(ai_router.classify("What is the capital of Australia?"), "quick")
         self.assertEqual(ai_router.classify("what does it say", has_sources=True), "analysis")
 
     def test_auto_prefers_cloud_and_local_is_last(self):
