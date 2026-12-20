@@ -46,8 +46,26 @@
     return fallback;
   }
   function save(name, value) { try { localStorage.setItem(KEY + name, JSON.stringify(value)); } catch (e) { toast('Could not save in this browser'); } }
+  // The published catalogue wins over the copy kept in this browser: when the store is republished
+  // (new products, prices or categories), reseed it, keeping products added in this browser's admin.
+  function catalogueVersion() {
+    var text = JSON.stringify([SPEC.products, SPEC.categories]), h = 0;
+    for (var i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+    return String(h);
+  }
+  function catalogue() {
+    var seeded = SPEC.products.map(function (p, i) { return Object.assign({added: i}, p); });
+    var kept = load('products', null);
+    if (kept && load('catalogue', null) === catalogueVersion()) return kept;
+    var ids = {};
+    seeded.forEach(function (p) { ids[p.id] = true; });
+    (kept || []).forEach(function (p) { if (!ids[p.id] && p.added > 1e12) seeded.unshift(p); });
+    save('products', seeded);
+    save('catalogue', catalogueVersion());
+    return seeded;
+  }
   var db = {
-    products: load('products', null) || SPEC.products.map(function (p, i) { return Object.assign({added: i}, p); }),
+    products: catalogue(),
     cart: load('cart', []),
     wish: load('wish', []),
     orders: load('orders', null) || seedOrders(),
