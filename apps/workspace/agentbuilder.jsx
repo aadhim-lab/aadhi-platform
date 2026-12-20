@@ -1,10 +1,11 @@
 import React, {useCallback, useEffect, useState} from 'react';
+import {Markdown} from './results.jsx';
 
 const session = () => window.aadhiSession;
 const inr = value => value == null ? '' : '₹' + Math.round(value).toLocaleString('en-IN');
 const when = seconds => seconds ? new Date(seconds * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata'}) + ' IST' : '—';
 const STEP_ICON = {read: '⇣', check: '✓', plan: '◇', approve: '✋', act: '▶', report: '▤'};
-const TEMPLATE_LABEL = {bill_pay: 'Payments', collections: 'Receivables', procurement: 'Procurement', expense_audit: 'Spend control', gst_compliance: 'Tax & compliance', cashflow: 'Treasury', sales_followup: 'Sales', support_triage: 'Customer support', payroll_audit: 'Payroll', web_monitor: 'Websites (live)', fx_watch: 'Exchange rates (live)', email_report: 'Email (sends for real)', custom: 'Custom (preview)'};
+const TEMPLATE_LABEL = {bill_pay: 'Payments', collections: 'Receivables', procurement: 'Procurement', expense_audit: 'Spend control', gst_compliance: 'Tax & compliance', cashflow: 'Treasury', sales_followup: 'Sales', support_triage: 'Customer support', payroll_audit: 'Payroll', web_monitor: 'Websites (live)', fx_watch: 'Exchange rates (live)', email_report: 'Email (sends for real)', custom: 'Custom (does the task)'};
 const CONNECT_NAMES = {rest_razorpayx: 'RazorpayX', sample_erp: 'an ERP', smtp_email: 'email (SMTP)', rest_salesforce: 'a CRM', rest_servicenow: 'a helpdesk',
   rest_slack: 'Slack', rest_whatsapp: 'WhatsApp', rest_google_sheets: 'Google Sheets'};
 
@@ -114,7 +115,7 @@ function Step({number, title, done, badge, children}) {
 function Blueprint({blueprint}) {
   return <div className="agb-blueprint">
     <p>{blueprint.summary}</p>
-    {blueprint.preview && <p className="erp-muted"><Badge tone="ai">Preview</Badge> No ready-made capability matches this request yet, so this agent drafts and advises only. It takes no action.</p>}
+    {blueprint.preview && <p className="erp-muted"><Badge tone="ai">Preview</Badge> This agent does the task itself: it reads live data when the request needs it (weather, exchange rates, website status, news, lists in your connected systems), otherwise Aadhi AI writes the result. It never changes records in other systems.</p>}
     <ol className="agb-pipeline" aria-label="What the agent does">
       {blueprint.steps.map((s, i) => <li key={i} data-kind={s.kind}>
         <span aria-hidden="true">{STEP_ICON[s.kind] || '•'}</span><strong>{s.title}</strong><small>{s.detail}</small>
@@ -202,7 +203,9 @@ function RunView({run, canManage, busy, onDecide, live}) {
         <td>{item.recommendation === 'auto' ? <Badge tone="good">Autopilot</Badge> : open && canManage && (item.recommendation === 'act'
           ? <input type="checkbox" aria-label={`Approve ${item.title}`} checked={picked.has(item.id)} onChange={() => toggle(picked, setPicked, item.id)} />
           : item.overridable ? <input type="checkbox" aria-label={`Approve ${item.title} over the limit`} checked={overrides.has(item.id)} onChange={() => toggle(overrides, setOverrides, item.id)} /> : null)}</td>
-        <td><strong>{item.title}</strong><small>{item.subtitle}</small>{item.draft && <details><summary>Draft</summary><p className="agb-draft">{item.draft}</p>{item.to && <small>To: {item.to}</small>}</details>}</td>
+        <td><strong>{item.title}</strong><small>{item.subtitle}</small>{item.draft && (item.to
+          ? <details><summary>Email</summary><p className="agb-draft">{item.draft}</p><small>To: {item.to}</small></details>
+          : <details open><summary>Result</summary><div className="agb-result"><Markdown text={item.draft} /></div></details>)}</td>
         <td>{item.source}</td>
         <td><span data-priority={item.priority}>{item.due_label}</span></td>
         <td className="num">{inr(item.amount)}</td>

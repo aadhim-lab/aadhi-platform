@@ -217,6 +217,23 @@ class AgentActionTests(unittest.TestCase):
                                                                  "connector_id": conn["id"], "tool": "submit_add_customer"}, headers=h)
             self.assertEqual(missing.status_code, 404)
             self.assertIn("no list page for invoice", missing.json()["detail"])
+            # A Builder agent and a task that ask for the same records read the connected system too.
+            agents = f"{base}/custom-agents"
+            agent = client.post(agents, json={"purpose": "Fetch products from our ERP every morning"}, headers=h).json()
+            self.assertEqual(agent["template"], "custom")
+            run = client.post(f"{agents}/{agent['id']}/runs", headers=h).json()
+            self.assertEqual(run["status"], "completed", run)
+            self.assertIn("Ball bearing 6204", run["items"][0]["draft"])
+            from services.core import email_delivery, runtime
+            from services.core.erp_agent import current_tenant
+            uid = client.get("/api/me", headers=h).json().get("id") or client.get("/api/me", headers=h).json().get("user_id")
+            scope, job = current_tenant.set(tenant), email_delivery.current_run.set({"run": "r1", "uid": uid, "job": "list products from the ERP"})
+            try:
+                result = runtime.expert({"name": "ERP Agent"}, "list products from the ERP")
+            finally:
+                email_delivery.current_run.reset(job)
+                current_tenant.reset(scope)
+            self.assertIn("Shaft seal", result["output"])
 
 
 if __name__ == "__main__":

@@ -74,8 +74,19 @@ class RunTests(unittest.TestCase):
     def test_custom_agent_falls_back_without_a_model(self):
         def failing(messages):
             raise RuntimeError("offline")
-        _, items, _ = ab.prepare(ab.design("Summarise competitor news from industry blogs each week"), AS_OF, failing)
-        self.assertIn("checklist", items[0]["draft"])
+        summary, items, totals = ab.prepare(ab.design("Draft a quarterly strategy memo for the leadership team each week"), AS_OF, failing)
+        self.assertIn("did not answer", items[0]["draft"])
+        self.assertEqual(totals["error"], "model unavailable")
+
+    def test_custom_agent_returns_the_result_not_a_plan(self):
+        seen = []
+        def model(messages):
+            seen.append(messages[0]["content"])
+            return "<think>x</think>## Memo\nThe quarter closed well."
+        summary, items, totals = ab.prepare(ab.design("Draft a quarterly strategy memo for the leadership team each week"), AS_OF, model)
+        self.assertEqual(items[0]["draft"], "## Memo\nThe quarter closed well.")
+        self.assertIn("return the result itself", seen[0])
+        self.assertIn("Never invent live figures", seen[0])
 
 
 class ApiTests(unittest.TestCase):

@@ -8,6 +8,7 @@ import statistics
 import time
 import uuid
 from .storage import connection
+_log=logging.getLogger("aadhi.runtime")
 from .identity import require_membership
 from .agent_factory import AgentFactory, Capability
 from .ai_gateway import generate
@@ -84,15 +85,38 @@ def _expert_prompt(agent):
             "Produce a complete, practical deliverable for the request, written for a business user. Start with a short summary, "
             "then use well-structured Markdown: headings, bullet lists, numbered steps and tables where they help. "
             "When code, markup or configuration is requested, include complete, runnable files in fenced code blocks with the language "
-            "named (for example ```html). Finish with a 'Next steps' section of 3 to 5 concrete actions. "
-            "Never claim you have executed actions in any external system.")
+            "named (for example ```html). When the request asks for a result (a report, summary, list, message, analysis or plan), "
+            "deliver that result itself, not instructions on how someone could produce it. Add a short 'Next steps' section only when "
+            "it genuinely helps. Never invent live figures (prices, exchange rates, weather, stock levels, news): say when such figures "
+            "were not provided. Never claim you have executed actions in any external system.")
+
+def _live_result(task):
+    """Requests for live data (weather, exchange rates, website status, news, records in a connected
+    system) are answered with that data, not with instructions on how to get it."""
+    from . import live_sources
+    from .email_delivery import current_run
+    from .erp_agent import current_tenant
+    run=current_run.get() or {}
+    try:
+        content=live_sources.fetch(task,run.get("uid"),current_tenant.get())
+    except Exception as error:
+        if live_sources.kind(task):
+            raise ValueError(f"Could not read live data: {str(error)[:200]}") from error
+        _log.info("Live records unavailable for the task",exc_info=True)
+        return None
+    if not content:
+        return None
+    return {"output":live_sources.markdown(content),"format":"markdown","source":content.get("source"),"table":(content.get("table") or [])[:100]}
 
 def expert(agent,task):
     """Any catalogue role as an expert that writes a deliverable (Markdown, code blocks, tables).
     A request to send something to a named address is done, not described: the email is sent."""
-    from .email_delivery import wants_email, task_step, current_run
-    if wants_email(task) or wants_email((current_run.get() or {}).get("job") or ""):
+    from .email_delivery import wants_any, task_step, current_run
+    if wants_any(task) or wants_any((current_run.get() or {}).get("job") or ""):
         return task_step(task)
+    live=_live_result(task)
+    if live:
+        return {**live,"agent":agent["name"]}
     from .ai_plans import model_for
     try:
         model=model_for(None)
@@ -107,8 +131,8 @@ def _structured_or_expert(agent_id,handler):
     def run(task):
         if _looks_structured(task):
             return handler(task)
-        from .email_delivery import wants_email, task_step, current_run
-        if wants_email(task) or wants_email((current_run.get() or {}).get("job") or ""):
+        from .email_delivery import wants_any, task_step, current_run
+        if wants_any(task) or wants_any((current_run.get() or {}).get("job") or ""):
             return task_step(task)
         agent=_catalogue().get(agent_id,{"name":"Agent "+agent_id})
         result=expert(agent,task)

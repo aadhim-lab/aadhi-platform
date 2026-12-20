@@ -137,6 +137,8 @@ Set in the API and worker environment file (never in code):
 | `AADHI_<PROVIDER>_EXTRA_MODELS` | Comma-separated extra model ids users may pick with `provider:model`. |
 | `AADHI_AI_BASE_URL`, `AADHI_AI_MODEL` | Private Ollama route and model (the `local` provider). |
 | `AADHI_OLLAMA_KEEP_ALIVE` | Default `-1` (keep loaded). |
+| `AADHI_OLLAMA_NUM_CTX` | Context size sent with every local request (chat, agents, App Builder, warm-up). One value for all, because Ollama reloads the model when it changes. |
+| `AADHI_OLLAMA_WARM_SECONDS` | The worker re-loads the local model(s) this often if Ollama dropped them (default 240; `0` turns it off). |
 | `AADHI_AI_DEFAULT_MODE` | Mode used by agents and planning when cloud keys exist (default `auto`). |
 | `AADHI_ASSISTANT_CONCURRENCY` | Parallel AI requests per API process (default 32). |
 | `AADHI_ASSISTANT_DAILY_LIMIT` | Requests per organization per day (default 100). |
