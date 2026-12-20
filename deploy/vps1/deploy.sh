@@ -49,7 +49,16 @@ echo "== Build and start"
 export AADHI_IMAGE_TAG="$COMMIT"
 docker compose -f deploy/vps1/docker-compose.yml build api
 docker tag "aadhi-platform:$COMMIT" aadhi-platform:current
-docker compose -f deploy/vps1/docker-compose.yml up -d --remove-orphans
+# An interrupted earlier recreate can leave a renamed, never-started container (<id>_aadhi-platform-worker-1)
+# that makes the next "up" fail with "No such container". Remove such leftovers first; running containers are untouched.
+docker ps -a --filter status=created --filter status=exited --format '{{.Names}}' \
+  | grep -E '^[0-9a-f]{12}_aadhi-platform-(api|worker)-[0-9]+$' | xargs -r docker rm -f >/dev/null || true
+if ! docker compose -f deploy/vps1/docker-compose.yml up -d --remove-orphans; then
+  echo "compose up failed; removing stopped platform containers and retrying once"
+  docker ps -a --filter status=created --filter status=exited --format '{{.Names}}' \
+    | grep -E '(^|_)aadhi-platform-(api|worker)-[0-9]+$' | xargs -r docker rm -f >/dev/null || true
+  docker compose -f deploy/vps1/docker-compose.yml up -d --remove-orphans
+fi
 for i in $(seq 1 40); do
   if curl -fsS http://127.0.0.1:18100/api/ready >/dev/null; then echo "api ready ($COMMIT)"; break; fi
   sleep 2
