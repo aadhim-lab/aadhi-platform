@@ -125,7 +125,12 @@ class ModelRouter {
       let text = '';
       const streamed = await this.workspace.assistantStream(body, event => {
         if (event.type === 'text' && event.text) { text += event.text; onEvent({type: 'text', text: event.text}); }
-        if (event.type === 'route' && event.provider) onEvent({type: 'route', label: `Aadhi Cloud · ${event.provider}${event.model ? ' ' + event.model : ''}${event.task_label ? ' · ' + event.task_label : ''}`});
+        if (event.type === 'route' && (event.provider || event.model)) {
+          // Show "deepseek-flash", not "deepseek deepseek-flash", when the model already names its provider.
+          const model = event.model || '';
+          const who = model && event.provider && model.toLowerCase().startsWith(String(event.provider).toLowerCase()) ? model : [event.provider, model].filter(Boolean).join(' ');
+          onEvent({type: 'route', label: `Aadhi Cloud · ${who}${event.task_label ? ' · ' + event.task_label : ''}`});
+        }
       }, signal);
       if (streamed) return {text};
       // Older workspace servers: one 4,000-character prompt, question first.
