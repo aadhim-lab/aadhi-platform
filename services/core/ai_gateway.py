@@ -47,7 +47,7 @@ def _anthropic(messages,model,key_env,timeout,max_tokens):
         raise ValueError("Model response was cut off")
     return "".join(block.text for block in response.content if block.type=="text")
 
-ROUTER_MODES=("auto","aadhi","claude","openai","deepseek","local")
+ROUTER_MODES=("auto","aadhi","claude","openai","deepseek","ollama_cloud","local")
 
 def _router_mode(model):
     if model is None:

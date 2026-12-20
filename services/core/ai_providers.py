@@ -5,6 +5,8 @@ Each adapter streams plain text deltas from one provider:
 * ``claude``   Anthropic Messages API through the official ``anthropic`` SDK.
 * ``openai``   OpenAI Responses API (``/v1/responses``) over HTTPS.
 * ``deepseek`` DeepSeek's OpenAI-format Chat Completions API.
+* ``ollama_cloud`` Open models (DeepSeek, Gemma, GLM, Kimi, Nemotron...) on Ollama Cloud,
+                 same ``/api/chat`` format as local Ollama, with an API key.
 * ``local``    The private Ollama server (``/api/chat``), kept warm with ``keep_alive``.
 
 Endpoints and keys come only from server configuration, never from customers.
@@ -30,7 +32,8 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-PROVIDER_LABELS = {"claude": "Claude", "openai": "OpenAI", "deepseek": "DeepSeek", "local": "Aadhi Local"}
+PROVIDER_LABELS = {"claude": "Claude", "openai": "OpenAI", "deepseek": "DeepSeek", "ollama_cloud": "Open models (Ollama Cloud)",
+                   "local": "Aadhi Local"}
 
 
 def _env(name, default=""):
@@ -48,6 +51,9 @@ def provider_config(name):
     if name == "deepseek":
         key = _env("AADHI_DEEPSEEK_API_KEY")
         return {"name": name, "key": key, "base": _env("AADHI_DEEPSEEK_BASE_URL", "https://api.deepseek.com")} if key else None
+    if name == "ollama_cloud":
+        key = _env("AADHI_OLLAMA_API_KEY")
+        return {"name": name, "key": key, "base": _env("AADHI_OLLAMA_CLOUD_BASE_URL", "https://ollama.com")} if key else None
     if name == "local":
         if _env("AADHI_LOCAL_MODEL_DISABLED") == "1":
             return None
@@ -221,17 +227,23 @@ def ollama_keep_alive():
 
 
 def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout):
-    base = _check_endpoint(cfg["base"], https_only=False)
+    """Ollama ``/api/chat``: the private server (``local``) or Ollama Cloud (``ollama_cloud``, HTTPS + key)."""
+    cloud = cfg["name"] == "ollama_cloud"
+    base = _check_endpoint(cfg["base"], https_only=cloud)
     system, convo = _split_system(messages)
     if images:
         convo[-1] = {**convo[-1], "images": [i["data"] for i in images]}
-    payload = {"model": model, "stream": True, "keep_alive": ollama_keep_alive(),
+    payload = {"model": model, "stream": True,
                "messages": ([{"role": "system", "content": system}] if system else []) + convo,
                "options": {"num_predict": max_tokens}}
-    think = _env("AADHI_OLLAMA_THINK", "false")
-    if think in ("true", "false"):
-        payload["think"] = think == "true"
-    with _post(base + "/api/chat", payload, {}, timeout) as response:
+    if not cloud:
+        # Cloud models are always loaded and choose their own thinking behaviour.
+        payload["keep_alive"] = ollama_keep_alive()
+        think = _env("AADHI_OLLAMA_THINK", "false")
+        if think in ("true", "false"):
+            payload["think"] = think == "true"
+    headers = {"Authorization": "Bearer " + cfg["key"]} if cloud else {}
+    with _post(base + "/api/chat", payload, headers, timeout) as response:
         for raw in response:
             line = raw.decode("utf-8", "replace").strip()
             if not line:
@@ -249,7 +261,8 @@ def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout):
                 break
 
 
-_ADAPTERS = {"claude": _claude_stream, "openai": _openai_stream, "deepseek": _chat_completions_stream, "local": _local_stream}
+_ADAPTERS = {"claude": _claude_stream, "openai": _openai_stream, "deepseek": _chat_completions_stream,
+             "ollama_cloud": _local_stream, "local": _local_stream}
 
 
 def stream(provider, model, messages, *, images=None, max_tokens=8000, effort=None, timeout=60):
