@@ -155,10 +155,10 @@ def visible_text(html, limit=600):
     return " ".join(text.split())[:limit]
 
 
-def tables(html, limit=50):
+def tables(html, limit=50, max_tables=3):
     """Simple table extraction for read tools: header row plus up to `limit` rows."""
     result = []
-    for table in re.findall(r"(?is)<table[^>]*>(.*?)</table>", html)[:3]:
+    for table in re.findall(r"(?is)<table[^>]*>(.*?)</table>", html)[:max_tables]:
         rows = []
         for row in re.findall(r"(?is)<tr[^>]*>(.*?)</tr>", table):
             cells = [" ".join(unescape(re.sub(r"(?s)<[^>]+>", " ", c)).split())[:200] for c in re.findall(r"(?is)<t[hd][^>]*>(.*?)</t[hd]>", row)]
@@ -174,12 +174,34 @@ def tables(html, limit=50):
 ACTION_COLUMN = re.compile(r"^(action|actions|#|sl\.?|s\.?no\.?|sr\.?\s*no\.?|select|edit|delete|options?)$", re.I)
 
 
+WIDGET_CELL = re.compile(r"^[\w.+\-*/=%]{0,2}$")
+
+
+def _is_data_table(table):
+    """A records table has real column names; calculators, keypads and calendars do not."""
+    named = [h for h in table["header"] if h and not WIDGET_CELL.match(h.strip())]
+    return len(named) >= 2 and len(named) * 2 >= len(table["header"])
+
+
+BUSINESS_HEADER = re.compile(r"(?i)\b(name|product|item|sku|code|customer|supplier|vendor|invoice|order|lead|employee|price|qty|quantity|email|phone|date|amount|total|status)")
+
+
+def main_table(html, limit=50):
+    """The page's records table. Widgets (calculators, keypads) are skipped; among data tables one
+    with business column names wins, even when its rows are loaded later by AJAX."""
+    found = [t for t in tables(html, limit=limit, max_tables=10) if _is_data_table(t)]
+    if not found:
+        return None
+    business = [t for t in found if BUSINESS_HEADER.search(" ".join(t["header"]))] or found
+    filled = [t for t in business if t["rows"]]
+    return max(filled, key=lambda t: len(t["rows"])) if filled else business[0]
+
+
 def records_from(html, search=None, limit=200):
     """Rows of the page's main table as records keyed by column header."""
-    found = tables(html, limit=min(500, max(1, limit)))
-    if not found:
-        return {"records": [], "columns": [], "message": "No table was found on the page"}
-    best = max(found, key=lambda t: len(t["rows"]))
+    best = main_table(html, limit=min(500, max(1, limit)))
+    if best is None:
+        return {"records": [], "columns": [], "message": "No table of records was found on the page"}
     header = [h or f"Column {i + 1}" for i, h in enumerate(best["header"])]
     keep = [i for i, h in enumerate(header) if not ACTION_COLUMN.match(h.strip())]
     rows = []
@@ -219,8 +241,8 @@ def ajax_records(session, html, page_url, search=None, limit=200):
     data = {"draw": "1", "start": "0", "length": str(max(1, min(500, limit))), "search[value]": search or "", "search[regex]": "false"}
     for name, value in CSRF.findall(html) + CSRF_JS.findall(scripts):
         data.setdefault(name, value)
-    found = tables(html, limit=1)
-    header = [h for h in (found[0]["header"] if found else [])]
+    table = main_table(html, limit=1)
+    header = list(table["header"]) if table else []
     for index, name in enumerate(header):
         data[f"columns[{index}][data]"] = str(index)
     payload = None
@@ -437,9 +459,10 @@ def discover(base_url, username, password, request=None):
             status, final, _, html = session.send("GET", url)
         except WebAppError:
             continue
-        found = tables(html, limit=5)
-        if status >= 400 or not found or len(found[0]["header"]) < 2:
+        table = main_table(html, limit=5)
+        if status >= 400 or table is None:
             continue
+        found = [table]
         page = parse(html)
         title = (text or page.heading or page.title or urlsplit(final).path).strip()[:60]
         name = "list_" + _slug(title)

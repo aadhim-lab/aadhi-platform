@@ -56,7 +56,8 @@ class FakeErp(BaseHTTPRequestHandler):
                               "<tr><td>2</td><td>Nova Packaging</td><td>ops@nova.example</td><td>Pune</td><td>Edit</td></tr>"
                               "<tr><td>3</td><td>No Mail Traders</td><td></td><td>Delhi</td><td>Edit</td></tr></table>")
         if self.path == "/product/manage_product":
-            return self._send(200, "<h1>Products</h1><table id='ProductList'><thead><tr><th>Sl</th><th>Product Name</th><th>Price</th><th>Action</th></tr></thead>"
+            return self._send(200, "<h1>Products</h1><table class='calc'><tr><th>7</th><th>8</th><th>9</th><th>CE</th></tr><tr><td>4</td><td>5</td><td>6</td><td>,</td></tr>"
+                              "<tr><td>1</td><td>2</td><td>3</td><td>*</td></tr><tr><td>0</td><td>.</td><td>-</td><td>+</td></tr></table><table id='ProductList'><thead><tr><th>Sl</th><th>Product Name</th><th>Price</th><th>Action</th></tr></thead>"
                               "<tbody></tbody></table><input type='hidden' name='csrf_test_name' value='c1'>"
                               "<script>var base_url='/';$('#ProductList').DataTable({serverSide:true,ajax:{url: base_url + 'product/CheckProductList',type:'POST'}});</script>")
         self._send(404, "missing")
