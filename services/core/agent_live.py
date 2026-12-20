@@ -16,7 +16,9 @@ from . import connector_http
 MAX_URLS = 10
 URL = re.compile(r"\b((?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/[^\s,;)\"']*)?)", re.I)
 CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "JPY", "AUD", "CAD", "CHF", "CNY", "HKD", "SAR", "MYR", "THB", "NZD", "SEK", "ZAR"]
-FX_API = "https://api.frankfurter.dev/v1"  # api.frankfurter.app now redirects here
+FX_API = "https://api.frankfurter.dev/v1"
+# Currencies outside the ECB reference set that are pegged to the US dollar (units per 1 USD, set by their central banks).
+USD_PEGS = {"AED": 3.6725, "SAR": 3.75}  # api.frankfurter.app now redirects here
 
 TEMPLATES = {
     "web_monitor": {
@@ -231,7 +233,8 @@ def fx_watch_run(settings, as_of, request=None):
     base = settings.get("base") or "INR"
     currencies = [c for c in settings.get("currencies") or ["USD", "EUR"] if c != base]
     threshold = settings.get("threshold_percent") or 0.5
-    symbols = ",".join(currencies + [base])
+    wanted = currencies + [base]
+    symbols = ",".join(dict.fromkeys([c for c in wanted if c not in USD_PEGS] + (["USD"] if any(c in USD_PEGS for c in wanted) else [])))
     try:
         start = (as_of - timedelta(days=7)).isoformat()
         series = _rates(f"/{start}..?base=EUR&symbols={symbols}", request)
@@ -242,6 +245,9 @@ def fx_watch_run(settings, as_of, request=None):
     if len(days) < 2:
         return "The rate service returned too little history to compare. The agent will try again on its next run.", [], {}
     today, before = {**series["rates"][days[-1]], "EUR": 1.0}, {**series["rates"][days[-2]], "EUR": 1.0}
+    for day in (today, before):
+        if "USD" in day:
+            day.update({code: day["USD"] * peg for code, peg in USD_PEGS.items()})
     items = []
     for currency in currencies:
         if currency not in today or base not in today or currency not in before or base not in before:
@@ -260,9 +266,15 @@ def fx_watch_run(settings, as_of, request=None):
             "checks": [] if big else [f"Within ±{threshold}%"], "priority": "high" if abs(change) >= 2 * threshold else "normal",
             "rate": round(now, 6), "previous_rate": round(prev, 6), "change_percent": round(change, 3),
         })
+    for item in items:
+        code = item["id"][3:6]
+        if code in USD_PEGS or base in USD_PEGS:
+            item["source"] = f"ECB reference rate; {', '.join(c for c in (code, base) if c in USD_PEGS)} from its official US dollar peg"
     moved = [i for i in items if i["recommendation"] == "act"]
+    missing = [c for c in currencies if not any(i["id"][3:6] == c for i in items)]
     summary = (f"Rates for {len(items)} currencies against {base} on {days[-1]}. "
-               + (f"{len(moved)} moved more than {threshold}% since {days[-2]}." if moved else f"No move above {threshold}%."))
+               + (f"{len(moved)} moved more than {threshold}% since {days[-2]}." if moved else f"No move above {threshold}%.")
+               + (f" No reference rate is published for {', '.join(missing)}." if missing else ""))
     return summary, items, {"as_of": days[-1], "previous": days[-2], "moved": len(moved)}
 
 
