@@ -813,7 +813,7 @@ def _load_agent(db, tenant, agent_id):
     return dict(row)
 
 
-def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channel="workspace"):
+def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channel="workspace", background=False):
     blueprint = design(purpose)
     if name is not None:
         name = name.strip()
@@ -843,7 +843,7 @@ def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channe
     if blueprint["template"] == "email_report" and SEND_NOW.search(_mail.EMAIL.sub(" ", purpose)):
         # "... send a test email now": the first run starts with the deploy.
         try:
-            view["first_run"] = start_run(uid, tenant, agent_id, trigger="deploy", channel=channel)
+            view["first_run"] = start_run(uid, tenant, agent_id, trigger="deploy", channel=channel, background=background)
         except PermissionError as error:
             view["first_run_error"] = str(error)
     return view
@@ -1025,7 +1025,7 @@ def _stopped(db, tenant):
         return False
 
 
-def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_of=None, model_call=None):
+def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_of=None, model_call=None, background=False):
     with connection() as db:
         if uid is not None:
             require_membership(db, uid, tenant)
@@ -1047,7 +1047,7 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
                               (tenant, agent_id)).fetchone()
             blueprint["_previous"] = (json.loads(last["proposals"]).get("totals") or {}).get("fingerprints") if last else None
     if blueprint["template"] == "email_report":
-        return _start_email_run(uid, tenant, agent, blueprint, trigger, channel, model_call)
+        return _start_email_run(uid, tenant, agent, blueprint, trigger, channel, model_call, background)
     source = (blueprint.get("settings") or {}).get("data_source")
     if source and blueprint["template"] in LIVE_KEYS:
         summary, items, totals = _live_prepare(blueprint, uid or agent["created_by"], tenant, source, as_of)
@@ -1099,15 +1099,37 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
         return _run_view(dict(row), agent["name"])
 
 
-def _start_email_run(uid, tenant, agent, blueprint, trigger, channel, model_call=None):
-    """Email agents act on their own: the owner named the recipients when deploying the agent."""
+def _start_email_run(uid, tenant, agent, blueprint, trigger, channel, model_call=None, background=False):
+    """Email agents act on their own: the owner named the recipients when deploying the agent.
+
+    From the workspace the run is started in the background and the page follows it ("Sending…"),
+    so a slow model never holds the request; scheduled runs finish in the worker."""
     run_id = str(uuid.uuid4())
-    actor = uid or agent["created_by"]
     with connection() as db:
         db.execute("""INSERT INTO custom_agent_runs(id,tenant_id,agent_id,status,trigger,summary,proposals,started_by,created_at)
                       VALUES (?,?,?,?,?,?,?,?,?)""",
-                   (run_id, tenant, agent["id"], "running", trigger, "Preparing and sending the email…",
+                   (run_id, tenant, agent["id"], "running", trigger, "Writing the email and sending it…",
                     json.dumps({"items": [], "totals": {}, "action": blueprint["action"]}), uid, _now()))
+    if background:
+        import threading
+        from . import ai_plans
+        def work():
+            scope = ai_plans.use_tenant(tenant)
+            try:
+                _finish_email_run(run_id, uid, tenant, agent, blueprint, trigger, channel, model_call)
+            except Exception as error:  # noqa: BLE001 - the run must not stay "running"
+                with connection() as db:
+                    db.execute("UPDATE custom_agent_runs SET status='failed',summary=? WHERE id=?", (f"The run failed: {str(error)[:200]}", run_id))
+            finally:
+                ai_plans._tenant.reset(scope)
+        threading.Thread(target=work, name="email-agent-" + run_id[:8], daemon=True).start()
+        with connection() as db:
+            return _run_view(dict(db.execute("SELECT * FROM custom_agent_runs WHERE id=?", (run_id,)).fetchone()), agent["name"])
+    return _finish_email_run(run_id, uid, tenant, agent, blueprint, trigger, channel, model_call)
+
+
+def _finish_email_run(run_id, uid, tenant, agent, blueprint, trigger, channel, model_call=None):
+    actor = uid or agent["created_by"]
     summary, items, totals, status = _email_run(blueprint, actor, tenant, run_id, model_call)
     now = _now()
     with connection() as other:

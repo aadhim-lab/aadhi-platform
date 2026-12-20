@@ -155,7 +155,9 @@ def _fast(messages, max_tokens):
         if not answer.strip():
             raise ValueError("Invalid model response")
         return _strip_fences(answer.split("</think>")[-1])
-    return generate(messages, timeout=45, json_output=True, max_tokens=max_tokens)
+    from .ai_plans import model_for
+    return generate(messages, model_for(None), timeout=float(os.environ.get("AADHI_EMAIL_MODEL_TIMEOUT", "150")), json_output=True,
+                    max_tokens=max_tokens, think=False).split("</think>")[-1]
 
 
 def _model(messages, model_call=None, max_tokens=1500):

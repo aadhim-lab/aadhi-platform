@@ -338,6 +338,14 @@ export function AgentBuilder() {
     try { const r = await session().api(`${base}/custom-agents/${selected}/runs`, 'POST'); setRun(r); await Promise.all([loadRunsQuiet(), refresh(selected)]); }
     catch (e) { setError(e.message); } finally { setBusy(''); }
   }
+  // Email agents write and send in the background: follow a run until it finishes.
+  useEffect(() => {
+    if (run?.status !== 'running') return undefined;
+    const timer = setTimeout(async () => {
+      try { setRun(await session().api(`${base}/custom-agents/runs/${run.id}`)); await loadRunsQuiet(); } catch { /* next tick retries */ }
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [run, base]);
   async function loadRunsQuiet() { setRuns(await session().api(`${base}/custom-agents/runs?agent=${encodeURIComponent(selected)}`)); }
 
   async function decide(body) {
