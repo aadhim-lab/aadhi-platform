@@ -95,6 +95,13 @@ class CustomAgentTests(unittest.TestCase):
         self.assertIn("do not contradict them", seen[0])
         self.assertEqual(agent_actions._facts([{"name": "A"}]), {})
 
+    def test_read_without_model_still_names_sla_breaches(self):
+        answer = agent_actions._fallback_answer(ROWS, TARGET)
+        self.assertIn("Read 4 records from 'Helpdesk tickets' in DeskFlow Helpdesk.", answer)
+        self.assertIn("3 open, 2 past their SLA: TCK-1, TCK-4.", answer)
+        self.assertEqual(agent_actions._fallback_answer([{"name": "A"}], TARGET),
+                         "Read 1 records from 'Helpdesk tickets' in DeskFlow Helpdesk.")
+
     def test_ops_agent_is_offered(self):
         self.assertIn("ops", [a["id"] for a in agent_actions.catalogue()])
 
