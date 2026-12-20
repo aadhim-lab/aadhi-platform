@@ -1,5 +1,8 @@
 # Deploying the Aadhi platform on VPS1
 
+This page covers how vps1 is set up. For the step-by-step deploy, checks, rollback
+and key changes, use the [operations runbook](operations-runbook.md).
+
 VPS1 (`69.62.81.165`, Ubuntu) runs nginx with TLS in front of the platform
 containers. The platform API listens only on `127.0.0.1:18100`.
 
@@ -11,6 +14,7 @@ Internet ── nginx :443 ──┬─ aadhi.io, www.aadhi.io, aadhi.online,
                                               a 404 falls back to Traefik :8080 (existing customer sites)
 platform API + worker (docker, host network) ── shared volume aadhi-platform_platform_data (SQLite)
                                              └─ Ollama on VPS2 via the SSH tunnel 127.0.0.1:11435
+                                             └─ more Ollama servers (vps3) from AADHI_AI_EXTRA_BASE_URLS, reachable only from vps1
 ```
 
 ## Files
