@@ -118,6 +118,22 @@ class PartialStepTests(unittest.TestCase):
         self.assertNotIn("web:index.html", checkpoint.state["partial"])
 
 
+class RevisionLimitTests(unittest.TestCase):
+    def test_cloud_models_allow_large_files(self):
+        clean = {k: v for k, v in os.environ.items() if k not in ("AADHI_FACTORY_REVISION_LIMIT", "AADHI_FACTORY_MODEL")}
+        cloud = [("deepseek", "deepseek-flash", {"key": "k"}, None), ("local", "qwen3:8b", {"base": "http://x"}, None)]
+        with patch.dict(os.environ, clean, clear=True), patch.object(factory_engine, "candidates", return_value=cloud):
+            self.assertEqual(artifacts._revision_limit(), 400000)
+        with patch.dict(os.environ, clean, clear=True), patch.object(factory_engine, "candidates", return_value=cloud[1:]):
+            self.assertEqual(artifacts._revision_limit(), 24000)
+
+    def test_local_fallback_keeps_the_known_model(self):
+        clean = {k: v for k, v in os.environ.items() if "API_KEY" not in k and not k.startswith("AADHI_")}
+        with patch.dict(os.environ, {**clean, "AADHI_ANTHROPIC_API_KEY": "k", "AADHI_LOCAL_DEEP_MODEL": "qwen3-coder:30b"}, clear=True):
+            plan = [(c[0], c[1]) for c in factory_engine.candidates()]
+        self.assertEqual(plan[-1], ("local", "qwen3:8b"))
+
+
 class StoreKitTests(unittest.TestCase):
     def test_normalize_cleans_model_output(self):
         spec = store_kit.normalize(STORE_SPEC)

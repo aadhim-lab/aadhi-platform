@@ -133,8 +133,11 @@ def candidates():
         except ValueError:
             pass
     local = ai_providers.provider_config("local")
-    if local and not any(c[0] == "local" for c in result):
-        result.append(("local", os.environ.get("AADHI_AI_MODEL", "qwen3:8b"), local, None))
+    default_local = os.environ.get("AADHI_AI_MODEL", "qwen3:8b")
+    if local and ("local", default_local) not in {(c[0], c[1]) for c in result}:
+        # The model every local server is known to have, as the last resort (a larger local tier
+        # model may not be pulled on every server).
+        result.append(("local", default_local, local, None))
     if not result:
         raise GenerationError("No AI model is configured for App Builder")
     return result
