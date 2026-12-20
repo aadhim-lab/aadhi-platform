@@ -3,11 +3,11 @@
 Modes a user can pick everywhere (web app, desktop, mobile, agents):
 
 * ``auto``      Fastest healthy model that is good enough for the question.
-* ``aadhi``     "Aadhi LLM": classify the question, send it to the expert model for that
+* ``aadhi``     "Aadhi Universe" (formerly Aadhi LLM): classify the question, send it to the expert model for that
                 kind of work (e.g. writing/formatting, code, deep reasoning, analysis),
                 fall back across providers, and for deep questions optionally blend two
                 experts and merge their answers.
-* ``claude`` / ``openai`` / ``deepseek`` / ``local``  Stay on one provider; the router
+* ``claude`` / ``openai`` / ``deepseek`` / ``ollama_cloud`` / ``local``  Stay on one provider; the router
                 still picks that provider's fast or deep model for the question.
 * ``<provider>:<model-id>``  One exact model.
 
@@ -30,10 +30,17 @@ DEFAULT_MODELS = {
     "claude": {"fast": "claude-haiku-5-5", "balanced": "claude-sonnet-5-5", "deep": "claude-opus-5-5"},
     "openai": {"fast": "gpt-6-luna", "balanced": "gpt-6.2-sol", "deep": "gpt-6.3-astra"},
     "deepseek": {"fast": "deepseek-flash", "balanced": "deepseek-flash", "deep": "deepseek-v4-pro"},
-    "local": {"fast": None, "balanced": None, "deep": None},  # AADHI_AI_MODEL
+    # Open models served by Ollama Cloud (names as listed by https://ollama.com/api/tags).
+    "ollama_cloud": {"fast": "deepseek-v4.1-flash", "balanced": "gemma4:31b", "deep": "nemotron-3-super:120b"},
+    # Aadhi-hosted Ollama. Every tier defaults to AADHI_AI_MODEL; AADHI_LOCAL_<TIER>_MODEL picks a
+    # separate local model per tier, e.g. qwen3-coder for code or deepseek-r1 for reasoning.
+    "local": {"fast": None, "balanced": None, "deep": None},
 }
-PROVIDERS = ("claude", "openai", "deepseek", "local")
+PROVIDERS = ("claude", "openai", "deepseek", "ollama_cloud", "local")
 VISION = {"claude", "openai"}
+
+UNIVERSE_NAME = "Aadhi Universe"
+UNIVERSE_MODEL = "aadhi-universe"  # model id shown in routes and on the OpenAI-compatible API
 
 TASKS = {
     "quick": "Quick answer",
@@ -45,15 +52,16 @@ TASKS = {
     "translation": "Translation",
 }
 
-# Expert table for Aadhi LLM: (provider, tier) in preference order per task.
+# Expert table for Aadhi Universe: (provider, tier) in preference order per task.
+# Frontier cloud models first, then open models on Ollama Cloud, then the Aadhi-hosted model.
 EXPERTS = {
-    "quick": [("deepseek", "fast"), ("openai", "fast"), ("claude", "fast"), ("local", "fast")],
-    "writing": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("local", "fast")],
-    "code": [("claude", "deep"), ("openai", "deep"), ("deepseek", "deep"), ("local", "fast")],
-    "reasoning": [("openai", "deep"), ("claude", "deep"), ("deepseek", "deep"), ("local", "fast")],
-    "analysis": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("local", "fast")],
-    "research": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("local", "fast")],
-    "translation": [("openai", "balanced"), ("claude", "balanced"), ("deepseek", "fast"), ("local", "fast")],
+    "quick": [("deepseek", "fast"), ("ollama_cloud", "fast"), ("openai", "fast"), ("claude", "fast"), ("local", "fast")],
+    "writing": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
+    "code": [("claude", "deep"), ("openai", "deep"), ("deepseek", "deep"), ("ollama_cloud", "deep"), ("local", "deep")],
+    "reasoning": [("openai", "deep"), ("claude", "deep"), ("deepseek", "deep"), ("ollama_cloud", "deep"), ("local", "deep")],
+    "analysis": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
+    "research": [("claude", "balanced"), ("openai", "balanced"), ("deepseek", "fast"), ("ollama_cloud", "fast"), ("local", "fast")],
+    "translation": [("openai", "balanced"), ("claude", "balanced"), ("deepseek", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
 }
 # Auto mode: speed first, but keep a stronger tier for hard work.
 AUTO_TIER = {"quick": "fast", "writing": "fast", "translation": "fast", "research": "fast",
@@ -81,7 +89,8 @@ def _env_name(provider):
 
 def model_for(provider, tier):
     if provider == "local":
-        return os.environ.get("AADHI_AI_MODEL", "qwen3:8b")
+        default = os.environ.get("AADHI_AI_MODEL", "qwen3:8b")
+        return os.environ.get(f"AADHI_LOCAL_{tier.upper()}_MODEL", "").strip() or default
     override = os.environ.get(f"AADHI_{_env_name(provider)}_{tier.upper()}_MODEL", "").strip()
     return override or DEFAULT_MODELS[provider][tier]
 
@@ -177,11 +186,13 @@ def modes():
     providers = configured_providers()
     options = [
         {"id": "auto", "label": "Auto", "description": "Fastest model that fits each question."},
-        {"id": "aadhi", "label": "Aadhi LLM", "description": "Expert model per task with cross-provider fallback; blends experts for deep questions."},
+        {"id": "aadhi", "label": UNIVERSE_NAME, "description": "One Aadhi model over Claude, GPT, DeepSeek and open models: the expert model for each task, "
+                                                           "with fallback across providers; blends experts for deep questions."},
     ]
     for p in providers:
+        fast, deep = model_for(p, "fast"), model_for(p, "deep")
         options.append({"id": p, "label": ai_providers.PROVIDER_LABELS[p],
-                        "description": "Fast: " + model_for(p, "fast") + (" · Deep: " + model_for(p, "deep") if p != "local" else "")})
+                        "description": "Fast: " + fast + (" · Deep: " + deep if deep != fast else "")})
     return options
 
 
@@ -227,7 +238,7 @@ def candidates(mode, task, *, need_vision=False, allow_cloud=True):
 
 def _prior_latency(provider, tier):
     # Rough first-token priors (seconds) before we have measurements.
-    base = {"deepseek": 0.8, "openai": 0.9, "claude": 1.0, "local": 30.0}[provider]
+    base = {"deepseek": 0.8, "openai": 0.9, "claude": 1.0, "ollama_cloud": 1.2, "local": 30.0}[provider]
     return base * {"fast": 1, "balanced": 1.6, "deep": 3}[tier]
 
 
@@ -316,7 +327,7 @@ def _collect(provider, model, effort, messages, images, max_tokens):
 
 
 def _blend(messages, experts, plan, task, images, max_tokens):
-    """Aadhi LLM deep mode: two experts answer in parallel, a third pass merges them."""
+    """Aadhi Universe deep mode: two experts answer in parallel, a third pass merges them."""
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [(c, pool.submit(_collect, c[0], c[1], c[2], messages, images, max_tokens)) for c in experts]
@@ -337,7 +348,7 @@ def _blend(messages, experts, plan, task, images, max_tokens):
         return
     question = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
     merge = [
-        {"role": "system", "content": "You are Aadhi LLM's final editor. Two expert models answered the same question. "
+        {"role": "system", "content": "You are Aadhi Universe's final editor. Two expert models answered the same question. "
                                       "Write one best answer: keep what is correct in either, fix mistakes, resolve disagreements explicitly, "
                                       "and do not mention the drafts or the models."},
         {"role": "user", "content": f"Question:\n{question[:20000]}\n\nDraft A:\n{drafts[0][2][:30000]}\n\nDraft B:\n{drafts[1][2][:30000]}"},
@@ -349,10 +360,10 @@ def _blend(messages, experts, plan, task, images, max_tokens):
         for text in ai_providers.stream(merger[0], merger[1], merge, max_tokens=max_tokens, effort="medium", timeout=_timeouts(merger[0])):
             if not produced:
                 produced = True
-                yield {"type": "route", "provider": "aadhi", "model": "aadhi-llm", "task": task, "task_label": TASKS[task], "mode": "aadhi", "blend": names}
+                yield {"type": "route", "provider": "aadhi", "model": UNIVERSE_MODEL, "task": task, "task_label": TASKS[task], "mode": "aadhi", "blend": names}
             yield {"type": "text", "text": text}
         if produced:
-            yield {"type": "done", "provider": "aadhi", "model": "aadhi-llm", "task": task, "blend": names, "ms": round((time.monotonic() - started) * 1000)}
+            yield {"type": "done", "provider": "aadhi", "model": UNIVERSE_MODEL, "task": task, "blend": names, "ms": round((time.monotonic() - started) * 1000)}
             return
     except ProviderError as exc:
         health.failure(merger[0], exc)
@@ -404,5 +415,5 @@ def resolve_mode(tenant, requested):
     if not allow_cloud and base not in ("auto", "aadhi", "local"):
         raise ValueError("Cloud models are turned off for your organization. An admin can turn them on in AI models & plan.")
     if policy["free"] and base not in FREE_MODES:
-        raise ValueError(f"{base.capitalize()} comes with Aadhi Pro. Auto, Aadhi LLM and Local are included in your plan.")
+        raise ValueError(f"{base.capitalize()} comes with Aadhi Pro. Auto, {UNIVERSE_NAME} and Local are included in your plan.")
     return mode, allow_cloud
