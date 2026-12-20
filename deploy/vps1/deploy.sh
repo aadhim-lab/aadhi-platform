@@ -2,6 +2,15 @@
 # Build and (re)start the Aadhi platform containers on VPS1. Safe to re-run.
 # Usage: deploy/vps1/deploy.sh [git-ref]   (run as a sudo-capable user in the docker group)
 set -euo pipefail
+# One deploy at a time: a second run waits (up to 20 minutes) instead of racing the first
+# over the same containers.
+LOCK=/var/lock/aadhi-deploy.lock
+[ -w /var/lock ] || LOCK=/tmp/aadhi-deploy.lock
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  echo "== Another deploy is running; waiting for it to finish"
+  flock -w 1200 9 || { echo "gave up waiting for the other deploy"; exit 1; }
+fi
 REF="${1:-claude/monday-demo-erp-appfactory}"
 APP_DIR=/opt/aadhi-platform
 REPO=https://github.com/aadhim-lab/aadhi-platform.git
