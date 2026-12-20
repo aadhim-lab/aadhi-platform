@@ -133,18 +133,25 @@ GitHub keeps them encrypted, and nobody can read them back through the web page
 or the API. Workflows that name a secret can use it. Pull requests from forks
 don't get secrets.
 
+Saved on 20 Dec 2026:
+
 | Secret | Copied from |
 |---|---|
-| `ANTHROPIC_API_KEY`, `AADHI_ANTHROPIC_API_KEY`, `AADHI_OPENAI_API_KEY`, `AADHI_DEEPSEEK_API_KEY`, `AADHI_OLLAMA_API_KEY`, `AADHI_AI_API_KEY`, `AADHI_BRAVE_API_KEY` | `/etc/aadhi/platform.env` on vps1 (only the keys that are set) |
 | `AADHI_SMTP_USER`, `AADHI_SMTP_PASSWORD` | `/etc/aadhi/platform.env` on vps1 |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `AADHI_UPI_VPA` | `/etc/aadhi/platform.env` on vps1 |
-| `AADHI_CONNECTOR_KEY` or `AADHI_CONNECTOR_KEY_FILE` | The env file, or `connector.key` in the `platform_data` volume |
-| `AADHI_DATABASE_URL` | `/etc/aadhi/platform.env` on vps1 (only when PostgreSQL is used) |
-| `AADHI_PLATFORM_ENV` | The whole `/etc/aadhi/platform.env`, for disaster recovery |
+| `AADHI_CONNECTOR_KEY_FILE` | `connector.key` in the `platform_data` volume on vps1. It decrypts stored connector credentials. |
+| `AADHI_PLATFORM_ENV` | The whole `/etc/aadhi/platform.env` from vps1, for disaster recovery |
 | `AADHI_AGENTS_TOKEN` | `AADHI_TOKEN` in `/etc/aadhi/agents.env` on vps2 |
-| `N8N_ENCRYPTION_KEY` | n8n's env file on vps2 |
-| `AADHI_QA_EMAIL`, `AADHI_QA_PASSWORD` | The test-only desktop QA account (used by the live smoke test) |
-| `AADHI_SIGNING_PFX_BASE64`, `AADHI_SIGNING_PFX_PASSWORD` | Windows code-signing certificate, once one is bought |
+| `N8N_ENCRYPTION_KEY` | The n8n container on vps2 |
+
+Add these with the same names once they exist. None of them were set on the servers on 20 Dec 2026:
+
+| Secret | What |
+|---|---|
+| `AADHI_DEEPSEEK_API_KEY`, `AADHI_ANTHROPIC_API_KEY`, `AADHI_OPENAI_API_KEY`, `AADHI_OLLAMA_API_KEY`, `AADHI_BRAVE_API_KEY` | Cloud model and search keys |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `AADHI_UPI_VPA` | Payments |
+| `AADHI_DATABASE_URL` | PostgreSQL, if it replaces SQLite |
+| `AADHI_QA_EMAIL`, `AADHI_QA_PASSWORD` | The test-only desktop QA account (live smoke test) |
+| `AADHI_SIGNING_PFX_BASE64`, `AADHI_SIGNING_PFX_PASSWORD` | Windows code-signing certificate |
 
 Keep them in sync:
 
