@@ -38,6 +38,7 @@ async def lifespan(app):
     from . import email_delivery; email_delivery.initialize()
     accounts.initialize()
     billing.initialize()
+    from . import ai_providers; ai_providers.start_keep_warm()  # no cold first question after idle or restart
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)

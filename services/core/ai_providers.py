@@ -233,6 +233,56 @@ def ollama_keep_alive():
         return raw
 
 
+def local_num_ctx():
+    """The context window every private-Ollama request asks for. Ollama reloads the model whenever
+    ``num_ctx`` differs from the loaded one, so chat, the gateway and the factory must all send the same."""
+    raw = _env("AADHI_OLLAMA_NUM_CTX")
+    if not raw:
+        return None
+    try:
+        return max(2048, min(int(raw), 131072))
+    except ValueError:
+        return None
+
+
+def warm_local(timeout=600):
+    """Load the private model now (an empty /api/generate loads it), so the first question is not a cold start."""
+    cfg = provider_config("local")
+    if not cfg:
+        return False
+    payload = {"model": _env("AADHI_AI_MODEL", "qwen3:8b"), "keep_alive": ollama_keep_alive()}
+    if local_num_ctx():
+        payload["options"] = {"num_ctx": local_num_ctx()}
+    with _post(_check_endpoint(cfg["base"], https_only=False) + "/api/generate", payload, {}, timeout) as response:
+        response.read()
+    return True
+
+
+def start_keep_warm():
+    """Background thread: warm the private model at start-up and every AADHI_OLLAMA_WARM_SECONDS
+    (unset or 0: off; production sets 240). Reloads it after an Ollama restart before a user has to wait."""
+    import threading
+    import time
+    try:
+        interval = float(_env("AADHI_OLLAMA_WARM_SECONDS", "0"))
+    except ValueError:
+        interval = 0.0
+    if interval <= 0 or not provider_config("local"):
+        return None
+
+    def loop():
+        while True:
+            try:
+                warm_local()
+            except Exception:  # noqa: BLE001 - a failed ping must never stop the app
+                pass
+            time.sleep(max(30.0, interval))
+
+    thread = threading.Thread(target=loop, name="ollama-keep-warm", daemon=True)
+    thread.start()
+    return thread
+
+
 def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, meta=None, options=None):
     """Ollama ``/api/chat``: the private server (``local``) or Ollama Cloud (``ollama_cloud``, HTTPS + key)."""
     cloud = cfg.get("name") == "ollama_cloud"
@@ -246,6 +296,8 @@ def _local_stream(cfg, model, messages, *, images, max_tokens, effort, timeout, 
     if not cloud:
         # Cloud models are always loaded and choose their own thinking behaviour.
         payload["keep_alive"] = ollama_keep_alive()
+        if local_num_ctx() and "num_ctx" not in payload["options"]:
+            payload["options"]["num_ctx"] = local_num_ctx()
         think = _env("AADHI_OLLAMA_THINK", "false")
         if think in ("true", "false"):
             payload["think"] = think == "true"

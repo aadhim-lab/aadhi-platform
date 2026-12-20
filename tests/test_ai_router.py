@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -370,3 +371,38 @@ class OrganizationPolicyTests(ChatApiTests):
         self.install_plans(mode="local")
         self.assertEqual(ai_gateway.generate([{"role": "user", "content": "plan"}]), "Local answer")
         self.assertNotIn("/chat/completions", [p for p, _ in self.fake.requests])
+
+
+class LocalWarmTests(unittest.TestCase):
+    def test_stream_and_warm_send_same_num_ctx(self):
+        from unittest import mock
+        from services.core import ai_providers
+        sent = []
+
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def __iter__(self): return iter([b'{"message":{"content":"hi"},"done":true}'])
+            def read(self): return b"{}"
+
+        def fake_post(url, payload, headers, timeout):
+            sent.append((url, payload))
+            return Resp()
+
+        env = {"AADHI_AI_PROVIDER": "ollama", "AADHI_OLLAMA_NUM_CTX": "16384", "AADHI_AI_BASE_URL": "http://127.0.0.1:11435"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(ai_providers, "_post", fake_post):
+            cfg = ai_providers.provider_config("local")
+            list(ai_providers._local_stream(cfg, "qwen3:8b", [{"role": "user", "content": "x"}],
+                                            images=None, max_tokens=50, effort=None, timeout=5))
+            self.assertTrue(ai_providers.warm_local())
+        self.assertEqual(sent[0][1]["options"]["num_ctx"], 16384)
+        self.assertTrue(sent[1][0].endswith("/api/generate"))
+        self.assertEqual(sent[1][1]["options"]["num_ctx"], 16384)
+        self.assertEqual(sent[1][1]["keep_alive"], -1)
+
+    def test_keep_warm_off_unless_configured(self):
+        from unittest import mock
+        from services.core import ai_providers
+        with mock.patch.dict(os.environ, {"AADHI_AI_PROVIDER": "ollama"}):
+            os.environ.pop("AADHI_OLLAMA_WARM_SECONDS", None)
+            self.assertIsNone(ai_providers.start_keep_warm())

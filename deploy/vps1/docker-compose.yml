@@ -10,6 +10,8 @@ services:
     env_file: /etc/aadhi/platform.env
     environment:
       AADHI_BUILDS_IN_WORKER: "1"
+      # Keep the local model loaded: ping Ollama at start-up and every 4 minutes.
+      AADHI_OLLAMA_WARM_SECONDS: "240"
     command: ["uvicorn","services.core.main:app","--host","127.0.0.1","--port","18100","--proxy-headers","--forwarded-allow-ips","127.0.0.1","--workers","2"]
     volumes:
       - platform_data:/app/data
