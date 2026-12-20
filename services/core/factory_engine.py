@@ -15,6 +15,7 @@ not finish the app". This module makes every App Builder model call:
 Callers split big apps into steps (one file or a few files per call) and keep a
 checkpoint between steps, so a retried or restarted build resumes where it stopped.
 """
+import contextvars
 import logging
 import os
 import time
@@ -30,6 +31,46 @@ CONTINUE = ("Your previous answer was cut off by the length limit. Continue exac
 
 class GenerationError(Exception):
     """No configured model could produce the requested output."""
+
+
+# The build step being written, so the text streamed so far survives a worker restart (a deploy):
+# a resumed build continues the step instead of asking the model for it again from the start.
+_step = contextvars.ContextVar("factory_step", default=None)
+SAVE_EVERY = 15.0
+
+
+class step:
+    """with factory_engine.step(checkpoint, "index.html"): the model calls inside keep partial text in the checkpoint."""
+
+    def __init__(self, checkpoint, key):
+        self.checkpoint, self.key = checkpoint, key
+
+    def __enter__(self):
+        self.token = _step.set(self)
+        return self
+
+    def __exit__(self, *exc):
+        _step.reset(self.token)
+        return False
+
+    def clear(self):
+        partial = self.checkpoint.state.get("partial") or {}
+        if self.key in partial:
+            partial.pop(self.key)
+            self._save()
+
+    def resume_text(self):
+        return (self.checkpoint.state.get("partial") or {}).get(self.key, "")
+
+    def keep(self, text):
+        self.checkpoint.state.setdefault("partial", {})[self.key] = text
+        self._save()
+
+    def _save(self):
+        try:
+            self.checkpoint.save()
+        except Exception:  # noqa: BLE001 - saving partial text is best-effort
+            _log.warning("Could not save partial App Builder output", exc_info=True)
 
 
 def _float(name, default):
@@ -114,7 +155,7 @@ def step_tokens(provider):
     return int(_float("AADHI_FACTORY_STEP_TOKENS", "32000"))
 
 
-def _stream_once(candidate, messages, max_tokens, deadline):
+def _stream_once(candidate, messages, max_tokens, deadline, keep=None):
     provider, model, cfg, effort = candidate
     idle = _float("AADHI_FACTORY_IDLE_TIMEOUT", "600" if provider == "local" else "180")
     meta = {}
@@ -124,6 +165,9 @@ def _stream_once(candidate, messages, max_tokens, deadline):
         for text in ai_providers.stream(provider, model, messages, max_tokens=max_tokens, effort=effort, timeout=idle,
                                         meta=meta, cfg=cfg, options=options):
             parts.append(text)
+            if keep and time.monotonic() - keep[1] > SAVE_EVERY:
+                keep[0]("".join(parts))
+                keep[1] = time.monotonic()
             if time.monotonic() > deadline:
                 meta["truncated"] = True
                 meta["error"] = "step time limit"
@@ -141,14 +185,17 @@ def complete(messages, *, max_tokens=None, continuations=None, step_seconds=None
     continuations = int(_float("AADHI_FACTORY_CONTINUATIONS", "4")) if continuations is None else continuations
     step_seconds = step_seconds or _float("AADHI_FACTORY_STEP_SECONDS", "2400")
     deadline = time.monotonic() + step_seconds
-    text, errors = "", []
+    current = _step.get()
+    text = current.resume_text() if current else ""
+    errors = []
     rounds = 0
     index = 0
     while index < len(plan) and time.monotonic() < deadline:
         candidate = plan[index]
         budget = max_tokens or step_tokens(candidate[0])
         call = messages if not text else list(messages) + [{"role": "assistant", "content": text}, {"role": "user", "content": CONTINUE}]
-        chunk, meta = _stream_once(candidate, call, budget, deadline)
+        keep = [(lambda partial, before=text: current.keep(_join(before, partial))), time.monotonic()] if current else None
+        chunk, meta = _stream_once(candidate, call, budget, deadline, keep)
         if meta.get("error"):
             _log.warning("App Builder model %s/%s: %s", candidate[0], candidate[1], meta["error"])
         if not chunk.strip():
@@ -157,7 +204,11 @@ def complete(messages, *, max_tokens=None, continuations=None, step_seconds=None
             continue
         text = _join(text, chunk)
         if not meta.get("truncated"):
+            if current:
+                current.clear()  # the caller now owns the full answer; a retry starts fresh
             return text
+        if current:
+            current.keep(text)
         rounds += 1
         if rounds > continuations:
             break
