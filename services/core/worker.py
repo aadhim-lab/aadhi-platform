@@ -1,7 +1,22 @@
 import os
 import time
 import logging
+import threading
 from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing
+
+def keep_model_warm():
+    """Reload the Aadhi-hosted model if Ollama dropped it (restart, memory pressure), every few minutes,
+    so the first chat after a quiet period does not wait a minute or more for the model to load."""
+    from . import ai_providers, ai_router
+    interval = max(60, int(os.environ.get("AADHI_OLLAMA_WARM_SECONDS", "240") or 240))
+    while True:
+        try:
+            if ai_providers.provider_config("local"):
+                for model in dict.fromkeys(ai_router.model_for("local", tier) for tier in ("fast", "balanced", "deep")):
+                    ai_providers.warm_local(model)
+        except Exception as exc:
+            logging.warning("Model warm-up failed: %s", exc)
+        time.sleep(interval)
 
 def main():
     logging.basicConfig(level=logging.INFO)
@@ -19,6 +34,8 @@ def main():
     from . import email_delivery; email_delivery.initialize()
     accounts.initialize()
     billing.initialize()
+    if os.environ.get("AADHI_OLLAMA_WARM_SECONDS") != "0":
+        threading.Thread(target=keep_model_warm, name="model-warmup", daemon=True).start()
     next_sweep = 0
     while True:
         try:
