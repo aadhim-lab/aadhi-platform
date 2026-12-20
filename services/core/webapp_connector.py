@@ -171,7 +171,13 @@ def tables(html, limit=50, max_tables=3):
     return result
 
 
-ACTION_COLUMN = re.compile(r"^(action|actions|#|sl\.?|s\.?no\.?|sr\.?\s*no\.?|select|edit|delete|options?)$", re.I)
+ACTION_COLUMN = re.compile(r"^(action|actions|#|sl\.?|s\.?no\.?|sr\.?\s*no\.?|select|edit|delete|options?|button|buttons|image|images|photo|picture|thumbnail)$", re.I)
+
+
+def _drop_empty(records):
+    """Columns that are empty on every row (controls, images) are not data."""
+    keep = [c for c in dict.fromkeys(k for r in records for k in r) if any(str(r.get(c, "")).strip() for r in records)]
+    return [{c: r.get(c, "") for c in keep if c in r} for r in records], keep
 
 
 WIDGET_CELL = re.compile(r"^[\w.+\-*/=%]{0,2}$")
@@ -272,7 +278,7 @@ def ajax_records(session, html, page_url, search=None, limit=200):
         record = {k: v for k, v in record.items() if not ACTION_COLUMN.match(k.strip())}
         if record and (not search or search.lower() in " ".join(record.values()).lower()):
             records.append(record)
-    columns = list(dict.fromkeys(k for r in records for k in r))
+    records, columns = _drop_empty(records)
     return {"records": records, "columns": columns, "message": f"Read {len(records)} records"}
 
 

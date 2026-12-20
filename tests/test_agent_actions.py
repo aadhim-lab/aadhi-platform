@@ -57,7 +57,7 @@ class FakeErp(BaseHTTPRequestHandler):
                               "<tr><td>3</td><td>No Mail Traders</td><td></td><td>Delhi</td><td>Edit</td></tr></table>")
         if self.path == "/product/manage_product":
             return self._send(200, "<h1>Products</h1><table class='calc'><tr><th>7</th><th>8</th><th>9</th><th>CE</th></tr><tr><td>4</td><td>5</td><td>6</td><td>,</td></tr>"
-                              "<tr><td>1</td><td>2</td><td>3</td><td>*</td></tr><tr><td>0</td><td>.</td><td>-</td><td>+</td></tr></table><table id='ProductList'><thead><tr><th>Sl</th><th>Product Name</th><th>Price</th><th>Action</th></tr></thead>"
+                              "<tr><td>1</td><td>2</td><td>3</td><td>*</td></tr><tr><td>0</td><td>.</td><td>-</td><td>+</td></tr></table><table id='ProductList'><thead><tr><th>Sl</th><th>Product Name</th><th>Price</th><th>Image</th><th>Note</th><th>Action</th></tr></thead>"
                               "<tbody></tbody></table><input type='hidden' name='csrf_test_name' value='c1'>"
                               "<script>var base_url='/';$('#ProductList').DataTable({serverSide:true,ajax:{url: base_url + 'product/CheckProductList',type:'POST'}});</script>")
         self._send(404, "missing")
@@ -69,8 +69,8 @@ class FakeErp(BaseHTTPRequestHandler):
                 return self._send(302, "", headers=[("Location", "/home"), ("Set-Cookie", "sid=ok; Path=/")])
             return self._send(200, LOGIN.replace("<body>", "<body><div class='alert alert-danger'>Wrong password</div>"))
         if self.path == "/product/CheckProductList" and self._session() and data.get("csrf_test_name") == ["c1"]:
-            return self._send(200, json.dumps({"draw": 1, "recordsTotal": 2, "data": [["1", "<a href='#'>Ball bearing 6204</a>", "120.00", "<button>Edit</button>"],
-                                                                                        ["2", "Shaft seal", "45.50", ""]]}), "application/json")
+            return self._send(200, json.dumps({"draw": 1, "recordsTotal": 2, "data": [["1", "<a href='#'>Ball bearing 6204</a>", "120.00", "<img src='x.png'>", "", "<button>Edit</button>"],
+                                                                                        ["2", "Shaft seal", "45.50", "", "", ""]]}), "application/json")
         if self.path == "/add_customer" and self._session():
             if FakeErp.reject:
                 return self._send(200, json.dumps({"status": "error", "message": "Data modification is not allowed."}), "application/json")
@@ -206,7 +206,7 @@ class AgentActionTests(unittest.TestCase):
             self.assertEqual(done["kind"], "email")
             self.assertEqual(done["status"], "queued")  # the owner typed the address: no second approval
             self.assertEqual(done["records"][0]["to"], "mechvignesh65@gmail.com")
-            self.assertEqual(done["records"][0]["table"][0]["Product Name"], "Ball bearing 6204")
+            self.assertEqual(done["records"][0]["table"][0], {"Product Name": "Ball bearing 6204", "Price": "120.00"})
             self.assertTrue(agent_actions.run_due())
             finished = client.get(f"{base}/agent-actions/{done['id']}", headers=h).json()
             self.assertEqual(finished["status"], "succeeded", finished)
