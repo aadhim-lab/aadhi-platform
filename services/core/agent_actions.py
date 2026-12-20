@@ -330,9 +330,18 @@ def create(uid, tenant, body, model_call=None):
     instruction = (body.get("instruction") or "").strip()
     if not 3 <= len(instruction) <= 2000:
         raise ValueError("Describe what the agent should do")
-    target = next((t for t in targets(uid, tenant) if t["connector_id"] == body.get("connector_id") and t["tool"] == body.get("tool")), None)
+    available = targets(uid, tenant)
+    target = next((t for t in available if t["connector_id"] == body.get("connector_id") and t["tool"] == body.get("tool")), None)
+    if target is None and wants_read(instruction):
+        # A form that is not enabled yet still tells us which system the person means.
+        target = next((t for t in targets(uid, tenant, enabled_only=False) if t["connector_id"] == body.get("connector_id") and t["tool"] == body.get("tool")), None)
+    if target is None and not body.get("connector_id") and available:
+        target = available[0]  # "auto": the agent picks the action below
     if target is None:
         raise LookupError("Choose a connected system and an enabled action")
+    if wants_read(instruction) and target["access"] == "write":
+        # "Fetch products and email them to ..." is a read, whichever form was selected.
+        target = _read_target(uid, tenant, instruction, target, available)
     if target["access"] == "read":
         return _read(uid, tenant, agent, instruction, target, body, model_call)
     fields, required = target["fields"], target["required"]
@@ -357,6 +366,59 @@ def create(uid, tenant, body, model_call=None):
     return _store(uid, tenant, agent, instruction, target, records, "awaiting_approval", generated_by, kind="write",
                   notify=("approval", f"{AGENTS[agent]['name']} needs approval",
                           f"{len(records)} records for '{target['title']}' in {target['connector']}: {instruction[:120]}"))
+
+
+READ_INTENT = re.compile(r"\b(fetch|get|list|lists|show|find|read|pull|export|retrieve|view|report|how many|which|existing|all our|all the|"
+                         r"summari[sz]e|summary|analy[sz]e|analysis|count|top)\b", re.I)
+WRITE_WORDS = re.compile(r"\b(add|create|register|enter|insert|generate|new)\b", re.I)
+
+
+def wants_read(instruction):
+    from . import email_delivery
+    plain = email_delivery.EMAIL.sub(" ", instruction)
+    return bool(READ_INTENT.search(plain) or email_delivery.wants_email(instruction)) and not WRITE_WORDS.search(plain)
+
+
+def _stems(text):
+    from .email_delivery import EMAIL
+    words = [w for w in re.findall(r"[a-z]+", EMAIL.sub(" ", text).lower()) if len(w) > 3 and w not in
+             {"fetch", "from", "system", "send", "email", "mail", "list", "show", "with", "this", "that", "them", "each", "every", "please",
+              "kindly", "read", "data", "details", "records", "report", "manage", "view", "today", "daily", "their", "there"}]
+    return {w[:-3] + "y" if w.endswith("ies") else w[:-1] if w.endswith("s") and not w.endswith("ss") else w for w in words}
+
+
+def _best_read(instruction, chosen, candidates):
+    stems = _stems(instruction)
+    best, score = None, 0
+    for t in candidates:
+        if t["access"] != "read" or not t["enabled"]:
+            continue
+        title = (t["title"] + " " + t["tool"]).lower()
+        value = sum(2 for w in stems if w[:max(4, len(w) - 1)] in title) + (0.5 if t["connector_id"] == chosen["connector_id"] else 0)
+        if value > score:
+            best, score = t, value
+    return best if score >= 2 else None
+
+
+def _read_target(uid, tenant, instruction, chosen, available):
+    found = _best_read(instruction, chosen, available)
+    if found:
+        return found
+    connector = next((c for c in connectors.list_connectors(uid, tenant) if c["id"] == chosen["connector_id"]), None)
+    if connector and connector.get("template") == "webapp_forms":
+        # Systems connected before list pages were discovered only have forms: look again once.
+        try:
+            connectors.test(uid, tenant, chosen["connector_id"])
+            found = _best_read(instruction, chosen, targets(uid, tenant))
+        except Exception:  # noqa: BLE001 - explained below
+            _log.info("Could not refresh the connected system's lists", exc_info=True)
+    if found:
+        return found
+    lists = [t["title"] for t in targets(uid, tenant) if t["access"] == "read" and t["connector_id"] == chosen["connector_id"] and t["tool"] != "read_page"]
+    wanted = ", ".join(sorted(_stems(instruction))) or "that data"
+    raise LookupError(f"{chosen['connector']} has no list page for {wanted}. " +
+                      (f"Lists it has: {', '.join(lists[:10])}." if lists else
+                       "No list pages were found; test the connection in Integrations, or connect its API so the agent can read records."))
 
 
 def _store(uid, tenant, agent, instruction, target, records, status, generated_by, *, kind, channel=None, answer=None, source_total=None,
@@ -397,6 +459,10 @@ def _read(uid, tenant, agent, instruction, target, body, model_call=None):
     columns = data.get("columns") or list(dict.fromkeys(k for r in rows for k in r))
     if outcome.get("is_error"):
         raise ValueError(data.get("message") or "The system did not return the list")
+    from . import email_delivery
+    named = email_delivery.recipients(instruction)
+    if named and email_delivery.wants_email(instruction):
+        return _mail_list(uid, tenant, agent, instruction, target, rows, columns, named, model_call)
     if EMAIL_INTENT.search(instruction):
         recipients, seen = [], set()
         for row in rows:
@@ -425,6 +491,35 @@ def _read(uid, tenant, agent, instruction, target, body, model_call=None):
         answer = f"Read {len(rows)} records from '{target['title']}' in {target['connector']}."
     return _store(uid, tenant, agent, instruction, target, rows, "succeeded", "read", kind="read", answer=answer, source_total=len(rows),
                   results=[{"index": 0, "ok": True, "message": f"Read {len(rows)} records"}])
+
+
+def _mail_list(uid, tenant, agent, instruction, target, rows, columns, named, model_call=None):
+    """"Fetch products and send them to a@b.com": one email to the named addresses with the records read.
+
+    The addresses were typed by the person asking, so an owner's or admin's request is its own approval
+    and goes out straight away; anyone else's waits for an owner or admin like every other batch."""
+    from . import email_delivery
+    if not rows:
+        raise ValueError(f"Read '{target['title']}' in {target['connector']}, but it has no records to send")
+    content = email_delivery.compose(instruction, data=rows[:60], model_call=model_call)
+    if not content.get("table"):
+        content["table"] = rows[:60]
+    body = email_delivery.as_text(content)
+    drafts = [{"to": address, "name": "", "subject": content["subject"], "body": body[:5000], "table": rows[:60],
+               "paragraphs": content.get("paragraphs") or []} for address in named]
+    via = email_delivery.channel(uid, tenant)
+    with connection() as db:
+        role = require_membership(db, uid, tenant)
+    approved = role in ("owner", "admin")
+    item = _store(uid, tenant, agent, instruction, target, drafts, "queued" if approved else "awaiting_approval", "model" if "AI" in content.get("source", "") else "rules",
+                  kind="email", channel={**via, "mode": "named"}, source_total=len(rows),
+                  notify=None if approved else ("approval", f"{AGENTS[agent]['name']} needs approval",
+                                                 f"Email {len(rows)} records from '{target['title']}' to {', '.join(named)}"))
+    if approved:
+        with connection() as db:
+            db.execute("UPDATE agent_actions SET decided_by=?,decided_at=? WHERE id=?", (uid, _now(), item["id"]))
+        item = get(uid, tenant, item["id"])
+    return item
 
 
 def get(uid, tenant, aid):
@@ -526,8 +621,20 @@ def run_due(limit=1):
 
 
 def _send_email(uid, tenant, channel, record):
-    """Send one approved email through the organization's provider, or the sandbox outbox."""
+    """Send one approved email through the organization's provider, Aadhi mail, or the sandbox outbox."""
     template, tool = channel.get("template"), channel.get("tool")
+    if template in ("platform", "outbox") or channel.get("mode") == "named":
+        from . import email_delivery
+        if template == "outbox" or not channel.get("connector_id"):
+            channel = email_delivery.channel(uid, tenant)  # a provider or Aadhi mail may have been set up since
+        if channel.get("template") in ("platform", "outbox"):
+            content = {"subject": record["subject"], "title": record["subject"],
+                       "paragraphs": record.get("paragraphs") or [p for p in record["body"].split("\n\n") if p.strip()][:12],
+                       "table": record.get("table")}
+            if not record.get("table"):
+                content["paragraphs"] = [p for p in record["body"].split("\n\n") if p.strip()]
+            result = email_delivery.send(uid, tenant, record["to"], content, key=f"action:{uuid.uuid4()}", via=channel)
+            return {"is_error": not result["ok"], "structured": {"message": result["message"]}}
     if template == "outbox" or not channel.get("connector_id"):
         return {"is_error": False, "structured": {"message": f"Placed in the Aadhi outbox (sandbox) for {record['to']}. Connect an email provider in Integrations to send for real."}}
     if template == "smtp_email":

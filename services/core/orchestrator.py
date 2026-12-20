@@ -151,10 +151,17 @@ def route(description,catalogue):
     return {"status":"requires_review","steps":[{**s,"status":"proposed"} for s in steps],"planner":"rules"}
 
 
+EMAIL_AGENT="155"  # Notification Management Agent: gathers the content and sends the email
+
+
 def plan(description, catalogue, model_call=generate):
     """Plan with the model; fall back to keyword routing so 'Let AI choose' always moves forward."""
     if not isinstance(description,str) or not 1<=len(description.strip())<=10000:
         raise ValueError("Invalid requirement")
+    from .email_delivery import wants_email
+    if wants_email(description):
+        # "Send the weather to a@b.com every morning": one step that gathers the data and sends the email.
+        return {"status":"requires_review","steps":[{"agent_id":EMAIL_AGENT,"task":description.strip()[:2000],"status":"proposed"}],"planner":"rules"}
     if model_call is generate:
         call=lambda messages: generate(messages,timeout=60,json_output=True,max_tokens=2000)
     else:

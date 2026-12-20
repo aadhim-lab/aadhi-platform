@@ -42,9 +42,25 @@ def public_url():
     return os.environ.get("AADHI_PUBLIC_URL", "https://aadhi.online").rstrip("/")
 
 
-def _layout(title, paragraphs, action=None, footer=None):
+def _table(rows):
+    """An email-safe HTML table and its plain-text twin, for agent emails that list records."""
+    rows = [r for r in (rows or []) if isinstance(r, dict)][:100]
+    if not rows:
+        return "", ""
+    columns = list(dict.fromkeys(str(k) for r in rows for k in r))[:12]
+    cell = 'style="border:1px solid #eaecf0;padding:6px 8px;text-align:left;font-size:13px;vertical-align:top"'
+    head = "".join(f'<th {cell}>{html.escape(c)}</th>' for c in columns)
+    body = "".join("<tr>" + "".join(f'<td {cell}>{html.escape(str(r.get(c, "") if r.get(c) is not None else ""))}</td>' for c in columns) + "</tr>" for r in rows)
+    markup = ('<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;margin:0 0 16px">'
+              f'<thead style="background:#f4f5fb"><tr>{head}</tr></thead><tbody>{body}</tbody></table>')
+    text = "\n".join(" | ".join(str(r.get(c, "") if r.get(c) is not None else "") for c in columns) for r in [dict(zip(columns, columns))] + rows)
+    return markup, text
+
+
+def _layout(title, paragraphs, action=None, footer=None, table=None):
     """A small, client-safe HTML email with a plain-text twin."""
-    body = "".join(f'<p style="margin:0 0 14px;line-height:1.55">{p}</p>' for p in paragraphs)
+    table_html, table_text = _table(table)
+    body = "".join(f'<p style="margin:0 0 14px;line-height:1.55">{p}</p>' for p in paragraphs) + table_html
     button = ""
     if action:
         label, url = action
@@ -63,15 +79,17 @@ def _layout(title, paragraphs, action=None, footer=None):
         '</td></tr></table></td></tr></table></body></html>')
     import re
     text_parts = [re.sub(r"<[^>]+>", "", html.unescape(p)) for p in paragraphs]
+    if table_text:
+        text_parts.append(table_text)
     if action:
         text_parts.append(f"{action[0]}: {action[1]}")
     text = title + "\n\n" + "\n\n".join(text_parts) + "\n\n-- \n" + foot + "\n"
     return markup, text
 
 
-def send(recipient, subject, title, paragraphs, action=None, kind="notice", tenant=None, footer=None):
+def send(recipient, subject, title, paragraphs, action=None, kind="notice", tenant=None, footer=None, table=None):
     """Send (or, without SMTP, record) one email. Never raises: mail problems must not break sign-up or billing."""
-    markup, text = _layout(title, paragraphs, action, footer)
+    markup, text = _layout(title, paragraphs, action, footer, table)
     record = str(uuid.uuid4())
     now = int(time.time() * 1000)
     status, error = "logged", None
