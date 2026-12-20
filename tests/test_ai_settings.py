@@ -20,7 +20,7 @@ class AiSettingsTests(unittest.TestCase):
             headers = {"Authorization": "Bearer " + client.post("/api/login", json=creds).json()["access_token"]}
             url = f"/api/tenants/{tenant}/ai-plan"
             data = client.get(url, headers=headers).json()
-            self.assertEqual([m["id"] for m in data["modes"]], ["auto", "aadhi", "claude", "openai", "deepseek", "local"])
+            self.assertEqual([m["id"] for m in data["modes"]], ["auto", "aadhi", "claude", "openai", "deepseek", "ollama_cloud", "local"])
             self.assertEqual(data["settings"]["effective_mode"], "auto")
             self.assertTrue(next(m for m in data["modes"] if m["id"] == "claude")["ready"])
             # Claude is a Pro choice.

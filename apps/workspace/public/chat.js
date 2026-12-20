@@ -218,7 +218,7 @@ function userBubble(text, files) {
     files?.length ? el('div', {class: 'files'}, ...files.map(f => el('span', {class: 'attachment', text: '📎 ' + f}))) : null,
     el('div', {class: 'body', text}));
 }
-const PROVIDER = {claude: 'Claude', openai: 'OpenAI', deepseek: 'DeepSeek', local: 'Aadhi Local', aadhi: 'Aadhi LLM'};
+const PROVIDER = {claude: 'Claude', openai: 'OpenAI', deepseek: 'DeepSeek', ollama_cloud: 'Open models', local: 'Aadhi Local', aadhi: 'Aadhi Universe'};
 function aiBubble(m) {
   const badge = el('div', {class: 'badge'});
   const sourcesRow = el('div', {class: 'sources'});
@@ -230,7 +230,7 @@ function aiBubble(m) {
     setRoute() {
       const r = m.route || {}; badge.replaceChildren();
       if (!r.model && !r.task_label) return;
-      badge.append(el('span', {class: 'dot'}), el('span', {text: r.blend?.length > 1 ? `Aadhi LLM · blended ${r.blend.join(' + ')}` : `${PROVIDER[r.provider] || r.provider || ''} · ${r.model || ''}`}));
+      badge.append(el('span', {class: 'dot'}), el('span', {text: r.blend?.length > 1 ? `Aadhi Universe · blended ${r.blend.join(' + ')}` : `${PROVIDER[r.provider] || r.provider || ''} · ${r.model || ''}`}));
       if (r.task_label) badge.append(el('span', {class: 'pill', text: r.task_label}));
       if (r.ms) badge.append(el('span', {text: (r.ms / 1000).toFixed(1) + 's'}));
       if (r.fallbacks) badge.append(el('span', {class: 'pill', title: 'Another model failed or was slow, so Aadhi switched automatically', text: 'auto-recovered'}));

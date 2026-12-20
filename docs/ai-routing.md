@@ -1,22 +1,32 @@
-# Aadhi AI layer: multi-model routing, Aadhi LLM, sources and search
+# Aadhi AI layer: Aadhi Universe, multi-model routing, sources and search
 
 One server-side AI layer serves the web app, Aadhi Desktop, the mobile apps and
 agents. Clients pick a **mode**; the server picks the model.
+
+**Aadhi Universe** is the platform's own model name. It is not a separately trained
+or merged network: it is a router over frontier cloud models (Claude, OpenAI,
+DeepSeek), open-weight models on Ollama Cloud (DeepSeek, Gemma, Nemotron, GLM, Kimi
+and others) and the Aadhi-hosted Ollama server. Each question goes to the model that
+is best at that kind of work, with automatic fallback. This gives better answers and
+speed than one merged model could, and new models can be added by configuration.
+Outside agent tools (Goose, OpenCode, Hermes Agent, OpenClaw, n8n, Onyx, marimo,
+Open WebUI) use Aadhi Universe as their model through the OpenAI-compatible API below,
+and Aadhi's tools through MCP.
 
 ## Modes
 
 | Mode | What it does |
 |---|---|
 | `auto` (default) | Fastest healthy model that fits the question. Uses each provider's fast tier for chat, writing and translation, and the balanced tier for code, reasoning and analysis. Ordered by measured first-token latency. |
-| `aadhi` (Aadhi LLM) | Classifies the question and sends it to the expert model for that kind of work, with cross-provider fallback. With `deep: true` on code, reasoning or analysis questions it asks two experts from different providers in parallel and merges their answers into one. |
-| `claude`, `openai`, `deepseek`, `local` | Stay on one provider. The router still uses that provider's deep model for code and reasoning and its fast model for simple questions, and falls back to other providers only if this one fails. |
+| `aadhi` (Aadhi Universe; API model id `aadhi-universe`) | Classifies the question and sends it to the expert model for that kind of work, with cross-provider fallback. With `deep: true` on code, reasoning or analysis questions it asks two experts from different providers in parallel and merges their answers into one. |
+| `claude`, `openai`, `deepseek`, `ollama_cloud`, `local` | Stay on one provider. The router still uses that provider's deep model for code and reasoning and its fast model for simple questions, and falls back to other providers only if this one fails. |
 | `provider:model` | One exact model, for example `claude:claude-opus-5-5`. Only models configured for that provider are accepted. |
 
-Question types and their experts (Aadhi LLM):
+Question types and their experts (Aadhi Universe). Open models on Ollama Cloud come after the frontier models and before the Aadhi-hosted model:
 
 | Type | Detected from | First choice → fallbacks |
 |---|---|---|
-| Quick answer | Short everyday questions | DeepSeek Flash → OpenAI fast → Claude Haiku → local |
+| Quick answer | Short everyday questions | DeepSeek Flash → Ollama Cloud fast → OpenAI fast → Claude Haiku → local |
 | Writing & formatting | format, rewrite, report, email, documentation… | Claude Sonnet → OpenAI balanced → DeepSeek → local |
 | Coding | code words, languages, stack traces, fenced code | Claude Opus → OpenAI deep → DeepSeek Pro → local |
 | Deep reasoning | prove, calculate, architecture, trade-offs, long prompts | OpenAI deep → Claude Opus → DeepSeek Pro → local |
@@ -66,6 +76,22 @@ per-query cost, aggregates Google, Bing, DuckDuckGo, Brave and Wikipedia), the
 Brave Search API, then DuckDuckGo HTML results as a fallback. Safe search is
 strict by default (clean browsing); `safe=moderate` can be requested.
 
+## OpenAI-compatible API (Aadhi Universe for other tools)
+
+```
+GET  /api/openai/v1/models
+POST /api/openai/v1/chat/completions      {"model": "aadhi-universe", "messages": [...], "stream": true|false}
+```
+
+* **API key:** an Aadhi access token (Settings > Integrations > AI clients; the same
+  tokens as MCP). The request runs as that user in that organization, with the
+  organization's model policy, plan, daily quota and rate limit.
+* **Models:** `aadhi-universe` (expert routing), `auto`, any configured provider mode,
+  or `provider:model`.
+* Responses carry an extra `aadhi_route` field naming the model that answered.
+* Text only. Tool/function calling is not offered yet and returns a clear 400; agents
+  that need Aadhi's tools connect to `/mcp`.
+
 ## API
 
 ```
@@ -101,6 +127,8 @@ Set in the API and worker environment file (never in code):
 | `AADHI_ANTHROPIC_API_KEY` | Enables Claude (official SDK; refusal fallbacks on). |
 | `AADHI_OPENAI_API_KEY` | Enables OpenAI (Responses API). |
 | `AADHI_DEEPSEEK_API_KEY` | Enables DeepSeek. |
+| `AADHI_OLLAMA_API_KEY` | Enables open models on Ollama Cloud (`https://ollama.com/api/chat`). Tiers default to `deepseek-v4.1-flash` / `gemma4:31b` / `nemotron-3-super:120b`; override with `AADHI_OLLAMA_CLOUD_<FAST\|BALANCED\|DEEP>_MODEL` using names from `https://ollama.com/api/tags`. |
+| `AADHI_LOCAL_<FAST\|BALANCED\|DEEP>_MODEL` | Separate Aadhi-hosted Ollama models per tier, e.g. `qwen3-coder:30b` for code or `deepseek-r1:14b` for reasoning (each must be pulled on the Ollama server). Default: `AADHI_AI_MODEL`. |
 | `AADHI_<ANTHROPIC\|OPENAI\|DEEPSEEK>_<FAST\|BALANCED\|DEEP>_MODEL` | Override a tier's model, e.g. `AADHI_OPENAI_DEEP_MODEL`. Defaults: Claude `claude-haiku-5-5` / `claude-sonnet-5-5` / `claude-opus-5-5`; OpenAI `gpt-6-luna` / `gpt-6.2-sol` / `gpt-6.3-astra`; DeepSeek `deepseek-flash` / `deepseek-flash` / `deepseek-v4-pro`. |
 | `AADHI_<PROVIDER>_EXTRA_MODELS` | Comma-separated extra model ids users may pick with `provider:model`. |
 | `AADHI_AI_BASE_URL`, `AADHI_AI_MODEL` | Private Ollama route and model (the `local` provider). |
@@ -132,6 +160,6 @@ follows the organization's settings:
 * With cloud models turned off, or in `local` mode, requests use only the
   Aadhi-hosted model and never fall back to a cloud provider; asking for a cloud
   mode returns 422.
-* On the free plan only Auto, Aadhi LLM and Local can be chosen.
+* On the free plan only Auto, Aadhi Universe and Local can be chosen.
 
 Without that module, `AADHI_AI_DEFAULT_MODE` is the default and cloud is allowed.
