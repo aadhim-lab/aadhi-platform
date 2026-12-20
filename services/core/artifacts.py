@@ -122,8 +122,14 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False,check
         if restore:
             change_request="Restored this source bundle as a new version"
         else:
-            from . import app_kit
-            context=json.dumps(app_kit.revision_context(files)) if app_kit.is_kit(files) else base["files"]
+            from . import app_kit, store_kit
+            # Revisions send the model one spec or one file at a time, so the largest of those is what must fit.
+            if app_kit.is_kit(files):
+                context=json.dumps(app_kit.revision_context(files))
+            elif store_kit.is_store(files):
+                context=files["store.json"]
+            else:
+                context=max(files.values(),key=lambda body:len(body.encode("utf-8")))
             if len(context.encode("utf-8"))>_revision_limit():
                 raise ValueError("Source bundle exceeds the revision context limit")
             files=revise_source(files,change_request,checkpoint=checkpoint) if checkpoint is not None else revise_source(files,change_request)
@@ -146,9 +152,17 @@ def create(uid,tenant,pid,*,base_id=None,change_request=None,restore=False,check
     return {"id":aid,"digest":digest,"status":"untrusted_source"}
 
 def _revision_limit():
-    import os
-    large=os.environ.get("AADHI_FACTORY_MODEL") or os.environ.get("AADHI_AI_PROVIDER")=="anthropic"
-    return int(os.environ.get("AADHI_FACTORY_REVISION_LIMIT", "200000" if large else "24000"))
+    """Largest spec or file a revision may send to the model: large when App Builder writes with a cloud model."""
+    if os.environ.get("AADHI_FACTORY_REVISION_LIMIT"):
+        return int(os.environ["AADHI_FACTORY_REVISION_LIMIT"])
+    large=bool(os.environ.get("AADHI_FACTORY_MODEL")) or os.environ.get("AADHI_AI_PROVIDER")=="anthropic"
+    if not large:
+        try:
+            from .factory_engine import candidates
+            large=any(c[0]!="local" for c in candidates())
+        except Exception:  # noqa: BLE001 - no model configured: keep the small limit
+            large=False
+    return 400000 if large else 24000
 
 def get(uid,tenant,aid):
     with connection() as db:
