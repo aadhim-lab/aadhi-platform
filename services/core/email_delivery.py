@@ -145,17 +145,32 @@ def weather(text, settings=None, request=None):
             "paragraphs": lines, "table": rows, "source": "Open-Meteo live weather", "city": place.get("name", city)}
 
 
-def _model(messages, model_call=None, max_tokens=3000):
-    from .ai_gateway import generate
-    from .ai_plans import model_for
+def _fast(messages, max_tokens):
+    """A short email is a quick job: use the fastest configured model, with a time limit."""
+    from . import ai_router
+    from .ai_gateway import generate, _strip_fences
+    if ai_router.cloud_configured():
+        answer, _ = ai_router.complete(list(messages) + [{"role": "system", "content": "Respond with only valid JSON. No prose, no Markdown, no code fences."}],
+                                       mode="auto", task="quick", max_tokens=max_tokens)
+        if not answer.strip():
+            raise ValueError("Invalid model response")
+        return _strip_fences(answer.split("</think>")[-1])
+    return generate(messages, timeout=45, json_output=True, max_tokens=max_tokens)
+
+
+def _model(messages, model_call=None, max_tokens=1500):
     from .application_factory import parse_json
-    call = model_call or (lambda m: generate(m, model_for(None), timeout=120, json_output=True, max_tokens=max_tokens))
+    call = model_call or (lambda m: _fast(m, max_tokens))
     return parse_json(call(messages))
+
+
+def _clean_text(value, limit):
+    return html.unescape(re.sub(r"<[^>]+>", "", str(value))).replace("**", "").strip()[:limit]
 
 
 def written(text, kind, data=None, model_call=None):
     """Content written by the organization's model for the request (offers, summaries, updates)."""
-    brief = {"offers": "Write a promotional email listing 6 to 8 current e-commerce offers. Each offer: product or category, the deal "
+    brief = {"offers": "Write a short promotional email listing 6 current e-commerce offers. Each offer: product or category, the deal "
                        "(discount or price), and a short reason to buy. Group them in a list; add a short intro and a clear call to action.",
              "general": "Write the email the request asks for, with the actual content (not instructions on how to produce it)."}[kind if kind in ("offers", "general") else "general"]
     system = ("You are an Aadhi agent that writes the email a business asked to be sent. " + brief +
@@ -171,8 +186,9 @@ def written(text, kind, data=None, model_call=None):
         raise ValueError("The model did not return an email")
     table = out.get("table") if isinstance(out.get("table"), list) else None
     table = [r for r in (table or []) if isinstance(r, dict)][:60] or None
-    return {"subject": str(out["subject"])[:150], "title": str(out.get("title") or out["subject"])[:150],
-            "paragraphs": [str(p)[:1200] for p in out["paragraphs"] if str(p).strip()][:12], "table": table, "source": "Aadhi AI"}
+    table = [{_clean_text(k, 60): _clean_text(v, 300) for k, v in r.items()} for r in table] if table else None
+    return {"subject": _clean_text(out["subject"], 150), "title": _clean_text(out.get("title") or out["subject"], 150),
+            "paragraphs": [_clean_text(p, 1200) for p in out["paragraphs"] if str(p).strip()][:12], "table": table, "source": "Aadhi AI"}
 
 
 def fallback(text, kind, data=None):
