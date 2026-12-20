@@ -347,13 +347,40 @@ class LocalPromptBudgetTests(unittest.TestCase):
             f'<source n="{i}" title="t{i}" origin="u{i}">\n' + ("word " * 5000) + "\n</source>" for i in (1, 2, 3))
         messages = [{"role": "system", "content": "You are Aadhi."}, {"role": "system", "content": block}, {"role": "user", "content": "summarise"}]
         with patch.dict("os.environ", {"AADHI_LOCAL_SOURCE_CHARS": "6000"}):
-            fitted = ai_router.fit_local(messages)
+            fitted = ai_router.fit_local(messages, "code")
         short = fitted[1]["content"]
         self.assertLess(len(short), 7000)
         self.assertEqual(short.count("</source>"), 3)  # every source keeps a share
         self.assertIn("shortened", short)
         self.assertEqual(fitted[2], messages[2])
         self.assertEqual(messages[1]["content"], block)  # the caller's copy (used for cloud models) is unchanged
+
+
+    def test_local_summaries_are_brief_and_capped_but_code_is_not(self):
+        messages = [{"role": "system", "content": "You are Aadhi."}, {"role": "user", "content": "summarise"}]
+        fitted = ai_router.fit_local(messages, "research")
+        self.assertEqual(fitted[1]["content"], ai_router.LOCAL_BRIEF)
+        self.assertEqual(fitted[2], messages[1])
+        self.assertEqual(ai_router.fit_local(messages, "code"), messages)
+        self.assertEqual(ai_router.local_max_tokens("research", 8000), 900)
+        self.assertEqual(ai_router.local_max_tokens("code", 8000), 8000)
+        self.assertEqual(ai_router.local_max_tokens("quick", 300), 300)
+
+    def test_router_sends_the_shortened_prompt_and_cap_to_the_local_model(self):
+        page = "word " * 3000
+        block = 'Sources for this question (numbered for citations):\n\n<source n="1" title="t" origin="u">\n' + page + "\n</source>"
+        messages = [{"role": "system", "content": "You are Aadhi."}, {"role": "system", "content": block}, {"role": "user", "content": "summarise"}]
+        seen = {}
+
+        def fake_stream(provider, model, sent, **kw):
+            seen.update(provider=provider, chars=sum(len(m["content"]) for m in sent), max_tokens=kw["max_tokens"])
+            yield "ok"
+        with patch.object(ai_router, "candidates", return_value=[("local", "m", None)]), \
+                patch.object(ai_router.ai_providers, "stream", fake_stream):
+            list(ai_router.stream(messages, mode="local", task="research"))
+        self.assertEqual(seen["provider"], "local")
+        self.assertLess(seen["chars"], 5000)
+        self.assertEqual(seen["max_tokens"], 900)
 
 
 class WarmPrimeTests(unittest.TestCase):
