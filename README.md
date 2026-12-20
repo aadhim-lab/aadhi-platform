@@ -14,12 +14,27 @@ and production hosting still tracked for delivery.
 - Application source bundle generation and inspection, with recorded static validation evidence.
 - Tenant-scoped offline browser session reservations and a configurable AI assistant. Live remote navigation remains gated.
 
-## Platform documentation
+## Documentation
+
+Start here:
+
+| I want to… | Read |
+|---|---|
+| Understand how the system fits together | [Architecture](docs/architecture.md) |
+| Deploy, verify, roll back, add a key or a model server | [Operations runbook](docs/operations-runbook.md) |
+| Look up a setting in `/etc/aadhi/platform.env` | [Configuration reference](docs/configuration.md) |
+| See what changed recently | [Changelog](docs/changelog.md) |
+
+By topic:
 
 - [Platform overview](docs/platform-overview.md): surfaces, workspace map, governance, flagship agents, APIs
-- [Client demo script](docs/demo-script.md): a 25-minute walkthrough of the ERP Agent and App Builder
-- [Deploying on VPS1](docs/deploy-vps1.md): containers, nginx, certificates, Claude, rollback
+- [How agents and App Builder do the work](docs/agents-and-app-builder.md): live data, email, connected systems, the build engine
+- [AI routing and Aadhi Universe](docs/ai-routing.md): modes, providers, the OpenAI-compatible API
+- [Outside agents: n8n, Hermes Agent and others](docs/external-agents.md)
 - [Integrations and MCP](docs/integrations-and-mcp.md)
+- [Accounts, trials, billing and environments](docs/accounts-and-billing.md)
+- [Deploying on VPS1](docs/deploy-vps1.md): containers, nginx, certificates, rollback
+- [Client demo script](docs/demo-script.md): a 25-minute walkthrough of the ERP Agent and App Builder
 
 ## Start the preview
 
@@ -66,6 +81,8 @@ validation.
 ## Project reference
 
 - [Architecture and runtime boundaries](docs/architecture.md)
+- [Operations runbook](docs/operations-runbook.md)
+- [Configuration reference](docs/configuration.md)
 - [VPS1–VPS5 setup and production acceptance runbook](docs/vps1-5-production-setup.md)
 - [Identity and role permissions](docs/identity-foundation.md)
 - [AI Browser implementation and design](docs/ai-browser-architecture.md)

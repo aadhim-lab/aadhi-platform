@@ -83,7 +83,8 @@ how many records the instruction needs, and changing the agent picks a matching 
 ## App Builder and Application Factory (`artifacts.py`, `application_factory.py`, `builder_apps.py`)
 
 - **Builds survive leaving the page.** With `AADHI_BUILDS_IN_WORKER=1` (set for VPS1) builds are queued and run in
-  the worker with a heartbeat; a build interrupted by a restart is retried once. The page resumes a running build and a
+  the worker with a heartbeat. A build interrupted by a restart resumes from its checkpoint, up to
+  `AADHI_BUILD_MAX_ATTEMPTS` (8) times. See [agents and App Builder](agents-and-app-builder.md#app-builder-engine). The page resumes a running build and a
   notification links back to the app when it is ready.
 - **App types.** Business app (App Kit), website, online store (WooCommerce-style), camera scan to Excel/PDF,
   flowchart/architecture diagrams, trading dashboard (paper trading), currency exchange, and source projects:
@@ -161,7 +162,7 @@ GSTR-2B reconciliation), **Cash Flow** (13-week forecast with shortfall warning)
 sandbox data until the organization's systems are connected.
 
 **Live agents.** *Website Monitor* checks the organization's sites over HTTPS (status, response time, required text,
-page changes since the last run) and *Currency Watch* reads ECB reference rates (api.frankfurter.app) and flags moves
+page changes since the last run) and *Currency Watch* reads ECB reference rates (Frankfurter, `api.frankfurter.dev`; AED and SAR from their US dollar pegs) and flags moves
 above a threshold. Both work on real data from the first run and raise alerts to the organization after approval.
 Schedules can be every N minutes or hours, daily, on weekdays, weekly or monthly.
 
