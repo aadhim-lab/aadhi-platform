@@ -323,15 +323,15 @@ SOURCE_MARK = "Sources for this question"
 def fit_local(messages):
     """Keep prompts for the Aadhi-hosted CPU model short enough to answer quickly.
 
-    On CPU the model reads roughly 100 prompt tokens a second, so a whole web page or document
-    (up to the 16k-token context) made a link summary take 40+ seconds before the first word.
-    Fetched pages and files are cut to AADHI_LOCAL_SOURCE_CHARS in total (default 12,000
-    characters, about 3,000 tokens); cloud models still get the full text.
+    Measured on the 8-core CPU servers: the model reads about 55 prompt tokens a second, so a
+    2,200-token page took ~40 s before the first word. Fetched pages, files and search results are
+    cut to AADHI_LOCAL_SOURCE_CHARS in total (default 6,000 characters, about 1,500 tokens, ~25 s
+    cold and instant when cached); cloud models still get the full text.
     """
     try:
-        budget = max(2000, int(os.environ.get("AADHI_LOCAL_SOURCE_CHARS", "12000")))
+        budget = max(2000, int(os.environ.get("AADHI_LOCAL_SOURCE_CHARS", "6000")))
     except ValueError:
-        budget = 12000
+        budget = 6000
     out = []
     for m in messages:
         content = m.get("content")
