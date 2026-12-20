@@ -146,29 +146,45 @@ def push_to_github(uid, tenant, artifact_id, connector_id, repo, branch="main", 
         status, base = _github(token, "GET", f"/repos/{owner}/{name}/git/ref/heads/{default}")
         if status == 200:
             parent = base["object"]["sha"]
-    tree = []
+    blobs = {}
     for path, body in sorted(files.items()):
         status, blob = _github(token, "POST", f"/repos/{owner}/{name}/git/blobs",
                                {"content": base64.b64encode(body.encode()).decode(), "encoding": "base64"})
         if status != 201:
             raise ValueError("GitHub refused a file: " + str((blob or {}).get("message", status)))
-        tree.append({"path": path, "mode": "100755" if path.endswith(".sh") else "100644", "type": "blob", "sha": blob["sha"]})
-    status, new_tree = _github(token, "POST", f"/repos/{owner}/{name}/git/trees", {"tree": tree})
-    if status != 201:
-        raise ValueError("GitHub refused the file tree")
+        blobs[path] = blob["sha"]
     commit_message = (message or f"Aadhi App Builder: version {artifact_id[:8]}").strip()[:500]
-    status, commit = _github(token, "POST", f"/repos/{owner}/{name}/git/commits",
-                             {"message": commit_message, "tree": new_tree["sha"], "parents": [parent] if parent else []})
-    if status != 201:
-        raise ValueError("GitHub refused the commit")
-    if parent and _github(token, "GET", f"/repos/{owner}/{name}/git/ref/heads/{branch}")[0] == 200:
-        status, _ = _github(token, "PATCH", f"/repos/{owner}/{name}/git/refs/heads/{branch}", {"sha": commit["sha"], "force": False})
-    else:
-        status, _ = _github(token, "POST", f"/repos/{owner}/{name}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
+
+    def commit_and_update(paths):
+        tree = [{"path": p, "mode": "100755" if p.endswith(".sh") else "100644", "type": "blob", "sha": blobs[p]} for p in paths]
+        status, new_tree = _github(token, "POST", f"/repos/{owner}/{name}/git/trees", {"tree": tree})
+        if status != 201:
+            raise ValueError("GitHub refused the file tree")
+        status, commit = _github(token, "POST", f"/repos/{owner}/{name}/git/commits",
+                                 {"message": commit_message, "tree": new_tree["sha"], "parents": [parent] if parent else []})
+        if status != 201:
+            raise ValueError("GitHub refused the commit")
+        if parent and _github(token, "GET", f"/repos/{owner}/{name}/git/ref/heads/{branch}")[0] == 200:
+            status, _ = _github(token, "PATCH", f"/repos/{owner}/{name}/git/refs/heads/{branch}", {"sha": commit["sha"], "force": False})
+        else:
+            status, _ = _github(token, "POST", f"/repos/{owner}/{name}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
+        return status, commit
+
+    paths = sorted(blobs)
+    workflows = [p for p in paths if p.startswith(".github/workflows/")]
+    status, commit = commit_and_update(paths)
+    workflow_skipped = False
+    if status not in (200, 201) and workflows:
+        # Tokens without the "workflow" permission cannot add GitHub Actions; push the app without them.
+        status, commit = commit_and_update([p for p in paths if p not in workflows])
+        workflow_skipped = status in (200, 201)
     if status not in (200, 201):
         raise ValueError("GitHub did not accept the branch update (someone may have pushed in between; push again)")
     url = f"https://github.com/{owner}/{name}/tree/{branch}"
     with connection() as db:
         connectors._audit(db, tenant, uid, "workspace", "github.push", "ok", connector=dict(row), detail=f"{repo}@{branch} {commit['sha'][:10]}")
         notifications.notify(db, tenant, "success", f"App pushed to GitHub: {repo}", f"{len(files)} files on {branch}", "/builder")
-    return {"repo": repo, "branch": branch, "commit": commit["sha"], "url": url, "files": len(files), "created": created}
+    apk = bool(workflows) and not workflow_skipped
+    return {"repo": repo, "branch": branch, "commit": commit["sha"], "url": url, "files": len(files), "created": created,
+            "apk_build": apk, "actions_url": f"https://github.com/{owner}/{name}/actions" if apk else None,
+            "workflow_skipped": workflow_skipped}
