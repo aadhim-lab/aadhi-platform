@@ -84,6 +84,17 @@ class CustomAgentTests(unittest.TestCase):
                                                 model_call=model, uid="u", tenant="t")
         self.assertEqual((items, totals["error"]), ([], "no matching connected list"))
 
+    def test_read_answers_get_exact_ticket_facts(self):
+        seen = []
+        def model(messages):
+            seen.append(messages[0]["content"] + messages[1]["content"])
+            return "ok"
+        agent_actions._answer("ops", "which tickets breached SLA", ROWS, list(ROWS[0]), model)
+        self.assertIn('"open_and_past_sla": ["TCK-1", "TCK-4"]', seen[0])
+        self.assertIn('"closed_or_resolved": ["TCK-3"]', seen[0])
+        self.assertIn("do not contradict them", seen[0])
+        self.assertEqual(agent_actions._facts([{"name": "A"}]), {})
+
     def test_ops_agent_is_offered(self):
         self.assertIn("ops", [a["id"] for a in agent_actions.catalogue()])
 

@@ -276,16 +276,47 @@ def _requested_count_or_none(instruction):
     return max(1, min(MAX_RECORDS, int(match.group(1)))) if match else None
 
 
+def _facts(records):
+    """Exact figures a small model gets wrong when counting by eye: for ticket-like records, which are
+    open, closed and past their SLA; for any yes/no column, how many records have it set."""
+    from . import helpdesk_live
+    if not records:
+        return {}
+    facts = {}
+    first = records[0]
+    if helpdesk_live._column(first, "id") and helpdesk_live._column(first, "status") and any(
+            helpdesk_live._column(first, k) for k in ("breached", "made_sla", "sla", "age", "opened")):
+        now = helpdesk_live.datetime.now(helpdesk_live.IST)
+        tickets = [helpdesk_live.ticket(r, now) for r in records]
+        open_ = [t for t in tickets if not helpdesk_live.CLOSED.search(t["status"])]
+        facts["tickets"] = {"open": [t["id"] for t in open_][:100],
+                            "closed_or_resolved": [t["id"] for t in tickets if helpdesk_live.CLOSED.search(t["status"])][:100],
+                            "open_and_past_sla": [t["id"] for t in open_ if t["breached"]][:100]}
+    id_key = helpdesk_live._column(first, "id")
+    for key in first:
+        values = [r.get(key) for r in records]
+        if all(isinstance(v, bool) for v in values):
+            facts.setdefault("yes_no_columns", {})[key] = {"true": sum(values), "false": len(values) - sum(values),
+                                                           **({"true_ids": [r[id_key] for r in records if r.get(key)][:50]} if id_key else {})}
+    return facts
+
+
 def _answer(agent, instruction, records, columns, model_call=None):
     """A short analysis of the records that were read, for the question that was asked."""
     from .ai_gateway import generate
     from .ai_plans import model_for
     call = model_call or (lambda messages: generate(messages, model_for(None), timeout=90, max_tokens=1500))
     sample = records[:80]
+    payload = {"request": instruction, "columns": columns, "total_records": len(records), "records": sample}
+    facts = _facts(records)
+    if facts:
+        payload = {"facts": facts, **payload}
     text = call([{"role": "system", "content": f"You are {AGENTS.get(agent, {}).get('role', 'a business operations agent')}. Answer the user's request "
                   "from the records read from their own system. Be concise: a 2-4 sentence answer, then up to 6 bullet points with numbers. "
-                  "Use only the records given; say when something cannot be answered from them."},
-                 {"role": "user", "content": json.dumps({"request": instruction, "columns": columns, "total_records": len(records), "records": sample}, ensure_ascii=False)}])
+                  "Use only the records given; say when something cannot be answered from them. When \"facts\" are given they were "
+                  "computed exactly from every record: use them for counts and for which records are open, closed or past their SLA, "
+                  "and do not contradict them."},
+                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}])
     return text.split("</think>")[-1].strip()[:6000]
 
 
