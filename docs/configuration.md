@@ -124,3 +124,30 @@ marked 🔒 are secrets.
 the MCP and OpenAI-compatible token that n8n and Hermes Agent use. The n8n
 container's own secrets (such as `N8N_ENCRYPTION_KEY`) are in a root-only env
 file on vps2. See [external agents](external-agents.md).
+
+## Copies in GitHub Actions secrets
+
+The real values also live as **GitHub Actions repository secrets** in
+`aadhim-lab/aadhi-platform` (Settings → Secrets and variables → Actions).
+GitHub keeps them encrypted, and nobody can read them back through the web page
+or the API. Workflows that name a secret can use it. Pull requests from forks
+don't get secrets.
+
+| Secret | Copied from |
+|---|---|
+| `ANTHROPIC_API_KEY`, `AADHI_ANTHROPIC_API_KEY`, `AADHI_OPENAI_API_KEY`, `AADHI_DEEPSEEK_API_KEY`, `AADHI_OLLAMA_API_KEY`, `AADHI_AI_API_KEY`, `AADHI_BRAVE_API_KEY` | `/etc/aadhi/platform.env` on vps1 (only the keys that are set) |
+| `AADHI_SMTP_USER`, `AADHI_SMTP_PASSWORD` | `/etc/aadhi/platform.env` on vps1 |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `AADHI_UPI_VPA` | `/etc/aadhi/platform.env` on vps1 |
+| `AADHI_CONNECTOR_KEY` or `AADHI_CONNECTOR_KEY_FILE` | The env file, or `connector.key` in the `platform_data` volume |
+| `AADHI_DATABASE_URL` | `/etc/aadhi/platform.env` on vps1 (only when PostgreSQL is used) |
+| `AADHI_PLATFORM_ENV` | The whole `/etc/aadhi/platform.env`, for disaster recovery |
+| `AADHI_AGENTS_TOKEN` | `AADHI_TOKEN` in `/etc/aadhi/agents.env` on vps2 |
+| `N8N_ENCRYPTION_KEY` | n8n's env file on vps2 |
+| `AADHI_QA_EMAIL`, `AADHI_QA_PASSWORD` | The test-only desktop QA account (used by the live smoke test) |
+| `AADHI_SIGNING_PFX_BASE64`, `AADHI_SIGNING_PFX_PASSWORD` | Windows code-signing certificate, once one is bought |
+
+Keep them in sync:
+
+- **When you change a key on a server**, update its secret as well, e.g. `gh secret set AADHI_DEEPSEEK_API_KEY --repo aadhim-lab/aadhi-platform` and paste the value at the prompt. Also refresh `AADHI_PLATFORM_ENV`.
+- **To restore a server's env file**, a workflow has to write the secret out, because GitHub never shows secret values again. Until such a workflow exists, the server files and their backups in `/var/backups/aadhi/` remain the copies you can actually read.
+- The vps5 self-hosted runner runs this repository's workflows. Only reference these secrets from workflows that run on pushes by maintainers, never from `pull_request_target`.
