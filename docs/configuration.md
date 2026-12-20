@@ -142,6 +142,8 @@ Saved on 20 Dec 2026:
 | `AADHI_PLATFORM_ENV` | The whole `/etc/aadhi/platform.env` from vps1, for disaster recovery |
 | `AADHI_AGENTS_TOKEN` | `AADHI_TOKEN` in `/etc/aadhi/agents.env` on vps2 |
 | `N8N_ENCRYPTION_KEY` | The n8n container on vps2 |
+| `LEGACY_AUTH_SECRET`, `LEGACY_BOOTSTRAP_SECRET`, `LEGACY_DB_PASSWORD` | `AADHI_AUTH_SECRET`, `AADHI_BOOTSTRAP_SECRET` and `POSTGRES_PASSWORD` in `/opt/aadhi/.env` on vps1 (the older Next.js backend at `legacy.aadhi.online`) |
+| `LEGACY_DEPLOY_TOKEN` | `AADHI_DEPLOYMENT_TOKEN` in `/etc/aadhi-deployer.env` on vps1 |
 
 Add these with the same names once they exist. None of them were set on the servers on 20 Dec 2026:
 
