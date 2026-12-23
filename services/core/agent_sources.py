@@ -163,12 +163,19 @@ def validate(uid, tenant, key, value):
     """Check an agent's data_source / payout / email setting against the organization's connections."""
     if value is None:
         return None
+    if key == "app" and isinstance(value, dict) and value.get("connector_id") is None:
+        return {"connector_id": None}  # "no connected application" is a choice too
     if not isinstance(value, dict) or not isinstance(value.get("connector_id"), str):
         raise ValueError("Choose a connected system")
     connector = _connector(uid, tenant, value["connector_id"])
     if connector["status"] != "active":
         raise ValueError(f"{connector['name']} is disabled")
     tools = {t["name"]: t for t in connector["tools"]}
+    if key == "app":
+        from .app_agent import apps
+        if not apps([connector]):
+            raise ValueError("Choose an application, not a mailbox, payment account or chat channel")
+        return {"connector_id": connector["id"], "connector": connector["name"]}
     if key == "data_source":
         tool = tools.get(value.get("tool"))
         if not tool or tool["access"] != "read":

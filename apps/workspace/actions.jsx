@@ -65,7 +65,7 @@ function RecordsTable({records, editable, onChange}) {
   return <div className="at-table-wrap"><table className="at-table ax-records">
     <thead><tr><th scope="col">#</th>{columns.map(c => <th key={c} scope="col">{readable(c)}</th>)}{editable && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr></thead>
     <tbody>{records.map((r, i) => <tr key={i}><td>{i + 1}</td>{columns.map(c => <td key={c}>
-      {editable ? <input aria-label={`${c} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => onChange(records.map((x, j) => j === i ? {...x, [c]: e.target.value} : x))} /> : (r[c] ?? '')}
+      {editable ? <input aria-label={`${c} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => onChange(records.map((x, j) => j === i ? {...x, [c]: e.target.value} : x))} /> : typeof r[c] === 'boolean' ? (r[c] ? 'Yes' : 'No') : (r[c] ?? '')}
     </td>)}{editable && <td><button type="button" className="ax-link" onClick={() => onChange(records.filter((_, j) => j !== i))}>Remove</button></td>}</tr>)}</tbody>
   </table></div>;
 }

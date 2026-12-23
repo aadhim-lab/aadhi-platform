@@ -1578,3 +1578,17 @@ body[data-signed-in=true] .layout>main{padding-bottom:96px}
  .toast{bottom:calc(96px + env(safe-area-inset-bottom))}
  .mk-sticky{top:68px}
 }
+
+/* Agent results as one block per job, the application picker, and My agents. */
+.agb-jobs{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:12px}
+.agb-jobs>li,.agb-advice{padding:14px;border:1px solid var(--line);border-radius:12px;min-width:0}
+.agb-jobs h3,.agb-advice h3{margin:0;font-size:1rem}
+.agb-jobs .agb-result{overflow-x:auto;margin-top:8px;max-width:none}
+.agb-jobs .agb-result>*{max-width:none}
+.agb-advice{border-color:var(--gold);margin-top:12px}
+.agb-emailed{list-style:none;padding:0}
+.agb-app-label{display:grid;gap:4px;font-weight:600;max-width:460px}
+#agb-agent{scroll-margin-top:84px}
+.ma-list{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.ma-card h2{margin:0;font-size:1.1rem;overflow-wrap:anywhere}
+.ma-actions{justify-content:flex-start}

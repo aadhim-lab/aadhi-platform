@@ -5,6 +5,11 @@ vps1. Newest first. Each entry links its pull request.
 
 ## 23 December 2026
 
+**Agents that work in your own application**
+- Agent Builder has a dropdown of the organization's connected applications: web apps with no API, API connections and MCP servers (`app_agent.py`).
+- A run reports job by job what was read, what was found (overdue and still-active records are worked out from the records) and what needs a person. An interrupted run is flagged, and each result can be emailed.
+- **My agents** under Build: run, pause, open or remove the agents the organization built.
+
 **Ease of use, in every area**
 - Navigation regrouped with plain names (Give an agent work, Approvals, Activity, My apps, Connect your systems).
 - New users can try agents on a sample company in one click. Lists from the sample company, and from any API that names its list after the contents, are now read (they came back empty). Number fields are sent as numbers.

@@ -6,7 +6,7 @@ import {Icon} from './nav.jsx';
 // and signing out. On wider screens none of this is shown.
 const tabs = [
   ['/app', 'Home', 'home', ['/app']],
-  ['/actions', 'Agents', 'agent', ['/actions', '/erp', '/agent-builder', '/agents', '/marketplace', '/agent-tower']],
+  ['/actions', 'Agents', 'agent', ['/actions', '/erp', '/agent-builder', '/my-agents', '/agents', '/marketplace', '/agent-tower']],
   ['/control-tower', 'Approvals', 'check', ['/workspace']],
   ['/builder', 'Apps', 'factory', ['/builder', '/applications']],
 ];

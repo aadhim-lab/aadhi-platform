@@ -421,8 +421,8 @@ def clarify(text, template, schedule):
     questions = []
     if OWN_APP.search(text) or not words:
         questions.append({"key": "app", "label": "Which application is it?",
-                          "hint": "Its name, for example DeskFlow or our order portal. Connect it under Integrations & MCP "
-                                  "(MCP server, REST API, or sign-in for apps with no API) so the agent can read it."})
+                          "hint": "Its name, for example DeskFlow or our order portal. Connect it under Connect your systems "
+                                  "(web app sign-in, API or MCP) so the agent can read it."})
     questions.append({"key": "task", "label": "What should the agent do each time it runs?",
                       "hint": "For example: check open tickets and flag the ones past their SLA, list failed orders, "
                               "or summarise yesterday's sign-ups."})
@@ -488,6 +488,9 @@ def design(text):
         guardrails[0] = "Works live on the public internet: it only reads public pages and data, and alerts only after your approval."
         guardrails[1:1] = extra
         autopilot = None
+    if template == "custom":
+        guardrails[:2] = ["Only reads from your systems: it never adds, changes or deletes records.",
+                          "Emails its result only to the addresses you set for it, if any."]
     if autopilot:
         settings["auto_approve_limit"] = autopilot
         guardrails.insert(1, f"Autopilot: routine items up to {_inr(autopilot)} are actioned by policy and reported; everything else waits for approval.")
@@ -517,7 +520,7 @@ def _clarifications(text, template, schedule):
     questions = clarify(text, template, schedule)
     extra = {"questions": questions, "needs_details": bool(questions)}
     if template == "custom" and OWN_APP.search(text):
-        extra["requirements"] = [{"key": "app", "label": "Your application", "required": True, "connect": "mcp_custom",
+        extra["requirements"] = [{"key": "app", "label": "Your application", "required": True, "connect": "webapp_forms",
                                         "why": "The agent reads (and, after your approval, updates) your application through its MCP "
                                                "server, REST API, or a sign-in for apps with no API.",
                                         "templates": ["mcp_custom", "rest_custom", "rest_odata", "webapp_forms"]}]
@@ -564,8 +567,13 @@ def _email_run(blueprint, uid, tenant, run_id, model_call=None):
     text = blueprint["purpose"]
     if settings.get("content") == "weather" and not _mail.WEATHER.search(text):
         text += " weather"
+    app = (settings.get("app") or {})
     try:
-        content = _mail.compose(text, settings, model_call=model_call, uid=uid, tenant=tenant)
+        if app.get("connector_id") and not settings.get("message"):
+            from . import app_agent
+            content = app_agent.email(blueprint["name"], *app_agent.run(uid, tenant, text, app, model_call))
+        else:
+            content = _mail.compose(text, settings, model_call=model_call, uid=uid, tenant=tenant)
     except Exception as error:  # noqa: BLE001 - reported on the run, retried on the next schedule
         return f"Could not prepare the email: {str(error)[:200]}. Nothing was sent.", [], {"error": str(error)[:200]}, "failed"
     if content.get("alert") is False and _live_conditional(text):
@@ -798,8 +806,11 @@ def _expense_run(settings, as_of):
 def _custom_run(blueprint, model_call=None, uid=None, tenant=None):
     """A custom agent does the task: live data when the request needs it (weather, rates, website status,
     news, records in a connected system), otherwise the organization's model writes the result itself."""
-    from . import live_sources
+    from . import app_agent, live_sources
     purpose = blueprint["purpose"]
+    app = app_agent.app_for(uid, tenant, blueprint)
+    if app:
+        return app_agent.run(uid, tenant, purpose, app, model_call)
     base = {"id": "RESULT-1", "subtitle": purpose[:140], "amount": None, "currency": None, "due_date": None,
             "reasons": [], "checks": [], "priority": "normal"}
     try:
@@ -871,7 +882,12 @@ def prepare(blueprint, as_of=None, model_call=None, uid=None, tenant=None):
         return _custom_run(blueprint, model_call, uid, tenant)
     if blueprint["template"] == "support_triage" and uid and tenant:
         from . import helpdesk_live
-        live = helpdesk_live.triage(uid, tenant, blueprint["purpose"], model_call)
+        app = (blueprint.get("settings") or {}).get("app") or {}
+        target = helpdesk_live.find_target(uid, tenant, app.get("connector_id"))
+        if app.get("connector_id") and not target:
+            from . import app_agent
+            return app_agent.run(uid, tenant, blueprint["purpose"], app, model_call)
+        live = helpdesk_live.triage(uid, tenant, blueprint["purpose"], model_call, target=target) if target else None
         if live:
             return live  # the organization's own helpdesk; the sandbox tickets are only used when none is connected
     if blueprint["template"] == "web_monitor":
@@ -987,17 +1003,18 @@ def _validate_schedule(schedule):
     return clean
 
 
-LIVE_KEYS = {"bill_pay": ("data_source", "payout"), "collections": ("data_source", "email")}
+LIVE_KEYS = {"bill_pay": ("data_source", "payout"), "collections": ("data_source", "email"),
+             "custom": ("app",), "email_report": ("app",), "support_triage": ("app",)}
 
 
 def _split_live(uid, tenant, template, changes):
     """Validate connection settings (data source, payout, email) against the organization's connections."""
     changes = dict(changes or {})
     live = {}
-    for key in ("data_source", "payout", "email"):
+    for key in ("data_source", "payout", "email", "app"):
         if key in changes:
             if key not in LIVE_KEYS.get(template, ()):
-                raise ValueError(f"This agent does not use a {key.replace('_', ' ')} setting")
+                raise ValueError(f"This agent does not use {'an' if key[0] in 'aeiou' else 'a'} {key.replace('_', ' ')} setting")
             from . import agent_sources
             live[key] = agent_sources.validate(uid, tenant, key, changes.pop(key))
     return changes, live
@@ -1015,6 +1032,8 @@ def _apply_live(blueprint, live):
         settings.pop("auto_approve_limit", None)  # live money and messages always wait for a person
     elif blueprint.get("template") in ("bill_pay", "collections"):
         blueprint["mode"] = MODE
+    elif blueprint.get("template") == "custom" and "app" in live:
+        blueprint["mode"] = "live" if (settings.get("app") or {}).get("connector_id") else MODE
 
 
 def _merge_settings(template, current, changes):
@@ -1024,12 +1043,17 @@ def _merge_settings(template, current, changes):
                **_more.SETTINGS_KEYS, **_live.SETTINGS_KEYS}.get(template, set())
     if template == "email_report":
         allowed = {"recipients", "city", "subject", "message", "content"}
+    if template == "custom":
+        allowed = {"report_to"}
     if template not in ("custom", "email_report", *_live.TEMPLATES):
         allowed = set(allowed) | {"auto_approve_limit"}
     merged = dict(current)
     for key, value in (changes or {}).items():
         if key not in allowed:
             raise ValueError(f"Unknown setting: {key}")
+        if key == "report_to":
+            merged[key] = _validate_email_setting("recipients", value) if value else []
+            continue
         if template == "email_report":
             merged[key] = _validate_email_setting(key, value)
             continue
@@ -1111,7 +1135,9 @@ def _stats(db, tenant, agent_id):
     runs = db.execute("SELECT COUNT(*) AS n, MAX(created_at) AS last FROM custom_agent_runs WHERE tenant_id=? AND agent_id=?", (tenant, agent_id)).fetchone()
     pending = db.execute("SELECT COUNT(*) AS n FROM custom_agent_runs WHERE tenant_id=? AND agent_id=? AND status='awaiting_approval'", (tenant, agent_id)).fetchone()["n"]
     acted = db.execute("SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS total FROM custom_agent_actions WHERE tenant_id=? AND agent_id=?", (tenant, agent_id)).fetchone()
-    return {"runs": runs["n"], "last_run_at": runs["last"], "pending_approvals": pending, "actions": acted["n"], "actioned_value": float(acted["total"] or 0)}
+    last = db.execute("SELECT status,summary FROM custom_agent_runs WHERE tenant_id=? AND agent_id=? ORDER BY created_at DESC LIMIT 1", (tenant, agent_id)).fetchone()
+    return {"runs": runs["n"], "last_run_at": runs["last"], "last_run_status": last["status"] if last else None,
+            "last_run_summary": last["summary"][:300] if last else None, "pending_approvals": pending, "actions": acted["n"], "actioned_value": float(acted["total"] or 0)}
 
 
 def list_agents(uid, tenant):
@@ -1163,6 +1189,11 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
         summary, items, totals = _live_prepare(blueprint, uid or agent["created_by"], tenant, source, as_of)
     else:
         summary, items, totals = prepare(blueprint, as_of, model_call, uid or agent["created_by"], tenant)
+    if blueprint["template"] == "custom" and (blueprint.get("settings") or {}).get("report_to"):
+        run_id = str(uuid.uuid4())
+        totals["emailed"] = _email_result(uid or agent["created_by"], tenant, agent["name"], blueprint, run_id, summary, items, totals)
+    else:
+        run_id = str(uuid.uuid4())
     limit = (blueprint.get("settings") or {}).get("auto_approve_limit") if not source else None
     auto = []
     if limit and blueprint["template"] != "custom":
@@ -1178,7 +1209,6 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
     report = blueprint["template"] == "custom" or totals.get("live_read")  # results to read, not items to approve
     status = "awaiting_approval" if waiting else "completed" if auto or (report and items and not totals.get("error")) \
         else "failed" if report and (totals.get("error") or blueprint["template"] == "custom") else "no_action"
-    run_id = str(uuid.uuid4())
     now = _now()
     action = TEMPLATES[blueprint["template"]]["action_done"]
     for item in auto:
@@ -1207,8 +1237,31 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
         elif auto:
             notifications.notify(db, tenant, "success", f"{agent['name']} finished on autopilot",
                                  f"{len(auto)} items actioned within your {_inr(limit)} limit. " + summary[:300], link)
+        elif report and status == "failed":
+            notifications.notify(db, tenant, "failure", f"{agent['name']} was interrupted", summary[:500], link)
+        elif report and trigger == "schedule":
+            notifications.notify(db, tenant, "success", f"{agent['name']} finished", summary[:500], link)
         row = db.execute("SELECT * FROM custom_agent_runs WHERE id=?", (run_id,)).fetchone()
         return _run_view(dict(row), agent["name"])
+
+
+def _email_result(uid, tenant, agent_name, blueprint, run_id, summary, items, totals):
+    """Send a finished (or interrupted) run to the addresses the owner set. Never raises: the run itself stands."""
+    from . import app_agent
+    if totals.get("app_report"):
+        content = app_agent.email(agent_name, summary, items, totals)
+    else:
+        text = next((i["draft"] for i in items if i.get("draft")), "")
+        content = {"subject": f"{agent_name}: {'interrupted' if totals.get('error') else 'result'}, {datetime.now(IST).strftime('%d %b %Y')}",
+                   "title": agent_name, "paragraphs": [summary] + [p for p in re.sub(r"[*#`]", "", text).split("\n\n") if p.strip()][:40], "source": "Aadhi"}
+    results = []
+    for address in blueprint["settings"]["report_to"]:
+        try:
+            result = _mail.send(uid, tenant, address, content, key=f"agent:{run_id}:{address.lower()}")
+        except Exception as error:  # noqa: BLE001 - reported on the run
+            result = {"ok": False, "message": f"Could not send to {address}: {str(error)[:200]}"}
+        results.append({"to": address, "ok": result["ok"], "message": result["message"][:300]})
+    return results
 
 
 def _start_email_run(uid, tenant, agent, blueprint, trigger, channel, model_call=None, background=False):
