@@ -7,7 +7,28 @@ const when = seconds => seconds ? new Date(seconds * 1000).toLocaleString('en-IN
 const STEP_ICON = {read: '⇣', check: '✓', plan: '◇', approve: '✋', act: '▶', report: '▤'};
 const TEMPLATE_LABEL = {bill_pay: 'Payments', collections: 'Receivables', procurement: 'Procurement', expense_audit: 'Spend control', gst_compliance: 'Tax & compliance', cashflow: 'Treasury', sales_followup: 'Sales', support_triage: 'Customer support', payroll_audit: 'Payroll', web_monitor: 'Websites (live)', fx_watch: 'Exchange rates (live)', email_report: 'Email (sends for real)', custom: 'Custom (does the task)'};
 const CONNECT_NAMES = {rest_razorpayx: 'RazorpayX', sample_erp: 'an ERP', smtp_email: 'email (SMTP)', rest_salesforce: 'a CRM', rest_servicenow: 'a helpdesk',
-  rest_slack: 'Slack', rest_whatsapp: 'WhatsApp', rest_google_sheets: 'Google Sheets'};
+  rest_slack: 'Slack', rest_whatsapp: 'WhatsApp', rest_google_sheets: 'Google Sheets', mcp_custom: 'your application'};
+
+const ANSWER_LABEL = {app: 'Application', task: 'Each run', outcome: 'Flag or send', schedule: 'Runs'};
+
+// A vague request ("handle operations for my app") gets a few questions before it is deployed;
+// the answers are added to the request and the agent is designed again.
+function Clarify({questions, busy, onAnswer}) {
+  const [answers, setAnswers] = useState({});
+  const filled = questions.filter(q => (answers[q.key] || '').trim());
+  function submit(event) {
+    event.preventDefault();
+    onAnswer(filled.map(q => `${ANSWER_LABEL[q.key] || q.label}: ${answers[q.key].trim().replace(/[.\s]+$/, '')}.`).join(' '));
+  }
+  return <form className="agb-clarify" onSubmit={submit} aria-label="A few details before deploying">
+    <h3>A few details first</h3>
+    <p className="erp-muted">Your request doesn't say yet what the agent should do, so it would only reply with questions on every run. Answer these and Aadhi designs it again.</p>
+    {questions.map(q => <label key={q.key}>{q.label}
+      <input value={answers[q.key] || ''} maxLength={400} onChange={e => setAnswers({...answers, [q.key]: e.target.value})} />
+      <small className="erp-muted">{q.hint}</small></label>)}
+    <div className="erp-row"><button type="submit" className="erp-primary" disabled={busy || !filled.some(q => q.key === 'task')}>{busy ? 'Designing…' : 'Add to my request and design again'}</button></div>
+  </form>;
+}
 
 // What the agent needs connected to work on the organization's own systems, with what is connected now.
 function Connections({needs, live, own}) {
@@ -320,11 +341,17 @@ export function AgentBuilder() {
   }, [selected, tenant]);
   useEffect(() => { loadRuns(); }, [loadRuns]);
 
-  async function designAgent(event) {
-    event.preventDefault();
+  async function designAgent(event, text = purpose) {
+    event?.preventDefault();
     setBusy('design'); setError('');
-    try { const b = await session().api('agent-builder/design', 'POST', {purpose}); setBlueprint(b); setName(b.name); }
+    try { const b = await session().api('agent-builder/design', 'POST', {purpose: text}); setBlueprint(b); setName(b.name); }
     catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
+  function addDetails(details) {
+    const text = (purpose.trim() + '\n' + details).slice(0, 2000);
+    setPurpose(text);
+    designAgent(null, text);
   }
 
   async function deploy() {
@@ -414,7 +441,8 @@ export function AgentBuilder() {
         <label className="agb-name">Agent name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
         <Blueprint blueprint={blueprint} />
         <Connections needs={needsFor(blueprint.requirements, connectors)} live={blueprint.mode === 'live'} />
-        {canManage ? <div className="erp-row"><button type="button" className="erp-primary" onClick={deploy} disabled={Boolean(busy) || !name.trim()}>{busy === 'deploy' ? 'Deploying…' : 'Deploy agent'}</button>
+        {blueprint.needs_details ? <Clarify key={purpose} questions={blueprint.questions} busy={busy === 'design'} onAnswer={addDetails} />
+          : canManage ? <div className="erp-row"><button type="button" className="erp-primary" onClick={deploy} disabled={Boolean(busy) || !name.trim()}>{busy === 'deploy' ? 'Deploying…' : 'Deploy agent'}</button>
           <span className="erp-muted">Deploys to the workspace, desktop app, mobile, API, MCP and its schedule.</span></div>
           : <p className="erp-muted">An owner or admin deploys agents.</p>}
       </Step>}

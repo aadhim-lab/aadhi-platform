@@ -1324,6 +1324,10 @@ body:not([data-signed-in=true]) .signed-in-only{display:none!important}
 .agb-connections{margin:14px 0;padding:14px;border:1px solid var(--line);border-radius:12px;display:grid;gap:8px}
 .agb-connections h3{margin:0}
 .agb-connections p{margin:0}
+.agb-clarify{margin:14px 0;padding:14px;border:1px solid var(--line);border-radius:12px;display:grid;gap:10px}
+.agb-clarify h3,.agb-clarify p{margin:0}
+.agb-clarify label{display:grid;gap:4px;font-weight:600}
+.agb-clarify small{font-weight:400}
 .agb-connections ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .agb-connections li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px;border-radius:10px;background:color-mix(in srgb,var(--line) 30%,transparent)}
 .agb-connections li>div{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}

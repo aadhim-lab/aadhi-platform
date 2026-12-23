@@ -200,3 +200,26 @@ class ApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClarifyTests(unittest.TestCase):
+    VAGUE = "i have an existing application, i want to handle operations on daily basis."
+
+    def test_vague_request_gets_questions_and_an_app_connection(self):
+        blueprint = ab.design(self.VAGUE)
+        self.assertTrue(blueprint["needs_details"])
+        self.assertEqual([q["key"] for q in blueprint["questions"]], ["app", "task", "outcome"])
+        self.assertEqual(blueprint["requirements"][0]["connect"], "mcp_custom")
+
+    def test_concrete_requests_deploy_straight_away(self):
+        for text in ("Draft a quarterly strategy memo for the leadership team each week",
+                     "Every weekday at 9 am, list the DeskFlow records from our system",
+                     self.VAGUE + "\nApplication: DeskFlow. Each run: check open tickets and flag the ones past their SLA."):
+            self.assertFalse(ab.design(text)["needs_details"], text)
+
+    def test_schedule_is_asked_when_missing(self):
+        self.assertIn("schedule", [q["key"] for q in ab.design("help me with my app please")["questions"]])
+
+    def test_vague_request_is_not_deployed(self):
+        with self.assertRaisesRegex(ValueError, "Which application is it"):
+            ab.create("u", "t", self.VAGUE)

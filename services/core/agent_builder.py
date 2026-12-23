@@ -399,6 +399,40 @@ def _inr(value):
     return "₹" + whole
 
 
+# Words that say nothing about what the agent should actually do ("I have an existing application,
+# I want to handle operations on a daily basis"). A custom request made only of these gets questions first.
+GENERIC = set("""i we me my our us you your it its this that these those a an the and or but to of on in at for with by from as is are
+am be have has had want wants need needs would like please can could should will help handle handles handling manage managing
+managed run runs running do does doing make work works working things thing stuff tasks task activity activities operation
+operations ops operational daily basis day days every each regular regularly routine automatically automate automation agent
+agents ai existing current application applications app apps system systems software tool tools platform business company
+process processes something everything all any some them they so also just now on-going ongoing support supports""".split())
+OWN_APP = re.compile(r"\b(existing|our|my|own|current|in-house|internal)\s+(?:\w+\s+)?(application|app|system|software|tool|platform|portal|website)\b", re.I)
+
+
+def clarify(text, template, schedule):
+    """Questions to answer before a vague custom agent is deployed, so it does real work instead of
+    replying with questions of its own on every run."""
+    if template != "custom":
+        return []
+    words = [w for w in re.findall(r"[a-z][a-z'-]+", text.lower()) if w not in GENERIC and len(w) > 2]
+    if len(words) >= 2:
+        return []
+    questions = []
+    if OWN_APP.search(text) or not words:
+        questions.append({"key": "app", "label": "Which application is it?",
+                          "hint": "Its name, for example DeskFlow or our order portal. Connect it under Integrations & MCP "
+                                  "(MCP server, REST API, or sign-in for apps with no API) so the agent can read it."})
+    questions.append({"key": "task", "label": "What should the agent do each time it runs?",
+                      "hint": "For example: check open tickets and flag the ones past their SLA, list failed orders, "
+                              "or summarise yesterday's sign-ups."})
+    questions.append({"key": "outcome", "label": "What should it flag, change or send you?",
+                      "hint": "For example: flag anything older than 2 days and email me a summary. Changes always wait for your approval."})
+    if schedule is None:
+        questions.append({"key": "schedule", "label": "When should it run?", "hint": "For example: every day at 9 am, or every Monday."})
+    return questions
+
+
 def design(text):
     """Turn a plain-language request into an agent blueprint. Deterministic, so it works without a model."""
     text = (text or "").strip()
@@ -475,7 +509,19 @@ def design(text):
         "mode": "live" if spec.get("live") else MODE,
         "requirements": [{**{k: n[k] for k in ("key", "label", "why", "required", "templates")}, "connect": n["templates"][0]} for n in _live.REQUIREMENTS.get(template, [])],
         "preview": template == "custom",
+        **_clarifications(text, template, schedule),
     }
+
+
+def _clarifications(text, template, schedule):
+    questions = clarify(text, template, schedule)
+    extra = {"questions": questions, "needs_details": bool(questions)}
+    if template == "custom" and OWN_APP.search(text):
+        extra["requirements"] = [{"key": "app", "label": "Your application", "required": True, "connect": "mcp_custom",
+                                        "why": "The agent reads (and, after your approval, updates) your application through its MCP "
+                                               "server, REST API, or a sign-in for apps with no API.",
+                                        "templates": ["mcp_custom", "rest_custom", "rest_odata", "webapp_forms"]}]
+    return extra
 
 
 def _live_conditional(text):
@@ -872,6 +918,9 @@ def _load_agent(db, tenant, agent_id):
 
 def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channel="workspace", background=False):
     blueprint = design(purpose)
+    if blueprint.get("needs_details"):
+        raise ValueError("Tell the agent a little more before it is deployed: "
+                         + " ".join(q["label"] for q in blueprint["questions"]))
     if blueprint["template"] == "email_report" and _mail.wants_self(purpose):
         me = _mail.email_of(uid)
         if me and me.lower() not in {r.lower() for r in blueprint["settings"]["recipients"]}:
