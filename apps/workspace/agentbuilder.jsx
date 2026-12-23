@@ -326,8 +326,10 @@ export function AgentBuilder() {
   const [tower, setTower] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [connectors, setConnectors] = useState([]);
-  const [app, setApp] = useState('');
+  const [connectors, setConnectors] = useState(null); // null until loaded
+  const [chosenApp, setApp] = useState(null); // null until the owner picks one; '' when they pick none
+  // Worked out on every render, so it is right even when the applications load after the design.
+  const app = chosenApp ?? suggestApp(purpose, connectors);
   const role = ready ? session()?.role() : '';
   const canManage = role === 'owner' || role === 'admin';
   const base = 'tenants/' + encodeURIComponent(tenant);
@@ -390,7 +392,7 @@ export function AgentBuilder() {
   async function designAgent(event, text = purpose) {
     event?.preventDefault();
     setBusy('design'); setError('');
-    try { const b = await session().api('agent-builder/design', 'POST', {purpose: text}); setBlueprint(b); setName(b.name); setApp(current => current || suggestApp(text, connectors)); }
+    try { const b = await session().api('agent-builder/design', 'POST', {purpose: text}); setBlueprint(b); setName(b.name); }
     catch (e) { setError(e.message); } finally { setBusy(''); }
   }
 
@@ -404,8 +406,8 @@ export function AgentBuilder() {
     setBusy('deploy'); setError('');
     try {
       const created = await session().api(base + '/custom-agents', 'POST', {purpose, name, schedule: blueprint.schedule,
-        settings: APP_TEMPLATES.includes(blueprint.template) ? {...blueprint.settings, app: {connector_id: app || null}} : blueprint.settings});
-      setApp('');
+        settings: APP_TEMPLATES.includes(blueprint.template) ? {...blueprint.settings, ...(app || connectors ? {app: {connector_id: app || null}} : {})} : blueprint.settings});
+      setApp(null);
       setBlueprint(null); await refresh(created.id); setSelected(created.id);
       history.replaceState(null, '', '/agent-builder?agent=' + created.id);
     } catch (e) { setError(e.message); } finally { setBusy(''); }
@@ -505,7 +507,7 @@ export function AgentBuilder() {
       {agent && <Step id="agb-agent" number={blueprint ? '3' : '2'} title={`${agent.name}: run and approve`} badge={<Badge tone={agent.status === 'active' ? 'good' : 'warn'}>{agent.status === 'active' ? 'Deployed' : 'Paused'}</Badge>}>
         <Connections needs={agent.connections} live={agent.blueprint?.mode === 'live' && !agent.blueprint?.settings?.data_source} own={agent.blueprint?.settings?.data_source} />
         {canManage && ['bill_pay', 'collections'].includes(agent.template) && <OwnData key={agent.id + agent.version} agent={agent} connectors={connectors} base={base} onSaved={() => refresh(agent.id)} />}
-        {APP_TEMPLATES.includes(agent.template) && <AppSettings key={'app' + agent.id + agent.version + connectors.length} agent={agent} connectors={connectors} busy={busy} canManage={canManage} onSave={saveApp} />}
+        {APP_TEMPLATES.includes(agent.template) && <AppSettings key={'app' + agent.id + agent.version + (connectors?.length ?? '')} agent={agent} connectors={connectors} busy={busy} canManage={canManage} onSave={saveApp} />}
         <details className="agb-details"><summary>What this agent does and where it runs</summary><Blueprint blueprint={agent.blueprint} /><h3>Available on</h3><Channels agent={agent} /></details>
         <div className="erp-row">
           <button type="button" className="erp-primary" onClick={runNow} disabled={Boolean(busy) || agent.status !== 'active'}>{busy === 'run' ? 'Running…' : 'Run now'}</button>

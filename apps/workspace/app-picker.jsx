@@ -34,6 +34,7 @@ export function ChooseApp({connectors, value, onChange}) {
   return <section className="agb-connections" aria-labelledby="agb-app-title">
     <h3 id="agb-app-title">Which application should it work in?</h3>
     {any ? <label className="agb-app-label">Connected application<AppSelect connectors={connectors} value={value} onChange={onChange} /></label>
+      : !connectors ? <p>Loading your applications…</p>
       : <p>No application is connected yet. Any web application you sign in to works, even without an API or MCP.</p>}
     <p className="erp-muted">{any ? 'Not in the list? ' : ''}<a data-page href="/integrations?connect=webapp_forms">Connect a web app (no API needed)</a> or <a data-page href="/integrations">see other ways to connect</a>.</p>
   </section>;
