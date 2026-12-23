@@ -92,3 +92,11 @@ Each organization runs in `sandbox` (default), `dev`, `test` or `prod`, chosen b
 **Workspace settings**. Moving out of sandbox requires confirming the customer-responsibility terms; the
 person, time and policy version are recorded. The current environment shows as a chip on every page and
 is available to other modules through `accounts.environment(tenant)`.
+
+## Password reset and the operator back office
+
+- **Forgot password** (sign-in page): `POST /api/password/forgot {email}` always answers `{"requested": true}`, so it never reveals whether an address has an account. A one-time link (`/workspace?reset=…`, valid 1 hour, at most 5 an hour per account) is emailed. `POST /api/password/reset/peek {token}` shows which account the link is for, and `POST /api/password/reset {token, password}` sets the new password. It also signs out every device, confirms the email address (the link proves the mailbox) and sends a "password changed" notice.
+- **Operator admin → Users** (platform admins only): search by email, then **Send password reset** (emailed to the customer; when mail can't be delivered the operator gets the one-time link to pass on), **Confirm email**, **Sign out everywhere**, and **Suspend / Restore**. A suspended account is signed out and can't sign in or reset its password. Operators never see or set a customer's password.
+- **Operator admin → Organizations → Details**: plan and status, environment, AI requests in the last 30 days, stored records by area, members (role, email status, last sign-in, with the same support actions), open invitations, payments and the activity log.
+- Every operator action is written to `account_events` for the customer's organizations.
+- API: `GET /api/admin/users?q=`, `POST /api/admin/users/{id}/password-reset|verify-email|sign-out`, `POST /api/admin/users/{id}/suspension {suspended, reason}`, `GET /api/admin/organizations/{id}`.

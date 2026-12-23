@@ -1516,3 +1516,30 @@ body[data-assistant=open] .ai-launcher{opacity:0;pointer-events:none}
 @media(min-width:1100px){.tk-columns{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}}
 .agb-result{max-width:780px;overflow-x:auto;margin-top:6px}
 .agb-result table{font-size:13px}
+
+/* Forgot password */
+.auth-card .auth-link{background:none!important;border:0!important;box-shadow:none!important;color:var(--accent)!important;padding:4px 0!important;min-height:0!important;width:auto!important;justify-self:start;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.auth-card .auth-link:hover{filter:brightness(1.15)}
+.auth-note{margin:0;font-size:14px;color:var(--muted)}
+.auth-note:empty{display:none}
+
+/* Operator back office */
+.acct-linkish{background:none!important;border:0!important;padding:0!important;min-height:0!important;color:var(--accent)!important;font:inherit;font-weight:600;cursor:pointer;text-align:left;display:block}
+.acct-linkish:hover{text-decoration:underline}
+.acct-user-actions{display:grid;gap:6px;justify-items:start}
+.acct-user-actions .acct-actions{display:flex;flex-wrap:wrap;gap:6px}
+.acct-user-actions button{font-size:13px;padding:6px 10px;min-height:32px}
+.acct-user-actions button.danger{color:var(--bad,#f87171);border-color:color-mix(in srgb,var(--bad,#f87171) 45%,transparent)}
+.acct-note-line{margin:0;font-size:13px;color:var(--muted);max-width:56ch;overflow-wrap:anywhere}
+.acct-search{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-bottom:14px}
+.acct-search label{display:grid;gap:6px;flex:1 1 260px;font-weight:600}
+.acct-bad{color:var(--bad,#f87171)!important;font-weight:600}
+.acct-org-detail h3{margin:20px 0 8px;font-size:15px}
+.acct-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.acct-kv>div{display:grid;gap:2px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.acct-kv span{font-size:12px;color:var(--muted)}
+.acct-kv small{color:var(--muted);overflow-wrap:anywhere}
+.acct-member{align-items:flex-start;flex-wrap:wrap;gap:10px}
+.acct-chips{display:flex;flex-wrap:wrap;gap:6px}
+.acct-chip{display:inline-flex;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:13px;text-transform:capitalize}
+.acct-nowrap{white-space:nowrap}

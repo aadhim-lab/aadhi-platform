@@ -58,11 +58,14 @@ def register(email, password, tenant_name, path=None, accepted_terms=None, creat
 
 def login(email,password,path=None):
     with connection(path) as db:
-        row=db.execute("SELECT id,password_hash FROM users WHERE email=?",(email.strip().lower(),)).fetchone()
+        row=db.execute("SELECT id,password_hash,suspended_at FROM users WHERE email=?",(email.strip().lower(),)).fetchone()
         if not row or not verify_password(password,row["password_hash"]):
             return None
+        if row["suspended_at"]:
+            raise PermissionError("This account is suspended. Contact Aadhi support.")
         token=secrets.token_urlsafe(32)
         now=int(time.time())
+        db.execute("UPDATE users SET last_login_at=? WHERE id=?",(now,row["id"]))
         db.execute("INSERT INTO sessions(token_hash,user_id,expires_at,issued_at) VALUES (?,?,?,?)",
                    (digest(token),row["id"],now+session_idle_seconds(),now))
         return token

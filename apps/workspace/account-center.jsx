@@ -377,6 +377,7 @@ export function OperatorAdmin() {
   const [orders, setOrders] = useState(null);
   const [emails, setEmails] = useState(null);
   const [message, setMessage] = useState('');
+  const [detail, setDetail] = useState(null);
   const active = path === '/admin';
   const load = useCallback(async () => {
     if (!active || !ready || !me?.platform_admin) return;
@@ -396,11 +397,11 @@ export function OperatorAdmin() {
   const pending = orders?.filter(o => ['verifying', 'invoice_requested', 'pending'].includes(o.status)).length || 0;
   return <div className="ax-page">
     <PageHeader eyebrow="Aadhi operators" title="Operator admin" actions={<button type="button" onClick={() => act(() => session().api('admin/lifecycle/run', 'POST'))}>Run trial checks now</button>}>
-      Confirm UPI and bank payments, answer invoice requests, extend trials and check outgoing email.
+      Support back office: look up any customer, reset passwords, confirm emails, review an organization's usage and activity, confirm payments and extend trials.
     </PageHeader>
     {message && <p role="status" className="acct-notice">{message}</p>}
     <nav className="acct-tabs" aria-label="Operator sections">
-      {[['orders', `Payments (${pending} open)`], ['orgs', `Organizations (${orgs?.length ?? '…'})`], ['emails', 'Email']].map(([id, label]) =>
+      {[['orders', `Payments (${pending} open)`], ['orgs', `Organizations (${orgs?.length ?? '…'})`], ['users', 'Users'], ['emails', 'Email']].map(([id, label]) =>
         <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
     </nav>
     {tab === 'orders' && orders && <div className="acct-table-wrap"><table className="acct-table">
@@ -416,13 +417,109 @@ export function OperatorAdmin() {
         }}>Mark paid</button>}</td></tr>)}</tbody></table></div>}
     {tab === 'orgs' && orgs && <div className="acct-table-wrap"><table className="acct-table">
       <thead><tr><th>Organization</th><th>Owner</th><th>Members</th><th>Plan</th><th>Status</th><th>Ends</th><th /></tr></thead>
-      <tbody>{orgs.map(o => <tr key={o.id}><td>{o.name}<small>{o.created_at}</small></td><td>{o.owner_email}</td><td>{o.members}</td><td>{o.plan}</td><td>{o.status}{o.reset_at && <small>reset {day(o.reset_at)}</small>}</td><td>{day(o.ends_at)}</td>
+      <tbody>{orgs.map(o => <tr key={o.id}><td><button type="button" className="acct-linkish" onClick={() => setDetail(o.id)}>{o.name}</button><small>{o.created_at}</small></td><td>{o.owner_email}</td><td>{o.members}</td><td>{o.plan}</td><td>{o.status}{o.reset_at && <small>reset {day(o.reset_at)}</small>}</td><td>{day(o.ends_at)}</td>
         <td className="acct-actions"><button type="button" onClick={() => act(() => session().api(`admin/organizations/${encodeURIComponent(o.id)}/subscription`, 'POST', {extend_days: 7}))}>+7 days</button>
-          <button type="button" onClick={() => act(() => session().api(`admin/organizations/${encodeURIComponent(o.id)}/subscription`, 'POST', {status: 'complimentary', plan: 'complimentary'}))}>Complimentary</button></td></tr>)}</tbody></table></div>}
+          <button type="button" onClick={() => act(() => session().api(`admin/organizations/${encodeURIComponent(o.id)}/subscription`, 'POST', {status: 'complimentary', plan: 'complimentary'}))}>Complimentary</button>
+          <button type="button" onClick={() => setDetail(o.id)}>Details</button></td></tr>)}</tbody></table></div>}
+    {tab === 'users' && <UserSupport onOpenOrg={setDetail} />}
+    {detail && <OrganizationDetail tenant={detail} onClose={() => { setDetail(null); load(); }} />}
     {tab === 'emails' && emails && <section className="ax-panel">
       <p className="ax-note">{emails.smtp_configured ? 'SMTP is configured: emails are delivered.' : 'SMTP is not configured: emails are recorded here but not delivered. Set AADHI_SMTP_HOST, AADHI_SMTP_USER and AADHI_SMTP_PASSWORD.'}</p>
       <ul className="ax-list">{emails.emails.map(m => <li key={m.id} className="ax-history"><div><strong>{m.subject}</strong><small>{m.recipient} · {m.kind} · {when(m.created_at)}{m.error ? ' · ' + m.error : ''}</small></div>
         <span className="at-status" data-tone={m.status === 'sent' ? 'good' : m.status === 'failed' ? 'bad' : 'muted'}>{m.status}</span></li>)}</ul>
     </section>}
   </div>;
+}
+
+const ACTION_TEXT = {
+  email_verified: 'Email confirmed', password_reset: 'Password reset by the user', operator_password_reset: 'Reset link sent by support',
+  operator_email_confirmed: 'Email confirmed by support', operator_signed_out: 'Signed out everywhere by support',
+  operator_suspended: 'Account suspended', operator_restored: 'Account restored', internal_organization: 'Marked internal',
+  subscription_changed_by_operator: 'Plan changed by support',
+};
+const stamp = value => value ? when(value > 1e12 ? value : value * 1000) : '—';
+const verifiedText = u => u.email_verified_at ? (u.email_verified_method === 'operator' ? 'Confirmed by support' : 'Confirmed') : 'Not confirmed';
+
+/** Support actions for one person. Operators never see or set passwords: they send a reset link. */
+function UserActions({user, onDone}) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function run(label, path, body) {
+    if (busy) return;
+    setBusy(true); setNote('');
+    try {
+      const r = await session().api(`admin/users/${encodeURIComponent(user.id)}/${path}`, 'POST', body);
+      if (path === 'password-reset') setNote(r.delivery === 'sent' ? `Reset link emailed to ${r.email}. It works once, for 1 hour.` : `Email could not be sent (${r.delivery}). Give the person this one-time link: ${r.link}`);
+      else if (path === 'sign-out') setNote(`Signed out of ${r.sessions_ended} session${r.sessions_ended === 1 ? '' : 's'}.`);
+      else setNote(label + ' done.');
+      onDone?.();
+    } catch (e) { setNote(e.message); } finally { setBusy(false); }
+  }
+  return <div className="acct-user-actions">
+    <div className="acct-actions">
+      <button type="button" disabled={busy || Boolean(user.suspended_at)} onClick={() => run('Reset', 'password-reset')}>Send password reset</button>
+      {!user.email_verified_at && <button type="button" disabled={busy} onClick={() => run('Email confirmation', 'verify-email')}>Confirm email</button>}
+      <button type="button" disabled={busy} onClick={() => run('Sign out', 'sign-out')}>Sign out everywhere</button>
+      {user.suspended_at
+        ? <button type="button" disabled={busy} onClick={() => run('Restore', 'suspension', {suspended: false})}>Restore account</button>
+        : <button type="button" className="danger" disabled={busy} onClick={() => { const reason = prompt('Why suspend ' + user.email + '? They will be signed out and cannot sign in until restored.'); if (reason !== null) run('Suspension', 'suspension', {suspended: true, reason}); }}>Suspend</button>}
+    </div>
+    {note && <p role="status" className="acct-note-line">{note}</p>}
+  </div>;
+}
+
+function UserSupport({onOpenOrg}) {
+  const [query, setQuery] = useState('');
+  const [users, setUsers] = useState(null);
+  const [message, setMessage] = useState('');
+  const search = useCallback(async q => {
+    try { setUsers(await session().api('admin/users?q=' + encodeURIComponent(q || ''))); setMessage(''); } catch (e) { setMessage(e.message); }
+  }, []);
+  useEffect(() => { search(''); }, [search]);
+  return <section className="ax-panel">
+    <form className="acct-search" role="search" onSubmit={e => { e.preventDefault(); search(query); }}>
+      <label>Find a user<input type="search" value={query} placeholder="Email or part of it" onChange={e => setQuery(e.target.value)} maxLength={254} /></label>
+      <button type="submit">Search</button>
+    </form>
+    {message && <p role="status" className="acct-notice">{message}</p>}
+    {users && !users.length && <p className="ax-note">No users match.</p>}
+    {users && users.length > 0 && <div className="acct-table-wrap"><table className="acct-table">
+      <thead><tr><th>User</th><th>Organizations</th><th>Email status</th><th>Last sign-in</th><th>Support</th></tr></thead>
+      <tbody>{users.map(u => <tr key={u.id}><td>{u.email}<small>joined {stamp(typeof u.created_at === 'string' ? Date.parse(u.created_at.replace(' ', 'T') + 'Z') : u.created_at)}</small>{u.suspended_at && <small className="acct-bad">Suspended</small>}</td>
+        <td>{u.memberships.length ? u.memberships.map(m => <button key={m.tenant_id} type="button" className="acct-linkish" onClick={() => onOpenOrg(m.tenant_id)}>{m.name} · {m.role}</button>) : '—'}</td>
+        <td className="acct-nowrap">{verifiedText(u)}</td><td className="acct-nowrap">{stamp(u.last_login_at)}</td>
+        <td><UserActions user={u} onDone={() => search(query)} /></td></tr>)}</tbody></table></div>}
+  </section>;
+}
+
+function OrganizationDetail({tenant, onClose}) {
+  const [data, setData] = useState(null);
+  const [message, setMessage] = useState('');
+  const load = useCallback(async () => {
+    try { setData(await session().api('admin/organizations/' + encodeURIComponent(tenant))); } catch (e) { setMessage(e.message); }
+  }, [tenant]);
+  useEffect(() => { load(); }, [load]);
+  const sub = data?.subscription;
+  return <Modal title={data ? data.organization.name : 'Organization'} onClose={onClose} wide>
+    {message && <p role="status" className="acct-notice">{message}</p>}
+    {!data && !message && <p className="ax-note">Loading…</p>}
+    {data && <div className="acct-org-detail">
+      <div className="acct-kv">
+        <div><span>Plan</span><strong>{sub?.plan} · {sub?.status}</strong>{sub?.ends_at ? <small>ends {day(sub.ends_at)}</small> : null}</div>
+        <div><span>Environment</span><strong>{ENV_LABEL[data.environment?.environment] || data.environment?.environment || '—'}</strong></div>
+        <div><span>AI requests, 30 days</span><strong>{data.usage.ai_requests_30d.toLocaleString('en-IN')}</strong></div>
+        <div><span>Stored records</span><strong>{data.usage.total_records.toLocaleString('en-IN')}</strong></div>
+        <div><span>Created</span><strong>{String(data.organization.created_at).slice(0, 10)}</strong><small>ID <code>{data.organization.id.slice(0, 8)}</code></small></div>
+      </div>
+      <h3>Members</h3>
+      <ul className="ax-list">{data.members.map(m => <li key={m.id} className="ax-history acct-member"><div><strong>{m.email}</strong><small>{m.role} · {verifiedText(m)} · last sign-in {stamp(m.last_login_at)}{m.suspended_at ? ' · suspended' : ''}</small></div>
+        <UserActions user={m} onDone={load} /></li>)}</ul>
+      {data.invitations.length > 0 && <><h3>Open invitations</h3><ul className="ax-list">{data.invitations.map(i => <li key={i.email} className="ax-history"><div><strong>{i.email}</strong><small>{i.role} · expires {day(i.expires_at)}</small></div></li>)}</ul></>}
+      {Object.keys(data.usage.records).length > 0 && <><h3>Data by area</h3><div className="acct-chips">{Object.entries(data.usage.records).slice(0, 16).map(([k, v]) => <span key={k} className="acct-chip">{k.replace(/_/g, ' ')} <strong>{v.toLocaleString('en-IN')}</strong></span>)}</div></>}
+      <h3>Payments</h3>
+      {data.orders.length ? <ul className="ax-list">{data.orders.map(o => <li key={o.id} className="ax-history"><div><strong>{o.plan} · {o.cycle} · {o.total ? rupees(o.total) : 'Quote'}</strong><small>{o.method} · {o.status}{o.invoice_no ? ' · ' + o.invoice_no : ''} · {stamp(o.created_at)}</small></div></li>)}</ul> : <p className="ax-note">No orders yet.</p>}
+      <h3>Activity</h3>
+      {data.events.length ? <ul className="ax-list">{data.events.map((e, i) => <li key={i} className="ax-history"><div><strong>{ACTION_TEXT[e.action] || e.action.replace(/_/g, ' ')}</strong><small>{stamp(e.occurred_at)}{e.user_email ? ' · ' + e.user_email : ''}{e.detail ? ' · ' + e.detail : ''}</small></div></li>)}</ul> : <p className="ax-note">No account activity recorded yet.</p>}
+    </div>}
+  </Modal>;
 }

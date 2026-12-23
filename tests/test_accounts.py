@@ -98,6 +98,55 @@ class AccountTests(unittest.TestCase):
             sub = self.client.get(f"/api/tenants/{tenant}/subscription", headers=headers).json()
             self.assertEqual(sub["status"], "complimentary")
 
+    def test_forgot_password_flow(self):
+        created, headers = self.signup("forgot")
+        # Unknown addresses get the same answer, so the form cannot be used to find accounts.
+        self.assertEqual(self.client.post("/api/password/forgot", json={"email": "nobody@example.test"}).json(), {"requested": True})
+        self.assertEqual(self.client.post("/api/password/forgot", json={"email": "forgot@example.test"}).json(), {"requested": True})
+        with connection() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) AS n FROM email_outbox WHERE kind='password_reset'").fetchone()["n"], 1)
+            token = "reset-token-for-the-test-0123456789"
+            db.execute("UPDATE password_resets SET token_hash=?", (identity.digest(token),))
+        self.assertEqual(self.client.post("/api/password/reset/peek", json={"token": token}).json()["email"], "forgot@example.test")
+        self.assertEqual(self.client.post("/api/password/reset", json={"token": token, "password": "short"}).status_code, 422)
+        done = self.client.post("/api/password/reset", json={"token": token, "password": "a-brand-new-password"})
+        self.assertEqual(done.status_code, 200, done.text)
+        self.assertEqual(self.client.get("/api/me", headers=headers).status_code, 401)  # every device signed out
+        self.assertEqual(self.client.post("/api/password/reset", json={"token": token, "password": "another-new-password"}).status_code, 404)
+        self.assertEqual(self.client.post("/api/login", json={"email": "forgot@example.test", "password": "long-password-forgot"}).status_code, 401)
+        self.assertEqual(self.client.post("/api/login", json={"email": "forgot@example.test", "password": "a-brand-new-password"}).status_code, 200)
+
+    def test_operator_support_tools(self):
+        customer, customer_headers = self.signup("customer")
+        _, ops_headers = self.signup("ops")
+        with connection() as db:
+            db.execute("UPDATE users SET email_verified_method='link' WHERE email='ops@example.test'")
+        # Customers cannot use operator tools.
+        self.assertEqual(self.client.get("/api/admin/users", headers=customer_headers).status_code, 403)
+        found = self.client.get("/api/admin/users?q=customer", headers=ops_headers).json()
+        self.assertEqual([u["email"] for u in found], ["customer@example.test"])
+        user_id = found[0]["id"]
+        self.assertEqual(found[0]["memberships"][0]["role"], "owner")
+        reset = self.client.post(f"/api/admin/users/{user_id}/password-reset", headers=ops_headers).json()
+        self.assertEqual(reset["email"], "customer@example.test")
+        self.assertIn("/workspace?reset=", reset["link"])  # no SMTP in tests: the operator gets the one-time link
+        self.assertTrue(self.client.post(f"/api/admin/users/{user_id}/verify-email", headers=ops_headers).json()["verified"])
+        self.assertEqual(self.client.post(f"/api/admin/users/{user_id}/sign-out", headers=ops_headers).json()["sessions_ended"], 1)
+        self.assertEqual(self.client.get("/api/me", headers=customer_headers).status_code, 401)
+        suspended = self.client.post(f"/api/admin/users/{user_id}/suspension", json={"suspended": True, "reason": "test"}, headers=ops_headers)
+        self.assertTrue(suspended.json()["suspended"])
+        login = self.client.post("/api/login", json={"email": "customer@example.test", "password": "long-password-customer"})
+        self.assertEqual(login.status_code, 403)
+        self.assertEqual(self.client.post(f"/api/admin/users/{user_id}/password-reset", headers=ops_headers).status_code, 422)
+        self.client.post(f"/api/admin/users/{user_id}/suspension", json={"suspended": False}, headers=ops_headers)
+        self.assertEqual(self.client.post("/api/login", json={"email": "customer@example.test", "password": "long-password-customer"}).status_code, 200)
+        detail = self.client.get(f"/api/admin/organizations/{customer['tenant_id']}", headers=ops_headers).json()
+        self.assertEqual(detail["members"][0]["email"], "customer@example.test")
+        self.assertIsNotNone(detail["members"][0]["last_login_at"])
+        actions = {e["action"] for e in detail["events"]}
+        self.assertTrue({"operator_password_reset", "operator_email_confirmed", "operator_signed_out", "operator_suspended", "operator_restored"} <= actions)
+        self.assertIn("ai_requests_30d", detail["usage"])
+
     def test_trial_reminder_expiry_and_reset(self):
         created, headers = self.signup("trial")
         tenant = created["tenant_id"]

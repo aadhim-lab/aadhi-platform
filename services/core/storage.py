@@ -123,6 +123,10 @@ def _migrate_accounts(path=None):
         if "terms_version" not in users:
             db.execute("ALTER TABLE users ADD COLUMN terms_version TEXT")
             db.execute("ALTER TABLE users ADD COLUMN terms_accepted_at BIGINT")
+        if "suspended_at" not in users:
+            db.execute("ALTER TABLE users ADD COLUMN suspended_at BIGINT")
+        if "last_login_at" not in users:
+            db.execute("ALTER TABLE users ADD COLUMN last_login_at BIGINT")
         invites = _columns(db, "team_invitations")
         if "role" not in invites:
             db.execute("ALTER TABLE team_invitations ADD COLUMN role TEXT NOT NULL DEFAULT 'member'")

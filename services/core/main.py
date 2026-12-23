@@ -11,7 +11,7 @@ from typing import Any
 import os
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat, support
 from .ai_providers import ProviderError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +38,7 @@ async def lifespan(app):
     from . import email_delivery; email_delivery.initialize()
     accounts.initialize()
     billing.initialize()
+    support.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -240,7 +241,10 @@ def register(body: Registration):
 @app.post("/api/login")
 def login(body: Credentials, response: Response):
     response.headers["Cache-Control"]="no-store"
-    token=identity.login(body.email,body.password)
+    try:
+        token=identity.login(body.email,body.password)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc))
     if not token:
         raise HTTPException(401,"Invalid credentials")
     return {"access_token":token,"token_type":"bearer","expires_in":identity.session_idle_seconds()}
@@ -1401,6 +1405,55 @@ def admin_emails(uid=Depends(current_user)):
     if not accounts.is_platform_admin(_email_of(uid)):
         raise HTTPException(403,"Platform administrator required")
     return {"smtp_configured":mailer.configured(),"emails":mailer.recent()}
+
+class ForgotPassword(BaseModel):
+    email: str = Field(min_length=3,max_length=254)
+
+@app.post("/api/password/forgot")
+def password_forgot(body:ForgotPassword):
+    return support.request_reset(body.email)
+
+class ResetToken(BaseModel):
+    token: str = Field(min_length=20,max_length=128)
+
+@app.post("/api/password/reset/peek")
+def password_reset_peek(body:ResetToken):
+    return account_call(support.peek_reset,body.token)
+
+class ResetPassword(ResetToken):
+    password: str = Field(min_length=1,max_length=1024)
+
+@app.post("/api/password/reset")
+def password_reset(body:ResetPassword):
+    return account_call(support.complete_reset,body.token,body.password)
+
+@app.get("/api/admin/users")
+def admin_users(q:str="",limit:int=50,uid=Depends(current_user)):
+    return account_call(support.find_users,_email_of(uid),q,limit)
+
+@app.post("/api/admin/users/{user_id}/password-reset")
+def admin_user_reset(user_id:str,uid=Depends(current_user)):
+    return account_call(support.operator_send_reset,_email_of(uid),user_id)
+
+@app.post("/api/admin/users/{user_id}/verify-email")
+def admin_user_verify(user_id:str,uid=Depends(current_user)):
+    return account_call(support.operator_verify_email,_email_of(uid),user_id)
+
+@app.post("/api/admin/users/{user_id}/sign-out")
+def admin_user_sign_out(user_id:str,uid=Depends(current_user)):
+    return account_call(support.operator_sign_out,_email_of(uid),user_id)
+
+class SuspendUser(BaseModel):
+    suspended: bool
+    reason: str = Field(default="",max_length=300)
+
+@app.post("/api/admin/users/{user_id}/suspension")
+def admin_user_suspend(user_id:str,body:SuspendUser,uid=Depends(current_user)):
+    return account_call(support.operator_suspend,_email_of(uid),user_id,body.suspended,body.reason)
+
+@app.get("/api/admin/organizations/{tenant_id}")
+def admin_organization(tenant_id:str,uid=Depends(current_user)):
+    return account_call(support.organization_detail,_email_of(uid),tenant_id)
 
 @app.post("/api/admin/lifecycle/run")
 def admin_lifecycle(uid=Depends(current_user)):
