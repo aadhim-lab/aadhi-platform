@@ -1533,6 +1533,33 @@ async function showInvite(){
   form.elements.password.focus();
  }catch(e){clearInvite();status.textContent='Invitation: '+e.message;}
 }
+// Forgot password: request a link by email, then set a new password from ?reset=<token>.
+function showAuthCard(id){
+ for(const card of ['login','register','forgot','reset-password'])$(card).hidden=id!=='login'?card!==id:(card==='forgot'||card==='reset-password');
+ const first=$(id).querySelector('input:not([type=hidden])');if(first)first.focus();
+}
+$('forgot-open').addEventListener('click',()=>{$('forgot').elements.email.value=$('login').elements.email.value;$('forgot').querySelector('.auth-note').textContent='';showAuthCard('forgot');});
+for(const back of document.querySelectorAll('[data-auth-back]'))back.addEventListener('click',()=>showAuthCard('login'));
+form('forgot',async body=>{
+ const email=body.email.trim();
+ await api('password/forgot','POST',{email});
+ $('forgot').querySelector('.auth-note').textContent='If '+email+' has an Aadhi account, a reset link is on its way. Check your inbox and spam folder.';
+});
+form('reset-password',async body=>{
+ if(body.password!==body.confirm)throw Error('The two passwords do not match.');
+ const result=await api('password/reset','POST',{token:body.token,password:body.password});
+ showAuthCard('login');$('login').elements.email.value=result.email;$('login').elements.password.focus();
+ status.textContent='Password updated. Sign in with your new password.';
+});
+if(params.get('reset')){
+ const code=params.get('reset');cleanUrl('reset');
+ forgetToken();
+ api('password/reset/peek','POST',{token:code}).then(info=>{
+  $('reset-password').elements.token.value=code;
+  $('reset-password').querySelector('.reset-for').textContent='Choose a new password for '+info.email+'.';
+  showAuthCard('reset-password');
+ }).catch(e=>{status.textContent=e.message;showAuthCard('forgot');});
+}
 if(params.get('verify')){
  const code=params.get('verify');cleanUrl('verify');
  api('verify-email','POST',{token:code}).then(()=>{

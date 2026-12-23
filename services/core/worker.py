@@ -2,7 +2,7 @@ import os
 import time
 import logging
 import threading
-from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing
+from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing, support
 
 def keep_model_warm():
     """Reload the Aadhi-hosted model if Ollama dropped it (restart, memory pressure), every few minutes,
@@ -42,6 +42,7 @@ def main():
     from . import email_delivery; email_delivery.initialize()
     accounts.initialize()
     billing.initialize()
+    support.initialize()
     if os.environ.get("AADHI_OLLAMA_WARM_SECONDS") != "0":
         threading.Thread(target=keep_model_warm, name="model-warmup", daemon=True).start()
     next_sweep = 0
