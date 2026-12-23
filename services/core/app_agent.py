@@ -56,7 +56,12 @@ def suggest(text, connectors):
     """The connected application a request names, or the only one when it speaks of "our application"."""
     from .agent_builder import OWN_APP
     choices = apps(connectors)
-    words = set(re.findall(r"[a-z0-9]+", (text or "").lower()))
+    spoken = re.findall(r"[a-z0-9]+", (text or "").lower())
+    words = set(spoken)
+    for connector in choices:  # the full name first, so "Sample company" or "CRM" is found too
+        name = " ".join(re.findall(r"[a-z0-9]+", connector["name"].lower()))
+        if len(name) >= 3 and f" {name} " in f" {' '.join(spoken)} ":
+            return connector
     for connector in choices:
         tokens = [w for w in re.findall(r"[a-z0-9]+", connector["name"].lower()) if len(w) >= 4 and w not in STOP]
         if tokens and all(w in words for w in tokens):

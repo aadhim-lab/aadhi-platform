@@ -93,6 +93,21 @@ class JobTests(unittest.TestCase):
         status = [{"Book": "A", "Status": "Not returned"}, {"Book": "B", "Status": "Returned"}]
         self.assertEqual([r["Book"] for r in app_agent.narrow("active issues", target, status, today)[0]], ["A"])
 
+    def test_overdue_records_in_an_application_are_not_money_collection(self):
+        from services.core.agent_builder import classify
+        for text in ("Application: Library Management Solution. Each run: Add Book, List Overdue Books Reminder, Check Active Issues",
+                     "Every day list overdue books in our library app", "Application: City Stores. Each run: List stock levels, Check purchase orders"):
+            self.assertEqual(classify(text), "custom", text)
+        self.assertEqual(classify("Remind customers about overdue invoices every Monday"), "collections")
+        self.assertEqual(classify("Reorder stock before it runs out"), "procurement")
+
+    def test_an_application_with_a_common_name_is_found(self):
+        listed = [{"id": "1", "name": "Sample company", "template": "sample_erp", "status": "active"},
+                  {"id": "2", "name": "CRM", "template": "rest_custom", "status": "active"}]
+        self.assertEqual(app_agent.suggest("Application: Sample company. Each run: list customers", listed)["id"], "1")
+        self.assertEqual(app_agent.suggest("Every day list open leads in the CRM", listed)["id"], "2")
+        self.assertIsNone(app_agent.suggest("Application: Library. Each run: list books", listed))
+
     def test_suggests_only_the_application_that_is_named(self):
         def made(i, name, template="webapp_forms"):
             return {"id": i, "name": name, "template": template, "status": "active"}

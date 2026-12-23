@@ -237,6 +237,19 @@ def _words(text):
     return re.findall(r"[a-z]+", text.lower())
 
 
+_MONEY_OWED = re.compile(r"\b(?:customers?|clients?|debtors?|buyers?|invoices?|payments?|receivables?|bills?|dues|amounts?|money|collect\w*|dunning|chase|outstanding)\b", re.I)
+
+
+def _in_own_app(text, template):
+    """The request is about records in an application of theirs, not one of the ready-made finance agents."""
+    from . import app_agent
+    if template in app_agent.TEMPLATES or template == "web_monitor":
+        return False
+    if app_agent.APPLICATION.search(text):
+        return True  # "Application: Library. Each run: ..." names the application and the jobs
+    return template == "collections" and not _MONEY_OWED.search(text)  # overdue books are not overdue invoices
+
+
 def classify(text):
     if _mail.wants_any(text):  # "send ... to someone@example.com" / "email me ..." is an email agent, whatever the topic
         return "email_report"
@@ -248,7 +261,7 @@ def classify(text):
     from . import live_sources
     if live_sources.kind(text) in ("weather", "news") and scores[best] < 6:
         return "custom"  # "collect the top news" is a live-data agent, not a collections agent
-    return best if scores[best] >= 3 else "custom"
+    return best if scores[best] >= 3 and not _in_own_app(text, best) else "custom"
 
 
 _MONEY = re.compile(r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|lakh|lakhs|lac|lacs|cr|crore|crores)?\b", re.I)
