@@ -8,6 +8,7 @@ vps1. Newest first. Each entry links its pull request.
 **Agents that work in your own application**
 - Agent Builder has a dropdown of the organization's connected applications: web apps with no API, API connections and MCP servers (`app_agent.py`).
 - A run reports job by job what was read, what was found (overdue and still-active records are worked out from the records) and what needs a person. An interrupted run is flagged, and each result can be emailed.
+- A request that names your application ("Application: Library. Each run: list overdue books") designs an agent for that application instead of a ready-made finance agent, and the application is preselected by its full name.
 - **My agents** under Build: run, pause, open or remove the agents the organization built.
 
 **Ease of use, in every area**

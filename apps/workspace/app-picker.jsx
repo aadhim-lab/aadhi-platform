@@ -9,7 +9,11 @@ const kindOf = c => c.template === 'webapp_forms' ? 'web app, no API' : c.templa
 
 /** The connected application a request names, to preselect it. */
 export function suggestApp(text, connectors) {
-  const words = new Set((text || '').toLowerCase().match(/[a-z0-9]+/g) || []);
+  const wordsOf = value => (value || '').toLowerCase().match(/[a-z0-9]+/g) || [];
+  const spoken = ` ${wordsOf(text).join(' ')} `;
+  const words = new Set(wordsOf(text));
+  const exact = appsOf(connectors).find(c => { const name = wordsOf(c.name).join(' '); return name.length >= 3 && spoken.includes(` ${name} `); });
+  if (exact) return exact.id;
   const generic = ['management', 'solution', 'system', 'application', 'company', 'sample'];
   return appsOf(connectors).find(c => {
     const tokens = (c.name.toLowerCase().match(/[a-z0-9]+/g) || []).filter(w => w.length >= 4 && !generic.includes(w));
