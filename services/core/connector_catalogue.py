@@ -173,7 +173,7 @@ TEMPLATES = [
     {"id": "rest_jira", "kind": "rest", "category": "Project management", "name": "Jira Cloud",
      "description": "Search and create Jira issues.",
      "base_url": "https://your-site.atlassian.net/rest/api/3", "base_url_editable": True, "auth": ["basic", "bearer"],
-     "auth_hint": "Basic auth uses email:API token.",
+     "auth_hint": "User name: your Atlassian email. Password: an API token from your Atlassian account settings.",
      "operations": [
          {"name": "search_issues", "title": "Search issues", "access": "read", "method": "GET", "path": "/search/jql",
           "query": {"jql": "jql", "maxResults": "limit", "fields": "fields"},
@@ -196,7 +196,7 @@ TEMPLATES = [
     {"id": "smtp_email", "kind": "rest", "transport": "smtp", "category": "Email", "name": "Email (SMTP: Gmail, Zoho, Outlook, any mail server)",
      "description": "Send approved emails from your own mailbox or mail server. Works with Gmail and Google Workspace (app password), Zoho Mail, Microsoft 365 and any SMTP server.",
      "base_url": "smtps://smtp.gmail.com:465", "base_url_editable": True, "auth": ["basic"], "featured": True,
-     "auth_hint": "Enter the mailbox as username:password. For Gmail use an app password, not your normal password. Address: smtps://host:465 or smtp://host:587 (STARTTLS).",
+     "auth_hint": "User name: the full email address. For Gmail use an app password, not your normal password. Address: smtps://host:465 or smtp://host:587 (STARTTLS).",
      "operations": [
          {"name": "send_email", "title": "Send email", "access": "write",
           "description": "Send one email from the connected mailbox.",
@@ -235,7 +235,7 @@ TEMPLATES = [
     # Payments
     {"id": "rest_razorpayx", "kind": "rest", "category": "Payments", "name": "RazorpayX Payouts (bank, UPI)",
      "description": "Pay vendors and bills from your RazorpayX current account by bank transfer (IMPS/NEFT/RTGS) or UPI, only after approval in Aadhi.",
-     "base_url": "https://api.razorpay.com/v1", "auth": ["basic"], "auth_hint": "key_id:key_secret of a RazorpayX API key. Use test-mode keys first.",
+     "base_url": "https://api.razorpay.com/v1", "auth": ["basic"], "auth_hint": "User name: the Key ID. Password: the Key Secret of a RazorpayX API key. Use test-mode keys first.",
      "docs_url": "https://razorpay.com/docs/api/x/payouts/",
      "operations": [
          {"name": "list_payouts", "title": "List payouts", "access": "read", "method": "GET", "path": "/payouts",
@@ -248,7 +248,7 @@ TEMPLATES = [
      ]},
     {"id": "rest_razorpay", "kind": "rest", "category": "Payments", "name": "Razorpay (payment links, invoices)",
      "description": "Create payment links and read payments to collect from customers.",
-     "base_url": "https://api.razorpay.com/v1", "auth": ["basic"], "auth_hint": "key_id:key_secret.", "docs_url": "https://razorpay.com/docs/api/payments/payment-links/",
+     "base_url": "https://api.razorpay.com/v1", "auth": ["basic"], "auth_hint": "User name: the Key ID. Password: the Key Secret.", "docs_url": "https://razorpay.com/docs/api/payments/payment-links/",
      "operations": [
          {"name": "list_payments", "title": "List payments", "access": "read", "method": "GET", "path": "/payments", "query": {"count": "count"},
           "description": "List recent payments.", "params": {"count": _p("How many", kind="integer", minimum=1, maximum=100)}},
@@ -289,7 +289,7 @@ TEMPLATES = [
     {"id": "webapp_forms", "kind": "rest", "category": "ERP / CRM", "name": "Your web application (no API needed)",
      "description": "Connect any ERP, CRM or portal you sign in to in a browser. AADHI signs in, finds its data-entry forms (add customer, new lead, create order...) and lets agents fill them, with your approval.",
      "base_url": "", "base_url_editable": True, "auth": ["basic", "none"], "featured": True, "operations": [],
-     "auth_hint": "Enter the sign-in as username:password. Use a dedicated user with only the rights the agent needs."},
+     "auth_hint": "Use a dedicated user with only the rights the agent needs."},
     {"id": "rest_custom", "kind": "rest", "category": "REST", "name": "Custom REST API",
      "description": "Any JSON REST API. Reads and writes are permissioned separately.",
      "base_url": "", "base_url_editable": True, "auth": list(AUTH_TYPES), "operations": _generic_operations()},

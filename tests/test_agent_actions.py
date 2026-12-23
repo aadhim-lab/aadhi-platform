@@ -91,6 +91,37 @@ class AgentActionTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
+    def test_sample_company_lists_records_and_takes_approved_requests(self):
+        """The first thing a new user tries: read the sample company's lists, then create requests in it."""
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db"}), TestClient(app) as client:
+            creds = {"email": "owner@example.test", "password": "long-password-owner"}
+            tenant = client.post("/api/register", json={**creds, "tenant_name": "Acme"}).json()["tenant_id"]
+            h = {"Authorization": "Bearer " + client.post("/api/login", json=creds).json()["access_token"]}
+            base = f"/api/tenants/{tenant}"
+            conn = client.post(base + "/connectors", json={"template": "sample_erp", "name": "Sample company"}, headers=h).json()["id"]
+            self.assertEqual(client.post(f"{base}/connectors/{conn}/test", headers=h).json()["last_test"]["status"], "ok")
+            client.put(f"{base}/connectors/{conn}/tools/create_requisition", json={"enabled": True}, headers=h)
+
+            def ask(instruction, tool):
+                made = client.post(base + "/agent-actions", json={"agent": "erp", "instruction": instruction, "connector_id": conn, "tool": tool}, headers=h)
+                self.assertEqual(made.status_code, 201, made.text)
+                return made.json()
+
+            with patch.object(agent_actions, "_answer", return_value="Here they are."):
+                for instruction, tool, expected in (("Show our suppliers", "list_suppliers", 3), ("Show our purchase orders", "list_purchase_orders", 5),
+                                                    ("Show our stock levels", "get_inventory", 5)):
+                    self.assertEqual(ask(instruction, tool)["total"], expected, tool)
+            generated = [{"sku": "SKU-1002", "quantity": "1,200", "note": "Running low"}, {"sku": "SKU-1005", "quantity": "many"},
+                         {"sku": "SKU-9999", "quantity": 4}]
+            with patch.object(agent_actions, "_generate", return_value=generated):
+                action = ask("Create 1 purchase requisition", "create_requisition")
+            self.assertEqual(action["records"], [{"sku": "SKU-1002", "quantity": 1200, "note": "Running low"}])  # a real number, and only complete records
+            client.post(f"{base}/approvals/action/{action['id']}", json={"approve": True}, headers=h)
+            self.assertTrue(agent_actions.run_due())
+            done = client.get(f"{base}/agent-actions/{action['id']}", headers=h).json()
+            self.assertEqual(done["status"], "succeeded", done)
+            self.assertIn("created for 1200 x Control board", done["results"][0]["message"])
+
     def test_connect_any_web_erp_and_post_approved_records(self):
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db", "AADHI_CONNECTOR_ALLOW_PRIVATE": "1"}), TestClient(app) as client:
             creds = {"email": "owner@example.test", "password": "long-password-owner"}

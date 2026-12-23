@@ -22,7 +22,7 @@ BUILTIN = {
     "erp": ("ERP Operations Agent", "/erp"),
     "apps": ("App Builder", "/builder"),
     "agents": ("Agent Builder", "/agent-builder"),
-    "systems": ("Agents in your systems", "/actions"),
+    "systems": ("Give an agent work", "/actions"),
     "tasks": ("Tasks & schedules", "/tasks"),
     "tower": ("Agent Tower", "/agent-tower"),
 }

@@ -236,7 +236,7 @@ def register(body: Registration):
     except ValueError as exc:
         raise HTTPException(400,str(exc))
     except sqlite3.IntegrityError:
-        raise HTTPException(409,"Registration unavailable")
+        raise HTTPException(409,"We could not create this account. If you already use Aadhi with this email, sign in or choose \"Forgot password?\".")
 
 @app.post("/api/login")
 def login(body: Credentials, response: Response):

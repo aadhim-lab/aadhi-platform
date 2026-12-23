@@ -4,11 +4,11 @@ import {AgentAddresses} from './agenthost.jsx';
 const session = () => window.aadhiSession;
 const HEALTH = {
   attention: ['Needs attention', 'bad'],
-  needs_approval: ['Awaiting approval', 'warn'],
+  needs_approval: ['Needs approval', 'warn'],
   active: ['Running', 'info'],
   ready: ['Ready', 'good'],
   paused: ['Paused', 'muted'],
-  planned: ['Planned', 'muted'],
+  planned: ['Coming later', 'muted'],
 };
 const ago = seconds => {
   if (!seconds) return 'No activity yet';
@@ -28,7 +28,7 @@ export function AgentTower() {
   const [tenant, setTenant] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState('used');
   const [updated, setUpdated] = useState(null);
 
   useEffect(() => {
@@ -59,18 +59,20 @@ export function AgentTower() {
 
   if (!ready) return null;
   const t = data?.totals;
-  const agents = (data?.agents || []).filter(a => !filter || a.health === filter);
+  // Most of the catalogue has never been used here, so open on the agents that matter to this organization.
+  const used = a => a.built || a.package?.installed || a.awaiting_approval || a.runs.succeeded + a.runs.failed + a.runs.running + a.runs.queued > 0;
+  const agents = (data?.agents || []).filter(a => !filter || (filter === 'used' ? used(a) : a.health === filter));
 
   return <div className="erp at">
     <section className="erp-hero" aria-labelledby="at-title">
       <div>
-        <p className="erp-eyebrow">Operate · Governance</p>
+        <p className="erp-eyebrow">Your agents</p>
         <h1 id="at-title">Agent Tower</h1>
-        <p>Every agent your organization uses, in one place: what it can do, what is waiting for approval, what is running and what needs attention.</p>
+        <p>See how your agents are doing: which are running, which wait for your approval, and which need a look.</p>
       </div>
       <ul className="erp-trust">
-        <li><span className="erp-badge" data-tone="info">Live data</span>From your plans and runs</li>
-        <li><span className="erp-badge" data-tone="info">Approval gates</span>Nothing runs without an owner or admin</li>
+        <li><span className="erp-badge" data-tone="info">Live</span>From your own work</li>
+        <li><span className="erp-badge" data-tone="info">You approve</span>Nothing runs without an owner or admin</li>
         <li><span className="erp-badge" data-tone="info">Refreshes</span>Every 15 seconds{updated ? ' · updated ' + updated.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit'}) : ''}</li>
       </ul>
     </section>
@@ -78,23 +80,27 @@ export function AgentTower() {
     {!data && !error && <p className="erp-muted">Loading the Agent Tower…</p>}
     {t && <>
       <div className="at-tiles">
-        <Tile label="Agents in use or ready" value={t.agents} hint={`${t.executable} can run today · ${t.catalogue} in the catalogue`} />
-        <Tile label="Awaiting approval" value={t.awaiting_approval} tone={t.awaiting_approval ? 'warn' : ''} hint="Plans an owner or admin must review" />
-        <Tile label="Running or queued" value={t.running} tone={t.running ? 'info' : ''} hint="Picked up by the worker" />
-        <Tile label="Succeeded" value={t.succeeded} tone="good" hint="Completed runs" />
-        <Tile label="Failed" value={t.failed} tone={t.failed ? 'bad' : ''} hint="Runs that need a look" />
+        <Tile label="Agents in use" value={data.agents.filter(used).length} hint={`${t.executable} more are ready to use`} />
+        <Tile label="Needs approval" value={t.awaiting_approval} tone={t.awaiting_approval ? 'warn' : ''} hint="An owner or admin decides" />
+        <Tile label="Running or queued" value={t.running} tone={t.running ? 'info' : ''} hint="Working now or next in line" />
+        <Tile label="Succeeded" value={t.succeeded} tone="good" hint="Finished work" />
+        <Tile label="Failed" value={t.failed} tone={t.failed ? 'bad' : ''} hint="Work that needs a look" />
       </div>
       <section className="erp-step" aria-labelledby="at-list">
         <div className="mk-toolbar">
           <h2 id="at-list">Agents</h2>
           <div className="mk-chips" role="group" aria-label="Filter by status">
-            {[['', 'All'], ...Object.entries(HEALTH).map(([k, [l]]) => [k, l])].map(([k, l]) =>
+            {[['used', 'In use'], ['', 'All agents'], ...Object.entries(HEALTH).map(([k, [l]]) => [k, l])].map(([k, l]) =>
               <button key={k || 'all'} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>)}
             <button type="button" onClick={load}>Refresh</button>
           </div>
         </div>
-        {!agents.length && <p className="erp-muted">No agents match this filter.</p>}
-        <div className="at-table-wrap">
+        {!agents.length && (filter === 'used' ? <div className="ax-empty"><strong>No agents in use yet</strong>
+          <p>Give an agent a task and it appears here with its results. You do not need to install anything first.</p>
+          <span className="ax-row"><a className="ax-primary ax-button" href="/tasks" data-page>Give an agent a task</a>
+            <button type="button" onClick={() => setFilter('')}>See all agents</button></span></div>
+          : <p className="erp-muted">No agents match this filter.</p>)}
+        {agents.length > 0 && <div className="at-table-wrap">
           <table className="at-table">
             <caption className="visually-hidden">Agents with status, approvals and runs</caption>
             <thead><tr><th scope="col">Agent</th><th scope="col">Status</th><th scope="col">Approvals</th><th scope="col">Runs</th><th scope="col">Success</th><th scope="col">Last activity</th><th scope="col"><span className="visually-hidden">Open</span></th></tr></thead>
@@ -102,8 +108,8 @@ export function AgentTower() {
               {agents.map(a => {
                 const [label, tone] = HEALTH[a.health];
                 return <tr key={a.id}>
-                  <th scope="row"><strong>{a.name}</strong><small>{a.built ? "" : "#" + a.id + " · "}{a.category}{a.package ? ' · ' + a.package.name + (a.package.installed ? ' (installed)' : '') : ''}</small></th>
-                  <td><span className="at-status" data-tone={tone}>{label}</span>{!a.executable && <small>Not executable yet</small>}</td>
+                  <th scope="row"><strong>{a.name}</strong><small>{a.category}{a.package ? ' · ' + a.package.name + (a.package.installed ? ' (installed)' : '') : ''}</small></th>
+                  <td><span className="at-status" data-tone={tone}>{label}</span>{!a.executable && <small>Not available yet</small>}</td>
                   <td>{a.awaiting_approval ? <a href={a.built ? '/agent-builder' : '/control-tower'} data-page>{a.awaiting_approval} waiting</a> : <span className="erp-muted">None</span>}</td>
                   <td className="at-runs">
                     <span title="Succeeded">✓ {a.runs.succeeded}</span>
@@ -118,7 +124,7 @@ export function AgentTower() {
               })}
             </tbody>
           </table>
-        </div>
+        </div>}
       </section>
       <AgentAddresses tenant={tenant} canManage={['owner', 'admin'].includes(session()?.role())} />
     </>}

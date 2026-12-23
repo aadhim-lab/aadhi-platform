@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {api, useSession} from './ui.jsx';
+import {api, modelName, useSession} from './ui.jsx';
 import {Icon} from './nav.jsx';
 
 // Aadhi assistant: a side panel on desktop and a full-screen sheet on phones, with a
@@ -116,7 +116,7 @@ export function AssistantPanel() {
       const result = await api(tenant, '/assistant', 'POST', body);
       setMessages(list => [...list, {role: 'assistant', content: result.answer, at: Date.now(), model}]);
     } catch (e) {
-      setMessages(list => [...list, {role: 'assistant', content: e.message === 'Request failed (503)' ? 'The assistant is busy or turned off. Try again in a moment.' : e.message, error: true, at: Date.now(), retry: prompt}]);
+      setMessages(list => [...list, {role: 'assistant', content: e.message, error: true, at: Date.now(), retry: prompt}]);
     } finally { setBusy(false); }
   }
 
@@ -138,7 +138,7 @@ export function AssistantPanel() {
         <span className="ai-avatar" aria-hidden="true"><img src="/public/aadhi-mark-96.png" alt="" width="24" height="24" /></span>
         <div className="ai-title"><strong>Aadhi assistant</strong><small>{busy ? 'Thinking…' : disabledReason || 'Ready to help'}</small></div>
         {config?.models?.length > 1 && <label className="ai-model"><span className="visually-hidden">Model</span>
-          <select value={model} onChange={e => setModel(e.target.value)}>{config.models.map(m => <option key={m} value={m}>{m}</option>)}</select></label>}
+          <select value={model} onChange={e => setModel(e.target.value)}>{config.models.map(m => <option key={m} value={m}>{modelName(m)}</option>)}</select></label>}
         <button type="button" className="icon-button" title="New chat" aria-label="New chat" disabled={!messages.length || busy} onClick={() => setMessages([])}>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg></button>
         <button type="button" className="icon-button" aria-label="Close assistant" onClick={() => setOpen(false)}><Icon name="close" /></button>

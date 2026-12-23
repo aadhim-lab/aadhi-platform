@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Empty, PageHeader, api, session, useRoute, useSession, when} from './ui.jsx';
 import {Icon} from './nav.jsx';
 
@@ -6,7 +6,7 @@ import {Icon} from './nav.jsx';
 
 const rupees = paise => paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN', {minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2});
 const day = seconds => seconds ? new Date(seconds * 1000).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}) : '—';
-const ENV_LABEL = {sandbox: 'Sandbox (demo)', dev: 'Development', test: 'Test', prod: 'Production'};
+const ENV_LABEL = {sandbox: 'Sandbox (learning)', dev: 'Development', test: 'Test', prod: 'Production'};
 const ROLE_TEXT = {
   owner: 'Everything, including billing, roles, environment and closing the organization.',
   admin: 'Approve plans, run agents, manage the team (members and viewers), billing and environment.',
@@ -15,7 +15,7 @@ const ROLE_TEXT = {
   viewer: 'Read-only: sees dashboards, runs and results. Cannot change anything.',
 };
 const PERMISSION_TEXT = {read: 'View workspace', write: 'Create and change', approve: 'Approve and run', manage_team: 'See the team',
-  invite: 'Invite teammates', manage_roles: 'Change roles', billing: 'Billing and invoices', environment: 'Switch environment', delete_org: 'Close organization'};
+  invite: 'Invite teammates', manage_roles: 'Change roles', billing: 'Billing and invoices', environment: 'Change where agents work', delete_org: 'Close organization'};
 
 /** The signed-in person's profile and organizations, refreshed on sign-in, organization change and account events. */
 export function useMe() {
@@ -72,13 +72,13 @@ export function AccountBanner() {
     </div>);
   } else if (sub?.status === 'trial') {
     notices.push(<div key="trial" className="acct-banner" data-tone={sub.days_left <= 2 ? 'warn' : 'info'} role="status">
-      <Icon name="spark" /><p><strong>Free trial: {sub.days_left} {sub.days_left === 1 ? 'day' : 'days'} left</strong> (until {day(sub.ends_at)}). Everything is unlocked while you try Aadhi.</p>
+      <Icon name="spark" /><p><strong>Free trial: {sub.days_left} {sub.days_left === 1 ? 'day' : 'days'} left</strong> (until {day(sub.ends_at)}). Try every feature. Premium AI models come with a paid plan.</p>
       <a className="acct-cta" href="/billing" data-page>See plans</a>
     </div>);
   }
   return <div className="acct-banners">
     {notices}
-    <a className="env-chip" data-env={env} href="/security" data-page title="Workspace environment">
+    <a className="env-chip" data-env={env} href="/security" data-page title="Where your agents work. Select to change it.">
       <span aria-hidden="true" className="env-dot" />{ENV_LABEL[env]}</a>
   </div>;
 }
@@ -95,7 +95,12 @@ export function Billing() {
   const [invoiceFor, setInvoiceFor] = useState('');
   const [invoice, setInvoice] = useState(null);
   const [notice, setNotice] = useState('');
+  const top = useRef(null);
+  const form = useRef(null);
   const active = path === '/billing';
+  // Messages and the invoice form open away from the button that was pressed, so bring them into view.
+  useEffect(() => { if (notice) top.current?.scrollIntoView({block: 'center', behavior: 'smooth'}); }, [notice]);
+  useEffect(() => { if (invoiceFor) { form.current?.scrollIntoView({block: 'center', behavior: 'smooth'}); form.current?.querySelector('input')?.focus({preventScroll: true}); } }, [invoiceFor]);
   const load = useCallback(async () => {
     if (!ready || !tenant || !active) return;
     try { setData(await api(tenant, '/billing')); setError(''); } catch (e) { setError(e.message); }
@@ -140,11 +145,13 @@ export function Billing() {
 
   return <div className="ax-page">
     <PageHeader eyebrow="Account" title="Plan & billing">
-      Every new organization gets {sub?.trial_days || 7} days free once the owner confirms their email. Pay online by UPI, card or net banking,
-      pay to our UPI ID, or ask for a GST invoice for bank transfer or a purchase order.
+      See your plan, choose a new one, and find your invoices. {data && (data.gateway || data.upi)
+        ? `Pay ${data.gateway ? 'online by UPI, card or net banking' : 'by UPI'}, or ask for a GST invoice to pay by bank transfer.`
+        : data ? 'To buy a plan, request an invoice and pay by bank transfer or UPI.' : ''}
     </PageHeader>
     {error && <p role="alert" className="ax-error">{error}</p>}
-    {notice && <p role="status" className="acct-notice">{notice}</p>}
+    {notice && <p role="status" className="acct-notice" ref={top}>{notice}</p>}
+    {!data && !error && <p className="erp-muted">Loading your plan…</p>}
     {data && <>
       <section className="ax-panel" aria-labelledby="billing-status">
         <div className="ax-panel-head"><h2 id="billing-status">Current plan: {sub.plan === 'trial' ? 'Free trial' : (data.plans[sub.plan]?.name || sub.plan)}</h2>
@@ -171,22 +178,20 @@ export function Billing() {
             <ul>{plan.features.map(f => <li key={f}>{f}</li>)}</ul>
             {!data.can_manage ? <p className="ax-note">Ask an owner, admin or billing contact to change the plan.</p>
               : <div className="acct-pay">
-                {price != null && <button type="button" className={data.gateway ? 'ax-primary' : ''} disabled={!!busy || !data.gateway}
-                  title={data.gateway ? undefined : 'Online payment opens soon'} onClick={() => order(id, 'gateway')}>
-                  {busy === id + 'gateway' ? 'Opening payment…' : !data.gateway ? 'Pay online · soon' : current ? 'Renew online' : 'Pay online'}</button>}
-                {price != null && <button type="button" className={!data.gateway && data.upi ? 'ax-primary' : ''} disabled={!!busy || !data.upi}
-                  title={data.upi ? undefined : 'UPI QR payment opens soon'} onClick={() => order(id, 'upi')}>
-                  {busy === id + 'upi' ? 'Preparing…' : data.upi ? 'Pay by UPI' : 'UPI QR · soon'}</button>}
-                <button type="button" disabled={!!busy} onClick={() => setInvoiceFor(id)}>{id === 'enterprise' ? 'Contact us for a quote' : 'Request an invoice'}</button>
+                {price != null && data.gateway && <button type="button" className="ax-primary" disabled={!!busy} onClick={() => order(id, 'gateway')}>
+                  {busy === id + 'gateway' ? 'Opening payment…' : current ? 'Renew online' : 'Pay online'}</button>}
+                {price != null && data.upi && <button type="button" className={data.gateway ? '' : 'ax-primary'} disabled={!!busy} onClick={() => order(id, 'upi')}>
+                  {busy === id + 'upi' ? 'Preparing…' : 'Pay by UPI'}</button>}
+                <button type="button" className={price != null && !data.gateway && !data.upi ? 'ax-primary' : ''} disabled={!!busy} onClick={() => setInvoiceFor(id)}>{id === 'enterprise' ? 'Contact us for a quote' : 'Request an invoice'}</button>
               </div>}
           </article>;
         })}
       </div>
       {data.gateway_mode === 'test' && <p className="acct-notice" role="status"><strong>Test mode.</strong> Payments go through Razorpay's test environment; no real money moves. Use Razorpay's test UPI ID or test cards.</p>}
-      {(!data.gateway || !data.upi) && <p className="ax-note">{!data.gateway && !data.upi ? 'Online and UPI payments open soon.' : !data.upi ? 'UPI QR payment opens soon.' : 'Online payment opens soon.'} Meanwhile, request an invoice and we will send payment details from {data.contact}.</p>}
+      {!data.gateway && !data.upi && <p className="ax-note">How to pay: select <strong>Request an invoice</strong>. We email the invoice and payment details from {data.contact} within one business day, and your plan starts once the payment arrives. Paying online opens soon.</p>}
 
-      {invoiceFor && <InvoiceRequest plan={data.plans[invoiceFor]} busy={!!busy} onCancel={() => setInvoiceFor('')}
-        onSubmit={fields => order(invoiceFor, 'invoice', fields)} contact={data.contact} />}
+      {invoiceFor && <div ref={form}><InvoiceRequest plan={data.plans[invoiceFor]} busy={!!busy} onCancel={() => setInvoiceFor('')}
+        onSubmit={fields => order(invoiceFor, 'invoice', fields)} contact={data.contact} /></div>}
 
       <section className="ax-panel" aria-labelledby="billing-history">
         <h2 id="billing-history">Payments and invoices</h2>
@@ -224,7 +229,7 @@ function InvoiceRequest({plan, busy, onCancel, onSubmit, contact}) {
     <p className="ax-note">For bank transfer, purchase orders or a GST invoice before payment. We reply from {contact} within one business day.</p>
     <div className="acct-grid">
       <label>Billing name<input value={fields.name} onChange={set('name')} maxLength={200} placeholder="Company name on the invoice" /></label>
-      <label>GSTIN (optional)<input value={fields.gstin} onChange={set('gstin')} maxLength={15} pattern="[0-9]{2}[A-Za-z0-9]{13}" title="15-character GSTIN" /></label>
+      <label>GSTIN (optional)<input value={fields.gstin} onChange={set('gstin')} maxLength={15} pattern="[0-9]{2}[A-Za-z0-9]{13}" title="15 characters, for example 29ABCDE1234F1Z5" placeholder="29ABCDE1234F1Z5" /></label>
     </div>
     <label>Billing address<textarea rows="2" value={fields.address} onChange={set('address')} maxLength={500} /></label>
     <label>Anything else? (optional)<textarea rows="2" value={fields.note} onChange={set('note')} maxLength={1000} placeholder="Number of users, PO number, preferred billing date…" /></label>
@@ -311,25 +316,27 @@ export function WorkspaceSettings() {
     session().api('roles').then(setRoles).catch(() => {});
   }, [active, ready, tenant]);
   if (!active || !ready) return null;
+  // Account details load after the page opens; wait for them instead of rendering half a page.
+  if (!me) return <div className="ax-page"><p className="erp-muted" role="status">Loading your settings…</p></div>;
   const canSwitch = org?.permissions?.includes('environment');
   async function save(e) {
     e.preventDefault(); setMessage('');
     try {
       const value = await api(tenant, '/environment', 'PUT', {environment: choice, acknowledge: ack});
-      setEnv(value); setAck(false); setMessage('Environment changed to ' + ENV_LABEL[value.environment] + '.'); changed();
+      setEnv(value); setAck(false); setMessage('Saved. This workspace is now labelled ' + ENV_LABEL[value.environment] + '.'); changed();
     } catch (e2) { setMessage(e2.message); }
   }
   async function acceptTerms() {
     try { await session().api('terms/accept', 'POST'); reload(); } catch (e) { setMessage(e.message); }
   }
   return <div className="ax-page">
-    <PageHeader eyebrow="Operate" title="Workspace settings">
-      Choose where your agents work, see what each role can do, and review the policies your organization works under.
+    <PageHeader eyebrow="Settings" title="Workspace settings">
+      Label the systems you work with, see what each role can do, and review the policies your organization works under.
     </PageHeader>
     {message && <p role="status" className="acct-notice">{message}</p>}
     <form className="ax-panel" onSubmit={save} method="post" aria-labelledby="env-title">
-      <div className="ax-panel-head"><h2 id="env-title">Environment</h2>{env && <span className="env-chip" data-env={env.environment}><span className="env-dot" aria-hidden="true" />{ENV_LABEL[env.environment]}</span>}</div>
-      <p className="ax-note">Sandbox is a full working demo: agents really run against Aadhi's sample company systems, nothing is simulated, and none of your data is touched. Switch to development, test or production when you connect your own systems.</p>
+      <div className="ax-panel-head"><h2 id="env-title">Which systems you work with</h2>{env && <span className="env-chip" data-env={env.environment}><span className="env-dot" aria-hidden="true" />{ENV_LABEL[env.environment]}</span>}</div>
+      <p className="ax-note">This label tells everyone on your team what kind of systems this workspace is connected to. It does not limit your agents: they work in any system you connect, and ask for your approval before they change anything there. While you are learning, connect only the sample company.</p>
       <div className="env-options" role="radiogroup" aria-label="Environment">
         {(env?.options || []).map(option => <label key={option.id} className="env-option" data-env={option.id} data-checked={choice === option.id}>
           <input type="radio" name="environment" value={option.id} checked={choice === option.id} disabled={!canSwitch} onChange={() => setChoice(option.id)} />
@@ -340,8 +347,8 @@ export function WorkspaceSettings() {
         <input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} required />
         <span>I confirm that our organization is responsible for what we approve agents to do in our own systems and accounts, as set out in the <a href="https://aadhi.io/terms#responsibility" target="_blank" rel="noopener">customer responsibility terms</a>.</span>
       </label>}
-      {canSwitch ? <div className="ax-row"><button className="ax-primary" disabled={!env || choice === env.environment}>Save environment</button></div>
-        : <p className="ax-note">Only owners and admins can switch the environment.</p>}
+      {canSwitch ? <div className="ax-row"><button className="ax-primary" disabled={!env || choice === env.environment}>Save</button></div>
+        : <p className="ax-note">Only owners and admins can change this.</p>}
       {env?.acknowledged_at && <p className="ax-note">Responsibility confirmed {when(env.acknowledged_at * 1000)}.</p>}
     </form>
 
@@ -418,8 +425,8 @@ export function OperatorAdmin() {
     {tab === 'orgs' && orgs && <div className="acct-table-wrap"><table className="acct-table">
       <thead><tr><th>Organization</th><th>Owner</th><th>Members</th><th>Plan</th><th>Status</th><th>Ends</th><th /></tr></thead>
       <tbody>{orgs.map(o => <tr key={o.id}><td><button type="button" className="acct-linkish" onClick={() => setDetail(o.id)}>{o.name}</button><small>{o.created_at}</small></td><td>{o.owner_email}</td><td>{o.members}</td><td>{o.plan}</td><td>{o.status}{o.reset_at && <small>reset {day(o.reset_at)}</small>}</td><td>{day(o.ends_at)}</td>
-        <td className="acct-actions"><button type="button" onClick={() => act(() => session().api(`admin/organizations/${encodeURIComponent(o.id)}/subscription`, 'POST', {extend_days: 7}))}>+7 days</button>
-          <button type="button" onClick={() => act(() => session().api(`admin/organizations/${encodeURIComponent(o.id)}/subscription`, 'POST', {status: 'complimentary', plan: 'complimentary'}))}>Complimentary</button>
+        <td className="acct-actions"><button type="button" title="Extend the trial or plan by 7 days" onClick={() => act(() => session().api(`admin/organizations/${encodeURIComponent(o.id)}/subscription`, 'POST', {extend_days: 7}))}>Add 7 days</button>
+          <button type="button" onClick={() => { if (confirm('Give ' + o.name + ' free access with no end date?')) act(() => session().api(`admin/organizations/${encodeURIComponent(o.id)}/subscription`, 'POST', {status: 'complimentary', plan: 'complimentary'})); }}>Give free access</button>
           <button type="button" onClick={() => setDetail(o.id)}>Details</button></td></tr>)}</tbody></table></div>}
     {tab === 'users' && <UserSupport onOpenOrg={setDetail} />}
     {detail && <OrganizationDetail tenant={detail} onClose={() => { setDetail(null); load(); }} />}

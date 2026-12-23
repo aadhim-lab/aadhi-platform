@@ -1,8 +1,8 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Empty, JsonView, PageHeader, Status, StepTrack, Tile, api, session, toMs, useRoute, useSession, useTenantData, when} from './ui.jsx';
+import {Empty, JsonView, PageHeader, Status, StepTrack, Tile, api, session, toMs, useRoute, useSession, useTenantData, when, workTitle} from './ui.jsx';
 
 const FILTERS = [['', 'All'], ['running', 'Running'], ['queued', 'Queued'], ['needs_approval', 'Needs approval'], ['succeeded', 'Succeeded'], ['failed', 'Failed'], ['cancelled', 'Cancelled']];
-const KINDS = [['', 'All agents'], ['run', 'Agent runs'], ['action', 'Connected systems'], ['build', 'App Builder'], ['agent_run', 'Built agents']];
+const KINDS = [['', 'All agents'], ['run', 'Tasks'], ['action', 'Connected systems'], ['build', 'App Builder'], ['agent_run', 'Agents you built']];
 
 function duration(item) {
   if (!item.started_at || !item.finished_at) return '';
@@ -20,8 +20,8 @@ function Detail({item, tenant}) {
   }, [item.detail_url, item.status]);
   return <div className="ax-detail">
     <div className="studio-view-switch" role="group" aria-label="Log view">
-      <button type="button" aria-pressed={view === 'visual'} onClick={() => setView('visual')}>Visual</button>
-      <button type="button" aria-pressed={view === 'json'} onClick={() => setView('json')}>JSON log</button>
+      <button type="button" aria-pressed={view === 'visual'} onClick={() => setView('visual')}>Steps</button>
+      <button type="button" aria-pressed={view === 'json'} onClick={() => setView('json')}>Technical log</button>
     </div>
     {view === 'visual' ? <div className="ax-timeline">
       <ol>
@@ -54,6 +54,7 @@ export function Monitor() {
   const path = useRoute();
   const active = path === '/runs';
   const {data, error, reload, tenant, ready} = useTenantData('/activity', {active, every: active ? 5000 : 0});
+  const {role} = useSession();
   const [status, setStatus] = useState('');
   const [kind, setKind] = useState('');
   const [query, setQuery] = useState('');
@@ -62,10 +63,12 @@ export function Monitor() {
   const items = useMemo(() => (data?.items || []).filter(i => (!status || i.status === status) && (!kind || i.kind === kind) &&
     (!query || (i.title + i.agent + i.source).toLowerCase().includes(query.toLowerCase()))), [data, status, kind, query]);
   if (!ready) return null;
+  const canControl = role === 'owner' || role === 'admin';
   const c = data?.counts || {};
 
   async function control(action) {
-    try { await api(tenant, '/control/' + action, 'POST'); setNote(action === 'stop' ? 'Emergency stop is on. Queued and running work was cancelled.' : 'Automation resumed.'); reload(); }
+    if (action === 'stop' && !confirm('Stop all agents now? Everything that is waiting or running for your organization is cancelled, and no agent can start until you turn them back on.')) return;
+    try { await api(tenant, '/control/' + action, 'POST'); setNote(action === 'stop' ? 'All agents are stopped. Waiting and running work was cancelled.' : 'Agents are on again. Cancelled work does not restart by itself; run it again when you are ready.'); reload(); }
     catch (e) { setNote(e.message); }
   }
   async function cancel(item) {
@@ -73,33 +76,36 @@ export function Monitor() {
   }
 
   return <div className="ax-page">
-    <PageHeader eyebrow="Operate" title="Execution Monitoring" actions={<>
+    <PageHeader eyebrow="Work" title="Activity" actions={<>
       <button type="button" onClick={reload}>Refresh</button>
-      <button type="button" className="ax-danger" onClick={() => control('stop')}>Emergency stop</button>
-      <button type="button" onClick={() => control('resume')}>Resume</button></>}>
-      Every run from every agent, live. Open a run to see each step, or switch to the JSON log for the full record.
+      {canControl && data && (data.automation_stopped
+        ? <button type="button" className="ax-primary" onClick={() => control('resume')}>Turn agents back on</button>
+        : <button type="button" className="ax-danger" onClick={() => control('stop')}>Stop all agents</button>)}</>}>
+      Everything your agents have done or are doing now. Select a line to see each step and its result.
     </PageHeader>
+    {data?.automation_stopped && <p className="erp-error" role="alert">All agents are stopped for your organization. {canControl ? 'Select “Turn agents back on” to continue.' : 'Ask an owner or admin to turn them back on.'}</p>}
     {note && <p className="ax-note" role="status">{note}</p>}
     {error && <p className="erp-error" role="alert">{error}</p>}
     <div className="at-tiles">
       <Tile label="Running now" value={(c.running || 0) + (c.queued || 0)} tone={(c.running || c.queued) ? 'info' : ''} hint="Running or queued" />
-      <Tile label="Needs approval" value={c.needs_approval || 0} tone={c.needs_approval ? 'warn' : ''} href="/control-tower" hint="Approve in Control Tower" />
+      <Tile label="Needs approval" value={c.needs_approval || 0} tone={c.needs_approval ? 'warn' : ''} href="/control-tower" hint="Open Approvals" />
       <Tile label="Succeeded" value={c.succeeded || 0} tone="good" />
       <Tile label="Failed" value={c.failed || 0} tone={c.failed ? 'bad' : ''} />
     </div>
     <section className="ax-panel">
       <div className="ax-filters">
-        <label className="ax-search"><span className="visually-hidden">Find a run</span><input type="search" placeholder="Find a run, agent or system" value={query} onChange={e => setQuery(e.target.value)} /></label>
+        <label className="ax-search"><span className="visually-hidden">Find a run</span><input type="search" placeholder="Search by task, agent or system" value={query} onChange={e => setQuery(e.target.value)} /></label>
         <div className="mk-chips" role="group" aria-label="Status">{FILTERS.map(([k, l]) => <button key={k || 'all'} type="button" aria-pressed={status === k} onClick={() => setStatus(k)}>{l}</button>)}</div>
         <div className="mk-chips" role="group" aria-label="Kind">{KINDS.map(([k, l]) => <button key={k || 'all'} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}</div>
       </div>
-      {!data && !error && <p className="erp-muted">Loading runs…</p>}
-      {data && !items.length && <Empty title="No runs match">Run an agent, approve a plan, or ask an agent to act in a connected system. Its run appears here.</Empty>}
+      {!data && !error && <p className="erp-muted">Loading activity…</p>}
+      {data && !items.length && (data.items.length ? <Empty title="Nothing matches" action={<button type="button" onClick={() => { setStatus(''); setKind(''); setQuery(''); }}>Show everything</button>}>Try another search or filter.</Empty>
+        : <Empty title="Nothing has run yet" action={<a className="ax-link" href="/tasks" data-page>Give an agent a task</a>}>When an agent works, you can follow each step here.</Empty>)}
       <ul className="ax-list ax-runs">
         {items.map(item => <li key={item.kind + item.id} data-open={open === item.kind + item.id}>
           <button type="button" className="ax-run-row" aria-expanded={open === item.kind + item.id} onClick={() => setOpen(open === item.kind + item.id ? '' : item.kind + item.id)}>
-            <span className="ax-run-main"><span className="ax-kind">{item.agent} · {item.source}</span><strong>{item.title}</strong>
-              <small>{when(item.started_at)}{duration(item) && ' · ' + duration(item)}{item.total != null && ` · ${item.posted}/${item.total} posted`}</small></span>
+            <span className="ax-run-main"><span className="ax-kind">{item.agent} · {item.source}</span><strong>{workTitle(item.title, item.agent)}</strong>
+              <small>{when(item.started_at)}{duration(item) && ' · ' + duration(item)}{item.total != null && ` · ${item.posted} of ${item.total} posted`}</small></span>
             <StepTrack steps={item.steps.slice(0, 12)} />
             <Status value={item.status} />
           </button>

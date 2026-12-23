@@ -18,6 +18,7 @@ import {MobileShell} from './mobile.jsx';
 import {AgentHostBanner} from './agenthost.jsx';
 import {AccountBanner, Billing, WorkspaceSettings, OperatorAdmin} from './account-center.jsx';
 import {AssistantPanel} from './assistant.jsx';
+import {ErrorBoundary} from './ui.jsx';
 
 function Navigation() {
   const [route, setRoute] = useState({path: location.pathname, signedIn: false});
@@ -38,10 +39,11 @@ function Navigation() {
     <button type="button" className="icon-button" aria-label="Close menu"
       onClick={() => document.dispatchEvent(new Event('aadhi-close-panels'))}><Icon name="close" /></button>
   </div><nav aria-label="Workspace">
-    {navigationGroups.map(([group, links]) => (
+    {navigationGroups.map(([group, links]) => [group, links.filter(link => (!link[4] || route.signedIn) && !(link[5] && route.signedIn) &&
+      (!link[6] || document.body.dataset.platformAdmin === 'true'))]).filter(([, links]) => links.length).map(([group, links]) => (
       <div className="nav-group" key={group} role="group" aria-label={group}>
         <span className="nav-group-title" aria-hidden="true">{group}</span>
-        {links.filter(link => (!link[4] || route.signedIn) && !(link[5] && route.signedIn) && (!link[6] || document.body.dataset.platformAdmin === 'true')).map(([path, name, icon, routePath = path]) => {
+        {links.map(([path, name, icon, routePath = path]) => {
           const active = routePath === route.path ||
             (routePath === '/agents' && route.path.startsWith('/agents/'));
           return <a key={path} data-page href={path} aria-current={active ? 'page' : undefined}>
@@ -133,21 +135,21 @@ function Studio() {
     const available = catalogue?.supported.has(detailId);
     return <>
       <a data-page className="agent-library-back" href="/agents">← Agent library</a>
-      {failed && <p role="alert">Agent catalogue unavailable. Reload to retry.</p>}
-      {!failed && !catalogue && <p role="status">Loading role…</p>}
-      {catalogue && !agent && <p role="status">Agent role not found.</p>}
+      {failed && <p role="alert">The agent list could not be loaded. Reload the page to try again.</p>}
+      {!failed && !catalogue && <p role="status">Loading agent…</p>}
+      {catalogue && !agent && <p role="status">This agent was not found.</p>}
       {agent && <>
         <div className="studio-intro"><p>{agent.category}</p><h1>{agent.name}</h1></div>
         <section className="agent agent-detail" aria-labelledby="agent-capabilities">
-          <h2 id="agent-capabilities">Execution capability</h2>
+          <h2 id="agent-capabilities">Use this agent</h2>
           {available ? <>
-            <p>Prepare a task draft with this agent selected. Review the plan before queuing or scheduling it.</p>
+            <p>Describe a task for this agent in your own words. You check its plan before anything runs.</p>
             {businessSamples[detailId] && <>
-              <h3>Read-only sample input</h3>
+              <h3>Sample data you can try</h3>
               <pre>{JSON.stringify(businessSamples[detailId], null, 2)}</pre>
             </>}
-            <button className="agent-action" type="button" onClick={() => tryAgent(agent)}>Prepare agent task</button>
-          </> : <p>This role is registered in the catalogue. Execution support is pending.</p>}
+            <button className="agent-action" type="button" onClick={() => tryAgent(agent)}>Give it a task</button>
+          </> : <p>This agent is not available yet.</p>}
         </section>
       </>}
     </>;
@@ -156,17 +158,17 @@ function Studio() {
   return <>
     <div className="studio-reference-header">
       <span className="studio-agent-icon"><Icon name="agent" /></span>
-      <div><h1>Agent Studio</h1><p>Find a specialist for your task, then prepare a run for review.</p></div>
-      <a className="cta" href="/automation" data-page>Start a task</a>
+      <div><h1>Agent library</h1><p>Find a specialist and give it a task. Not sure which one? Describe the task and Aadhi picks for you.</p></div>
+      <a className="cta" href="/tasks" data-page>Describe a task</a>
     </div>
-    <nav className="studio-sections" aria-label="Agent Studio sections">
-      <a data-page href="/agents" aria-current="page"><Icon name="agents" />Agent Library</a>
-      <a data-page href="/automation"><Icon name="schedule" />Workflows</a>
-      <a data-page href="/runs"><Icon name="runs" />Execution &amp; Logs</a>
+    <nav className="studio-sections" aria-label="Agent library sections">
+      <a data-page href="/agents" aria-current="page"><Icon name="agents" />Agents</a>
+      <a data-page href="/tasks"><Icon name="schedule" />Tasks &amp; schedules</a>
+      <a data-page href="/runs"><Icon name="runs" />Activity</a>
     </nav>
     {catalogue && <dl className="studio-counts">
-      <div><dt>Registered roles</dt><dd>{catalogue.agents.length}</dd></div>
-      <div><dt>Available to run</dt><dd>{catalogue.supported.size}</dd></div>
+      <div><dt>Agents</dt><dd>{catalogue.agents.length}</dd></div>
+      <div><dt>Ready to use</dt><dd>{catalogue.supported.size}</dd></div>
       <div><dt>Categories</dt><dd>{categories.length}</dd></div>
     </dl>}
     <div className="studio-toolbar">
@@ -183,9 +185,9 @@ function Studio() {
       <label className="studio-category">Availability
         <select value={availability} onChange={event => setAvailability(event.target.value)}>
           <option value="">All statuses</option>
-          <option value="ready">Available to run</option>
-          <option value="sample">Sample data preview</option>
-          <option value="planned">Planned capability</option>
+          <option value="ready">Ready to use</option>
+          <option value="sample">With sample data</option>
+          <option value="planned">Coming later</option>
         </select>
       </label>
       <div className="studio-view-switch" role="group" aria-label="Agent library layout">
@@ -194,17 +196,17 @@ function Studio() {
       </div>
     </div>
     <div className="studio-library-heading">
-      <h2>Agent Library</h2>
+      <h2>All agents</h2>
       <label>Sort agents
         <select value={sort} onChange={event => setSort(event.target.value)}>
-          <option value="catalogue">Catalogue order</option>
+          <option value="catalogue">Suggested</option>
           <option value="name">Name A–Z</option>
         </select>
       </label>
     </div>
-    <p id="status" role="status">{failed ? 'Catalogue unavailable.' :
-      catalogue ? matches.length + ' of ' + catalogue.agents.length + ' registered roles' : 'Loading catalogue…'}</p>
-    {failed && <button type="button" onClick={() => {setFailed(false);setAttempt(attempt + 1);}}>Retry catalogue</button>}
+    <p id="status" role="status">{failed ? 'The agent list could not be loaded.' :
+      catalogue ? matches.length + ' of ' + catalogue.agents.length + ' agents' : 'Loading agents…'}</p>
+    {failed && <button type="button" onClick={() => {setFailed(false);setAttempt(attempt + 1);}}>Try again</button>}
     {catalogue && !matches.length && <button type="button" onClick={() => {
       setQuery('');
       setCategory('');
@@ -219,12 +221,12 @@ function Studio() {
             <div><h3>{agent.name || agent.id}</h3><small>{agent.category || 'Agent'}</small></div>
           </div>
           {agentDescriptions[agent.id] && <p className="studio-description">{agentDescriptions[agent.id]}</p>}
-          <p className="studio-status" data-state={availabilityOf(agent)}>{businessSamples[agent.id] ? 'Sample data preview · read-only' : available ? 'Available for approved runs' : 'Planned capability'}</p>
+          <p className="studio-status" data-state={availabilityOf(agent)}>{businessSamples[agent.id] ? 'Ready · sample data included' : available ? 'Ready to use' : 'Coming later'}</p>
           <div className="studio-card-actions">
             <a data-page className="agent-detail-link" href={'/agents/' + agent.id}
               aria-label={'View ' + agent.name}>View details</a>
             {available && <button className="agent-action" type="button"
-              aria-label={'Try ' + (agent.name || agent.id)} onClick={() => tryAgent(agent)}>Try in workspace</button>}
+              aria-label={'Try ' + (agent.name || agent.id)} onClick={() => tryAgent(agent)}>Give it a task</button>}
           </div>
         </article>;
       })}
@@ -232,25 +234,28 @@ function Studio() {
   </>;
 }
 
-createRoot(document.getElementById('workspace-sidebar')).render(<Navigation />);
-createRoot(document.getElementById('studio-root')).render(<Studio />);
-createRoot(document.getElementById('erp-root')).render(<ErpAgent />);
-createRoot(document.getElementById('builder-root')).render(<AppBuilder />);
-createRoot(document.getElementById('factory-apps-root')).render(<FactoryApps />);
-createRoot(document.getElementById('marketplace-root')).render(<Marketplace />);
-createRoot(document.getElementById('agent-tower-root')).render(<AgentTower />);
-createRoot(document.getElementById('agent-builder-root')).render(<AgentBuilder />);
-createRoot(document.getElementById('dashboard-root')).render(<Dashboard />);
-createRoot(document.getElementById('monitor-root')).render(<Monitor />);
-createRoot(document.getElementById('tasks-root')).render(<Tasks />);
-createRoot(document.getElementById('actions-root')).render(<AgentActions />);
-createRoot(document.getElementById('ct-approvals-root')).render(<ControlTowerApprovals />);
-createRoot(document.getElementById('bell-root')).render(<NotificationBell />);
-createRoot(document.getElementById('plans-root')).render(<ModelPlans />);
-createRoot(document.getElementById('mobile-root')).render(<MobileShell />);
-createRoot(document.getElementById('agent-host-root')).render(<AgentHostBanner />);
-createRoot(document.getElementById('account-banner-root')).render(<AccountBanner />);
-createRoot(document.getElementById('billing-root')).render(<Billing />);
-createRoot(document.getElementById('security-root')).render(<WorkspaceSettings />);
-createRoot(document.getElementById('admin-root')).render(<OperatorAdmin />);
-createRoot(document.getElementById('assistant-root')).render(<AssistantPanel />);
+const mount = (id, node, quiet = false) =>
+  createRoot(document.getElementById(id)).render(<ErrorBoundary quiet={quiet}>{node}</ErrorBoundary>);
+
+mount('workspace-sidebar', <Navigation />);
+mount('studio-root', <Studio />);
+mount('erp-root', <ErpAgent />);
+mount('builder-root', <AppBuilder />);
+mount('factory-apps-root', <FactoryApps />);
+mount('marketplace-root', <Marketplace />);
+mount('agent-tower-root', <AgentTower />);
+mount('agent-builder-root', <AgentBuilder />);
+mount('dashboard-root', <Dashboard />);
+mount('monitor-root', <Monitor />);
+mount('tasks-root', <Tasks />);
+mount('actions-root', <AgentActions />);
+mount('ct-approvals-root', <ControlTowerApprovals />);
+mount('bell-root', <NotificationBell />, true);
+mount('plans-root', <ModelPlans />);
+mount('mobile-root', <MobileShell />, true);
+mount('agent-host-root', <AgentHostBanner />, true);
+mount('account-banner-root', <AccountBanner />, true);
+mount('billing-root', <Billing />);
+mount('security-root', <WorkspaceSettings />);
+mount('admin-root', <OperatorAdmin />);
+mount('assistant-root', <AssistantPanel />, true);

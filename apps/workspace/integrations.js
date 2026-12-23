@@ -19,7 +19,8 @@ function h(tag, attrs = {}, ...children) {
 const isAdmin = () => ['owner', 'admin'].includes(ctx?.role);
 const tenantPath = path => 'tenants/' + encodeURIComponent(ctx.tenant) + '/' + path;
 const call = (path, method, body) => ctx.api(tenantPath(path), method, body);
-const kindLabel = {mcp: 'MCP server', rest: 'REST / OData', builtin: 'Built-in'};
+const kindLabel = {mcp: 'MCP server', rest: 'Online service', builtin: 'Sample data'};
+const AUTH_CHOICE = {none: 'No sign-in needed', bearer: 'Access token', api_key: 'API key', basic: 'User name and password'};
 function hue(text) { let n = 0; for (const c of text) n = (n * 31 + c.charCodeAt(0)) % 360; return n; }
 function monogram(name) {
  const el = h('span', {class: 'int-logo', 'aria-hidden': 'true'}, name.replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase());
@@ -44,11 +45,11 @@ async function guard(fn, button) {
  finally { if (button) button.disabled = false; }
 }
 function statusPill(connector) {
- if (connector.status === 'disabled') return h('span', {class: 'int-pill', 'data-state': 'off'}, 'Disabled');
+ if (connector.status === 'disabled') return h('span', {class: 'int-pill', 'data-state': 'off'}, 'Turned off');
  const s = connector.last_test?.status;
  if (s === 'ok') return h('span', {class: 'int-pill', 'data-state': 'ok'}, 'Connected');
  if (s) return h('span', {class: 'int-pill', 'data-state': 'warn'}, 'Needs attention');
- return h('span', {class: 'int-pill', 'data-state': 'idle'}, 'Not tested');
+ return h('span', {class: 'int-pill', 'data-state': 'idle'}, 'Not checked');
 }
 
 // ------------------------------------------------------------ directory
@@ -58,7 +59,7 @@ function needs(auth) {
 }
 
 function renderDirectory(container) {
- const search = h('input', {type: 'search', placeholder: 'Search connectors', 'aria-label': 'Search connectors'});
+ const search = h('input', {type: 'search', placeholder: 'Search, for example Zoho or Gmail', 'aria-label': 'Search systems'});
  const categories = ['All', ...new Set(directory.map(t => t.category))];
  let category = 'All';
  const chips = h('div', {class: 'int-chips', role: 'group', 'aria-label': 'Filter by category'});
@@ -74,12 +75,12 @@ function renderDirectory(container) {
     h('div', {class: 'int-card-head'}, monogram(t.name), h('div', {}, h('h3', {}, t.name), h('span', {class: 'int-kind', 'data-kind': t.kind}, kindLabel[t.kind]), ' ', h('span', {class: 'int-category'}, t.category))),
     h('p', {}, t.description),
     h('p', {class: 'int-needs'}, mine.has(t.id) ? '✓ Connected' + (mine.get(t.id) > 1 ? ' (' + mine.get(t.id) + ')' : '') + ' · ' : '',
-     t.kind === 'builtin' ? 'Sandbox data, nothing to enter' : needs(t.auth || [])),
-    t.operations.length ? h('p', {class: 'int-ops'}, t.operations.map(o => o.title + (o.access === 'write' ? ' (write)' : '')).join(' · ')) : null,
+     t.kind === 'builtin' ? 'Sample data, nothing to enter' : needs(t.auth || [])),
+    t.operations.length ? h('p', {class: 'int-ops'}, t.operations.map(o => o.title + (o.access === 'write' ? ' (makes changes)' : '')).join(' · ')) : null,
     h('div', {class: 'int-actions'},
      isAdmin() ? h('button', {type: 'button', class: 'int-primary', onclick: () => openConfigure(t)}, mine.has(t.id) ? 'Connect another' : 'Connect') : h('span', {class: 'int-muted'}, 'An owner or admin can connect this'),
      t.docs_url ? h('a', {href: t.docs_url, target: '_blank', rel: 'noopener noreferrer'}, 'Docs') : null))));
-  if (!grid.children.length) grid.append(h('p', {class: 'int-muted'}, 'No connectors match your search.'));
+  if (!grid.children.length) grid.append(h('p', {class: 'int-muted'}, 'Nothing matches your search. Any web app with a sign-in can be connected: ', h('a', {href: '/actions', 'data-page': ''}, 'connect it by its web address'), '.'));
  }
  for (const name of categories) {
   const chip = h('button', {type: 'button', 'aria-pressed': String(name === category)}, name);
@@ -95,27 +96,35 @@ function openConfigure(template, existing = null) {
  const dialog = $('int-dialog');
  const editable = template.base_url_editable;
  const form = h('form', {method: 'dialog', class: 'int-form'});
- const auth = h('select', {name: 'auth_type'}, template.auth.map(a => h('option', {value: a}, {none: 'No authentication', bearer: 'Bearer token', api_key: 'API key header', basic: 'Basic (username:password)'}[a])));
+ const auth = h('select', {name: 'auth_type'}, template.auth.map(a => h('option', {value: a}, AUTH_CHOICE[a])));
  if (existing) auth.value = existing.auth_type;
  const header = h('input', {name: 'auth_header', maxlength: '64', value: existing?.auth_header || template.auth_header || 'X-API-Key'});
- const headerRow = h('label', {}, 'API key header', header);
- const secret = h('input', {name: 'secret', type: 'password', autocomplete: 'off', maxlength: '8192', placeholder: existing?.has_secret ? 'Leave blank to keep the stored credential' : ''});
- const secretRow = h('label', {}, 'Credential', secret, template.auth_hint ? h('span', {class: 'field-hint'}, template.auth_hint) : null);
- const sync = () => { headerRow.hidden = auth.value !== 'api_key'; secretRow.hidden = auth.value === 'none'; };
+ const headerRow = h('label', {}, 'API key header name', header, h('span', {class: 'field-hint'}, 'Keep this unless the service tells you to use another name.'));
+ const secret = h('input', {name: 'secret', type: 'password', autocomplete: 'off', maxlength: '8192', placeholder: existing?.has_secret ? 'Leave blank to keep the saved one' : ''});
+ const secretName = h('span', {}, 'Access token');
+ const secretRow = h('label', {}, secretName, secret, template.auth_hint ? h('span', {class: 'field-hint'}, template.auth_hint) : null);
+ // A user name and password are two boxes here; the server stores them together as one credential.
+ const user = h('input', {name: 'username', type: 'text', autocomplete: 'off', maxlength: '254', placeholder: existing?.has_secret ? 'Leave blank to keep the saved sign-in' : ''});
+ const userRow = h('label', {}, 'User name or email', user);
+ const sync = () => {
+  headerRow.hidden = auth.value !== 'api_key'; secretRow.hidden = auth.value === 'none'; userRow.hidden = auth.value !== 'basic';
+  secretName.textContent = {api_key: 'API key', basic: 'Password'}[auth.value] || 'Access token';
+ };
  auth.addEventListener('change', sync);
  const error = h('p', {class: 'int-error', role: 'alert'});
- const save = h('button', {type: 'submit', class: 'int-primary'}, existing ? 'Save changes' : 'Connect and test');
+ const save = h('button', {type: 'submit', class: 'int-primary'}, existing ? 'Save changes' : 'Connect');
  form.append(
   h('div', {class: 'int-dialog-head'}, monogram(template.name), h('div', {}, h('h2', {}, existing ? 'Edit ' + existing.name : 'Connect ' + template.name), h('p', {class: 'int-muted'}, template.description))),
-  h('label', {}, 'Display name', h('input', {name: 'name', required: true, maxlength: '80', value: existing?.name || template.name})),
-  template.kind === 'builtin' ? h('p', {class: 'int-note'}, 'Sandbox data, no credentials needed. Write tools stay off until you enable them.') :
-   h('label', {}, template.kind === 'mcp' ? 'MCP server URL (Streamable HTTP)' : 'Base URL',
+  h('label', {}, 'Name', h('input', {name: 'name', required: true, maxlength: '80', value: existing?.name || template.name})),
+  template.kind === 'builtin' ? h('p', {class: 'int-note'}, 'This is a made-up company to practise with. Nothing to enter, and nothing of yours is used.') :
+   h('label', {}, template.kind === 'mcp' ? 'MCP server address' : 'Web address',
     h('input', {name: 'base_url', type: 'url', required: true, maxlength: '2048', value: existing?.base_url || template.base_url, readonly: !editable || null}),
-    editable ? h('span', {class: 'field-hint'}, 'HTTPS on port 443. Private and internal addresses are blocked; use the AADHI gateway for systems inside your network.') : null),
-  template.kind === 'builtin' ? null : h('label', {}, 'Authentication', auth),
+    editable && !(template.base_url || '').startsWith('smtp') ? h('span', {class: 'field-hint'}, 'Starts with https://. It must be reachable from the internet; addresses that only work inside your office are blocked.') : null),
+  template.kind === 'builtin' || template.auth.length < 2 ? null : h('label', {}, 'How do you sign in to it?', auth),
   template.kind === 'builtin' ? null : headerRow,
+  template.kind === 'builtin' ? null : userRow,
   template.kind === 'builtin' ? null : secretRow,
-  h('label', {}, 'Rate limit (calls per minute)', h('input', {name: 'rate_limit', type: 'number', min: '1', max: '600', value: String(existing?.rate_limit || 60)})),
+  h('details', {class: 'int-advanced'}, h('summary', {}, 'Advanced'), h('label', {}, 'Most requests per minute', h('input', {name: 'rate_limit', type: 'number', min: '1', max: '600', value: String(existing?.rate_limit || 60)}))),
   error,
   h('div', {class: 'int-actions'}, save, h('button', {type: 'button', class: 'int-secondary', onclick: () => dialog.close()}, 'Cancel')));
  sync();
@@ -125,9 +134,12 @@ function openConfigure(template, existing = null) {
   const data = Object.fromEntries(new FormData(form));
   const body = {name: data.name, rate_limit: Number(data.rate_limit) || 60};
   if (template.kind !== 'builtin') {
-   body.base_url = data.base_url; body.auth_type = data.auth_type;
-   if (data.auth_type === 'api_key') body.auth_header = data.auth_header;
-   if (data.secret) body.secret = data.secret;
+   body.base_url = data.base_url; body.auth_type = auth.value;
+   if (auth.value === 'api_key') body.auth_header = data.auth_header;
+   if (auth.value === 'basic') {
+    if (Boolean(data.username) !== Boolean(data.secret)) { error.textContent = 'Enter both the user name and the password.'; return; }
+    if (data.username) body.secret = data.username + ':' + data.secret;
+   } else if (data.secret) body.secret = data.secret;
   }
   save.disabled = true; save.textContent = 'Connecting…';
   try {
@@ -138,7 +150,7 @@ function openConfigure(template, existing = null) {
    view = 'connected';
    await render();
   } catch (e) { error.textContent = e.message; }
-  finally { save.disabled = false; save.textContent = existing ? 'Save changes' : 'Connect and test'; }
+  finally { save.disabled = false; save.textContent = existing ? 'Save changes' : 'Connect'; }
  });
  dialog.replaceChildren(form);
  dialog.showModal();
@@ -155,13 +167,35 @@ function exampleArguments(schema) {
  return out;
 }
 
+// Plain form fields for a tool whose inputs are all simple values; null when it needs lists or nested data.
+function simpleFields(schema) {
+ const entries = Object.entries(schema?.properties || {});
+ if (entries.some(([, spec]) => !spec.enum && !['string', 'integer', 'number', 'boolean'].includes(spec.type))) return null;
+ return entries.map(([name, spec]) => {
+  const required = (schema.required || []).includes(name);
+  const label = (spec.title || name.replaceAll('_', ' ')).replace(/^./, c => c.toUpperCase());
+  const choices = spec.enum ? spec.enum : spec.type === 'boolean' ? [true, false] : null;
+  const text = value => value === true ? 'Yes' : value === false ? 'No' : String(value);
+  const input = choices
+   ? h('select', {}, required ? null : h('option', {value: ''}, 'Any'), choices.map((value, i) => h('option', {value: String(i)}, text(value))))
+   : h('input', {type: spec.type === 'string' ? 'text' : 'number', step: spec.type === 'number' ? 'any' : null, min: spec.minimum, max: spec.maximum});
+  const read = () => input.value.trim() === '' ? undefined : choices ? choices[Number(input.value)] : spec.type === 'string' ? input.value : Number(input.value);
+  return {name, label, required, read, row: h('label', {}, label + (required ? '' : ' (optional)'), input, spec.description ? h('span', {class: 'field-hint'}, spec.description) : null)};
+ });
+}
+
 function toolRunner(connector, tool) {
- const args = h('textarea', {rows: '4', spellcheck: 'false', 'aria-label': 'Arguments for ' + tool.name}, JSON.stringify(exampleArguments(tool.input_schema), null, 1));
+ const fields = simpleFields(tool.input_schema);
+ const args = fields ? null : h('textarea', {rows: '4', spellcheck: 'false', 'aria-label': 'Details for ' + tool.name}, JSON.stringify(exampleArguments(tool.input_schema), null, 1));
  const output = h('pre', {class: 'int-output', tabindex: '0', hidden: true});
- const run = h('button', {type: 'button', class: 'int-primary'}, 'Run tool');
+ const run = h('button', {type: 'button', class: 'int-primary'}, tool.access === 'write' ? 'Run (this makes a real change)' : 'Run');
  run.addEventListener('click', () => guard(async () => {
   let parsed;
-  try { parsed = JSON.parse(args.value || '{}'); } catch { throw Error('Arguments must be valid JSON'); }
+  if (fields) {
+   const missing = fields.find(f => f.required && f.read() === undefined);
+   if (missing) { output.hidden = false; output.dataset.error = 'true'; output.textContent = 'Fill in “' + missing.label + '” first.'; return; }
+   parsed = Object.fromEntries(fields.map(f => [f.name, f.read()]).filter(([, value]) => value !== undefined));
+  } else try { parsed = JSON.parse(args.value || '{}'); } catch { throw Error('The details are not valid JSON. Check the brackets and quotes.'); }
   output.hidden = false; output.textContent = 'Running…';
   try {
    const result = await call('connectors/' + connector.id + '/tools/' + encodeURIComponent(tool.name) + '/call', 'POST', {arguments: parsed});
@@ -169,13 +203,13 @@ function toolRunner(connector, tool) {
    output.textContent = result.structured ? JSON.stringify(result.structured, null, 2) : result.content.map(c => c.text ?? JSON.stringify(c)).join('\n');
   } catch (e) { output.dataset.error = 'true'; output.textContent = e.message; }
  }, run));
- return h('div', {class: 'int-runner'}, h('label', {}, 'Arguments (JSON)', args), run, output);
+ return h('div', {class: 'int-runner'}, fields ? fields.map(f => f.row) : h('label', {}, 'Details (JSON)', args), run, output);
 }
 
 async function toolPanel(connector, panel) {
  const detail = await call('connectors/' + connector.id);
  if (!detail.tools.length) {
-  panel.replaceChildren(h('p', {class: 'int-muted'}, connector.kind === 'mcp' ? 'No tools discovered yet. Run a connection test to discover tools.' : 'No tools.'));
+  panel.replaceChildren(h('p', {class: 'int-muted'}, connector.kind === 'mcp' ? 'Nothing found yet. Select Check connection to look again.' : 'Nothing to show.'));
   return;
  }
  const rows = detail.tools.map(tool => {
@@ -183,7 +217,7 @@ async function toolPanel(connector, panel) {
   toggle.checked = tool.enabled;
   toggle.addEventListener('change', () => guard(async () => {
    await call('connectors/' + connector.id + '/tools/' + encodeURIComponent(tool.name), 'PUT', {enabled: toggle.checked});
-   say((toggle.checked ? 'Enabled ' : 'Disabled ') + tool.name, 'ok');
+   say((toggle.checked ? 'Allowed: ' : 'Turned off: ') + (tool.title || tool.name), 'ok');
   }, toggle));
   const tryBox = h('div', {hidden: true});
   const tryButton = h('button', {type: 'button', class: 'int-secondary', disabled: !tool.enabled || (tool.access === 'write' && !isAdmin()) || null}, 'Try');
@@ -192,25 +226,25 @@ async function toolPanel(connector, panel) {
   return h('li', {class: 'int-tool'},
    h('div', {class: 'int-tool-row'},
     h('label', {class: 'int-switch'}, toggle, h('span', {class: 'int-switch-track', 'aria-hidden': 'true'})),
-    h('div', {class: 'int-tool-text'}, h('strong', {}, tool.title || tool.name), ' ', h('span', {class: 'int-access', 'data-access': tool.access}, tool.access === 'write' ? 'Write' : 'Read'), h('p', {}, tool.description || tool.name)),
+    h('div', {class: 'int-tool-text'}, h('strong', {}, tool.title || tool.name), ' ', h('span', {class: 'int-access', 'data-access': tool.access}, tool.access === 'write' ? 'Makes changes' : 'Only reads'), h('p', {}, tool.description || tool.name)),
     tryButton),
    tryBox);
  });
- panel.replaceChildren(h('p', {class: 'int-muted'}, 'Read tools are on by default. Write tools stay off until an owner or admin enables them, and only owners and admins can run them.'), h('ul', {class: 'int-tools'}, rows));
+ panel.replaceChildren(h('p', {class: 'int-muted'}, 'Choose what agents may do here. Looking things up is allowed from the start. Anything that makes changes stays off until an owner or admin turns it on.'), h('ul', {class: 'int-tools'}, rows));
 }
 
 function renderConnected(container, connectors) {
  if (!connectors.length) {
   container.replaceChildren(h('div', {class: 'int-empty'},
    h('h2', {}, 'Connect your first system'),
-   h('p', {}, 'Bring ERP, CRM, IT service and MCP tools into AADHI. Agents and AI clients use them under your organization\'s permissions.'),
+   h('p', {}, 'Pick the software you use, sign in once, and your agents can work with it. Want to look around first? Use the sample company.'),
    isAdmin() ? h('div', {class: 'int-actions'},
-    h('button', {type: 'button', class: 'int-primary', onclick: () => openConfigure(directory.find(t => t.id === 'sample_erp'))}, 'Add the sandbox ERP'),
-    h('button', {type: 'button', class: 'int-secondary', onclick: () => { view = 'directory'; render(); }}, 'Browse directory')) : h('p', {class: 'int-muted'}, 'Ask an owner or admin to connect systems.')));
+    h('button', {type: 'button', class: 'int-secondary', onclick: () => openConfigure(directory.find(t => t.id === 'sample_erp'))}, 'Try with sample data'),
+    h('button', {type: 'button', class: 'int-primary', onclick: () => { view = 'directory'; render(); }}, 'Choose your system')) : h('p', {class: 'int-muted'}, 'Ask an owner or admin to connect systems.')));
   return;
  }
  const failing = connectors.filter(c => c.status === 'active' && c.last_test.status && c.last_test.status !== 'ok');
- const testAll = h('button', {type: 'button', class: 'int-secondary'}, 'Test all connections');
+ const testAll = h('button', {type: 'button', class: 'int-secondary'}, 'Check all connections');
  testAll.addEventListener('click', () => guard(async () => {
   testAll.textContent = 'Testing…';
   let ok = 0, bad = [];
@@ -222,25 +256,25 @@ function renderConnected(container, connectors) {
   await render();
  }, testAll));
  const head = h('div', {class: 'int-toolbar int-health'},
-  h('p', {class: failing.length ? 'int-attention' : 'int-muted'}, failing.length ? failing.length + ' connection' + (failing.length === 1 ? ' needs' : 's need') + ' attention: ' + failing.map(c => c.name).join(', ') : 'Credentials are stored encrypted. Write tools stay off until an owner or admin enables them.'),
+  h('p', {class: failing.length ? 'int-attention' : 'int-muted'}, failing.length ? failing.length + ' connection' + (failing.length === 1 ? ' needs' : 's need') + ' attention: ' + failing.map(c => c.name).join(', ') : 'Your passwords and keys are stored encrypted.'),
   isAdmin() ? testAll : null);
  container.replaceChildren(head, h('div', {class: 'int-grid'}, connectors.map(connector => {
   const template = directory.find(t => t.id === connector.template) || {name: connector.name, auth: [connector.auth_type], kind: connector.kind};
   const panel = h('div', {class: 'int-tool-panel', hidden: true});
-  const toolsButton = h('button', {type: 'button', class: 'int-secondary', 'aria-expanded': 'false'}, 'Tools (' + connector.enabled_tool_count + '/' + connector.tool_count + ')');
+  const toolsButton = h('button', {type: 'button', class: 'int-secondary', 'aria-expanded': 'false'}, 'What agents can do (' + connector.enabled_tool_count + ' of ' + connector.tool_count + ' on)');
   toolsButton.addEventListener('click', () => guard(async () => {
    const open = panel.hidden;
    panel.hidden = !open; toolsButton.setAttribute('aria-expanded', String(open));
    if (open) { panel.replaceChildren(h('p', {class: 'int-muted'}, 'Loading tools…')); await toolPanel(connector, panel); }
   }, toolsButton));
-  const test = h('button', {type: 'button', class: 'int-secondary'}, 'Test');
+  const test = h('button', {type: 'button', class: 'int-secondary'}, 'Check connection');
   test.addEventListener('click', () => guard(async () => {
    test.textContent = 'Testing…';
    const result = await call('connectors/' + connector.id + '/test', 'POST');
    say(result.name + ': ' + result.last_test.message, result.last_test.status === 'ok' ? 'ok' : 'error');
    await render();
   }, test));
-  const toggle = h('button', {type: 'button', class: 'int-secondary'}, connector.status === 'active' ? 'Disable' : 'Enable');
+  const toggle = h('button', {type: 'button', class: 'int-secondary'}, connector.status === 'active' ? 'Turn off' : 'Turn on');
   toggle.addEventListener('click', () => guard(async () => {
    await call('connectors/' + connector.id, 'PATCH', {status: connector.status === 'active' ? 'disabled' : 'active'});
    await render();
@@ -255,10 +289,10 @@ function renderConnected(container, connectors) {
   return h('article', {class: 'int-card int-connected'},
    h('div', {class: 'int-card-head'}, monogram(connector.name), h('div', {}, h('h3', {}, connector.name), h('span', {class: 'int-kind', 'data-kind': connector.kind}, kindLabel[connector.kind]), ' ', statusPill(connector))),
    h('dl', {class: 'int-facts'},
-    h('div', {}, h('dt', {}, 'Endpoint'), h('dd', {}, connector.base_url)),
+    h('div', {}, h('dt', {}, 'Address'), h('dd', {}, connector.base_url)),
     connector.server_info?.name ? h('div', {}, h('dt', {}, 'Server'), h('dd', {}, connector.server_info.name + ' ' + (connector.server_info.version || '') + ' · MCP ' + connector.server_info.protocol)) : null,
-    h('div', {}, h('dt', {}, 'Auth'), h('dd', {}, connector.auth_type === 'none' ? 'None' : connector.auth_type + (connector.has_secret ? ' · stored encrypted' : ''))),
-    h('div', {}, h('dt', {}, 'Last test'), h('dd', {}, connector.last_test.message ? connector.last_test.message + ' · ' + when(connector.last_test.at) : 'Not tested yet'))),
+    h('div', {}, h('dt', {}, 'Sign-in'), h('dd', {}, (AUTH_CHOICE[connector.auth_type] || connector.auth_type) + (connector.has_secret ? ' · stored encrypted' : ''))),
+    h('div', {}, h('dt', {}, 'Last check'), h('dd', {}, connector.last_test.message ? connector.last_test.message + ' · ' + when(connector.last_test.at) : 'Not checked yet'))),
    h('div', {class: 'int-actions'}, toolsButton, isAdmin() ? [test, h('button', {type: 'button', class: 'int-secondary', onclick: () => openConfigure(template, connector)}, 'Edit'), toggle, remove] : null),
    panel);
  })));
@@ -302,7 +336,7 @@ function renderClients(container, tokens) {
  drawSnippet();
 
  const form = h('form', {class: 'int-inline-form'},
-  h('label', {}, 'Token name', h('input', {name: 'name', required: true, maxlength: '80', placeholder: 'Claude Desktop on my laptop'})),
+  h('label', {}, 'Which app is it for?', h('input', {name: 'name', required: true, maxlength: '80', placeholder: 'Claude Desktop on my laptop'})),
   h('label', {}, 'Access', h('select', {name: 'scope'}, h('option', {value: 'read'}, 'Read only'), h('option', {value: 'write'}, 'Read and write'))),
   h('label', {}, 'Expires', h('select', {name: 'days'}, h('option', {value: '30'}, '30 days'), h('option', {value: '90', selected: true}, '90 days'), h('option', {value: '365'}, '1 year'))),
   h('button', {class: 'int-primary'}, 'Create token'));
@@ -317,7 +351,7 @@ function renderClients(container, tokens) {
  });
  const reveal = lastToken ? h('div', {class: 'int-token-once', role: 'status'},
   h('strong', {}, 'New token for ' + lastToken.name), h('code', {}, lastToken.token), copyButton(() => lastToken.token, 'Copy token'),
-  h('p', {class: 'int-muted'}, 'Store it in your AI client now. AADHI keeps only a hash.')) : null;
+  h('p', {class: 'int-muted'}, 'Store it in your AI client now. For your safety it cannot be shown again.')) : null;
 
  const rows = tokens.map(token => {
   const revoke = h('button', {type: 'button', class: 'int-danger', disabled: !token.active || null}, token.active ? 'Revoke' : (token.revoked_at ? 'Revoked' : 'Expired'));
@@ -333,22 +367,22 @@ function renderClients(container, tokens) {
 
  container.replaceChildren(
   h('section', {class: 'int-module'},
-   h('h2', {}, 'Use AADHI from any AI client'),
-   h('p', {}, 'AADHI is an MCP server. Claude, Cursor, VS Code and OpenAI or Anthropic API agents can search agents, draft tasks and plans, read run results, and use your connected systems, all under your permissions. Plans still need approval here before anything runs.'),
-   h('div', {class: 'int-endpoint'}, h('span', {}, 'MCP endpoint'), h('code', {}, endpoint), copyButton(() => endpoint, 'Copy URL')),
-   h('ul', {class: 'int-capabilities'}, serverInfo.tools.map(t => h('li', {}, h('strong', {}, t.title), ' ', h('span', {class: 'int-access', 'data-access': t.scope}, t.scope === 'write' ? 'Write' : 'Read'))))),
-  h('section', {class: 'int-module'}, h('h2', {}, 'Access tokens'), form, reveal,
+   h('h2', {}, 'Use Aadhi from Claude, Cursor and other AI apps'),
+   h('p', {}, 'Already use another AI app? Let it start tasks, read results and use your connected systems through Aadhi. It can only do what you can do, and work still needs approval here. Three steps: 1. Create an access token. 2. Pick your app under “Set up your app” and copy the text. 3. Paste it into that app.'),
+   h('div', {class: 'int-endpoint'}, h('span', {}, 'Address (MCP)'), h('code', {}, endpoint), copyButton(() => endpoint, 'Copy URL')),
+   h('ul', {class: 'int-capabilities'}, serverInfo.tools.map(t => h('li', {}, h('strong', {}, t.title), ' ', h('span', {class: 'int-access', 'data-access': t.scope}, t.scope === 'write' ? 'Makes changes' : 'Only reads'))))),
+  h('section', {class: 'int-module'}, h('h2', {}, 'Create an access token'), h('p', {class: 'int-muted'}, 'A token is like a password for one app. Create a separate one for each app so you can remove it later.'), form, reveal,
    tokens.length ? h('div', {class: 'int-table-wrap'}, h('table', {class: 'int-table'}, h('thead', {}, h('tr', {}, ['Token', 'Access', 'Owner', 'Last used', 'Expires', ''].map(x => h('th', {scope: 'col'}, x)))), h('tbody', {}, rows))) : h('p', {class: 'int-muted'}, 'No tokens yet.')),
-  h('section', {class: 'int-module'}, h('h2', {}, 'Client setup'), tabs, h('div', {class: 'int-code-wrap'}, snippetBox, copyButton(() => snippetBox.textContent)),
-   h('p', {class: 'int-muted'}, 'Claude.ai and ChatGPT web connectors sign in with OAuth, which AADHI does not offer yet. Use Claude Code, Claude Desktop, Cursor, VS Code or the APIs above with a token.')));
+  h('section', {class: 'int-module'}, h('h2', {}, 'Set up your app'), tabs, h('div', {class: 'int-code-wrap'}, snippetBox, copyButton(() => snippetBox.textContent)),
+   h('p', {class: 'int-muted'}, 'Claude.ai and ChatGPT web connectors need a sign-in method Aadhi does not offer yet. Use Claude Code, Claude Desktop, Cursor, VS Code or the APIs above with a token.')));
 }
 
 function renderActivity(container, audit) {
- if (!audit) { container.replaceChildren(h('p', {class: 'int-muted'}, 'Only owners and admins can view integration activity.')); return; }
- if (!audit.length) { container.replaceChildren(h('p', {class: 'int-muted'}, 'No integration activity yet.')); return; }
+ if (!audit) { container.replaceChildren(h('p', {class: 'int-muted'}, 'Only owners and admins can see this.')); return; }
+ if (!audit.length) { container.replaceChildren(h('p', {class: 'int-muted'}, 'Nothing yet. When an agent uses a connected system, it is listed here.')); return; }
  container.replaceChildren(h('div', {class: 'int-table-wrap'}, h('table', {class: 'int-table'},
-  h('thead', {}, h('tr', {}, ['Time', 'Actor', 'Channel', 'Action', 'Connector', 'Tool', 'Outcome', 'Detail'].map(x => h('th', {scope: 'col'}, x)))),
-  h('tbody', {}, audit.map(a => h('tr', {}, h('td', {}, when(a.occurred_at)), h('td', {}, a.actor || ''), h('td', {}, a.channel === 'mcp' ? 'AI client (MCP)' : 'Workspace'),
+  h('thead', {}, h('tr', {}, ['Time', 'Who', 'From', 'What', 'System', 'Action', 'Result', 'Detail'].map(x => h('th', {scope: 'col'}, x)))),
+  h('tbody', {}, audit.map(a => h('tr', {}, h('td', {}, when(a.occurred_at)), h('td', {}, a.actor || ''), h('td', {}, a.channel === 'mcp' ? 'AI app' : 'Aadhi'),
    h('td', {}, a.action), h('td', {}, a.connector_name || '—'), h('td', {}, a.tool || '—'), h('td', {}, h('span', {class: 'int-pill', 'data-state': a.outcome === 'ok' ? 'ok' : a.outcome === 'denied' ? 'off' : 'warn'}, a.outcome)),
    h('td', {}, (a.detail || '') + (a.duration_ms != null ? ' (' + a.duration_ms + ' ms)' : ''))))))));
 }
@@ -371,9 +405,9 @@ async function render() {
  const callsToday = (audit || []).filter(a => a.action === 'tool.call' && Math.floor(a.occurred_at / 86400) === today).length;
  $('int-metrics').replaceChildren(
   ...[['Connected systems', connectors.filter(c => c.status === 'active').length],
-      ['Tools enabled', connectors.reduce((n, c) => n + (c.status === 'active' ? c.enabled_tool_count : 0), 0)],
-      ['Active AI client tokens', tokens.filter(t => t.active).length],
-      ['Tool calls today', audit ? callsToday : '—']].map(([label, value]) => h('article', {}, h('strong', {}, String(value)), h('p', {}, label))));
+      ['Things agents can do', connectors.reduce((n, c) => n + (c.status === 'active' ? c.enabled_tool_count : 0), 0)],
+      ['Linked AI apps', tokens.filter(t => t.active).length],
+      ['Times used today', audit ? callsToday : '—']].map(([label, value]) => h('article', {}, h('strong', {}, String(value)), h('p', {}, label))));
  for (const tab of document.querySelectorAll('[data-int-view]')) tab.setAttribute('aria-selected', String(tab.dataset.intView === view));
  const body = $('int-body');
  if (view === 'directory') renderDirectory(body);
@@ -394,14 +428,14 @@ function mount() {
  const root = $('integrations-content');
  if (!root || root.dataset.mounted) return;
  root.dataset.mounted = 'true';
- const tabs = [['connected', 'Connected'], ['directory', 'Directory'], ['clients', 'AI clients (MCP)'], ['activity', 'Activity']];
+ const tabs = [['connected', 'Connected'], ['directory', 'Add a system'], ['clients', 'Link AI apps (MCP)'], ['activity', 'History']];
  root.append(
   h('div', {class: 'control-metrics int-metrics', id: 'int-metrics'}),
   h('div', {class: 'int-tabs', role: 'tablist', 'aria-label': 'Integrations sections'},
    tabs.map(([id, label]) => h('button', {type: 'button', role: 'tab', 'data-int-view': id, onclick: () => { view = id; say(''); guard(render); }}, label))),
   h('p', {id: 'int-status', role: 'status', class: 'int-status'}),
   h('div', {id: 'int-body'}),
-  h('dialog', {id: 'int-dialog', class: 'int-dialog', 'aria-label': 'Configure connector'}));
+  h('dialog', {id: 'int-dialog', class: 'int-dialog', 'aria-label': 'Connection details'}));
 }
 
 document.addEventListener('aadhi-tenant', ({detail}) => {

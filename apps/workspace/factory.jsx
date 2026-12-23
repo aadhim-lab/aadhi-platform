@@ -40,14 +40,14 @@ export function FactoryApps() {
 
   return <section className="factory-apps" aria-labelledby="factory-apps-title">
     <div className="factory-apps-head">
-      <div><h2 id="factory-apps-title">Your applications</h2>
-        <p>Every app your organization has built. Open one to change and republish it, reuse it as the starting point for a new app, or take the code.</p></div>
-      <label className="ax-search"><span className="visually-hidden">Search applications</span>
-        <input type="search" placeholder="Search applications" value={query} onChange={e => setQuery(e.target.value)} /></label>
+      <div><h2 id="factory-apps-title">Your apps</h2>
+        <p>Open an app to change it, copy it to start a new one, or download its code.</p></div>
+      <label className="ax-search"><span className="visually-hidden">Search apps</span>
+        <input type="search" placeholder="Search apps" value={query} onChange={e => setQuery(e.target.value)} /></label>
     </div>
     {message && <p className="erp-error" role="alert">{message}</p>}
-    {!apps.data ? <p className="erp-muted">Loading applications…</p> : !list.length
-      ? <Empty title={query ? 'No applications match' : 'No applications yet'}>Create one in App Builder; it appears here ready to reuse.</Empty>
+    {!apps.data ? <p className="erp-muted">Loading apps…</p> : !list.length
+      ? <Empty title={query ? 'No applications match' : 'No apps yet'} action={!query && <a className="ax-primary ax-button" href="/builder" data-page>Create your first app</a>}>{query ? 'Try another search.' : 'Describe the app you need and Aadhi builds it.'}</Empty>
       : <ul className="builder-apps">{list.map(a => {
         const live = a.sites.find(s => s.status === 'live');
         const built = a.versions.length > 0;

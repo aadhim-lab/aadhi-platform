@@ -152,7 +152,7 @@ def _action_agents(uid, tenant):
         row = rows.setdefault(a["agent"], {
             "id": "systems:" + a["agent"], "name": a["agent_name"] + " · in your systems", "category": "Connected systems",
             "executable": True, "health": "ready", "built": True,
-            "package": {"id": "agent-actions", "name": "Agents in your systems", "route": "/actions", "installed": True},
+            "package": {"id": "agent-actions", "name": "Give an agent work", "route": "/actions", "installed": True},
             "plans": 0, "awaiting_approval": 0, "rejected": 0,
             "runs": {"queued": 0, "running": 0, "succeeded": 0, "failed": 0, "cancelled": 0},
             "success_rate": None, "last_activity": None, "last_task": None, "last_run_id": None, "last_error": None})

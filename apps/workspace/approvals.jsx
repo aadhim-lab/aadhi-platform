@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
-import {api, Empty, toMs, useRoute, useSession, useTenantData, when} from './ui.jsx';
+import {api, Empty, toMs, useRoute, useSession, useTenantData, when, workTitle} from './ui.jsx';
 
-const KIND = {plan: 'Plan', agent_run: 'Built agent', action: 'Connected system'};
+const KIND = {plan: 'Plan', agent_run: 'Your agent', action: 'Connected system'};
 
 /** One approval inbox for every agent: plans, built-agent runs and actions in connected systems. */
 export function ApprovalsInbox({limit, compact, active = true, onChange}) {
@@ -18,7 +18,7 @@ export function ApprovalsInbox({limit, compact, active = true, onChange}) {
     setBusy(item.kind + item.id); setMessage('');
     try {
       await api(tenant, `/approvals/${item.kind}/${encodeURIComponent(item.id)}`, 'POST', {approve});
-      setMessage(`${approve ? 'Approved' : 'Rejected'}: ${item.title}` + (approve && item.kind === 'action' ? '. The agent is posting the records now.' : approve && item.runs_on_approval ? '. It is running now; you will be notified when it finishes.' : ''));
+      setMessage(`${approve ? 'Approved' : 'Rejected'}: ${workTitle(item.title, item.agent)}` + (approve && item.kind === 'action' ? '. The agent is posting the records now.' : approve && item.runs_on_approval ? '. It is running now; you will be notified when it finishes.' : ''));
       await reload(); onChange?.();
     } catch (e) { setMessage(e.message); }
     finally { setBusy(''); }
@@ -34,7 +34,7 @@ export function ApprovalsInbox({limit, compact, active = true, onChange}) {
       {items.map(item => <li key={item.kind + item.id} className="ax-approval">
         <div className="ax-approval-main">
           <span className="ax-kind">{item.agent} · {KIND[item.kind]}</span>
-          <strong>{item.title}</strong>
+          <strong>{workTitle(item.title, item.agent)}</strong>
           <small>{item.summary} · {item.source} · {when(toMs(item.created_at))}</small>
           {!compact && item.records && <>
             <button type="button" className="ax-link" aria-expanded={open === item.id} onClick={() => setOpen(open === item.id ? '' : item.id)}>
@@ -62,8 +62,8 @@ export function ControlTowerApprovals() {
   const {ready} = useSession();
   if (!ready) return null;
   return <section className="ax-panel ax-ct-approvals" aria-labelledby="ct-approvals">
-    <div className="ax-panel-head"><h2 id="ct-approvals">Approvals from every agent</h2>
-      <p>ERP Agent, App Builder, built agents, tasks and agents acting in your connected systems.</p></div>
+    <div className="ax-panel-head"><p className="ax-eyebrow">Control Tower</p><h1 id="ct-approvals">Approvals</h1>
+      <p>Everything your agents want to do that needs a yes from you. Open an item to check it, then approve or reject it. Nothing happens until you do.</p></div>
     <ApprovalsInbox />
   </section>;
 }

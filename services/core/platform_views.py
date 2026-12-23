@@ -35,6 +35,7 @@ def activity(uid, tenant, names, limit=60):
     items = []
     with connection() as db:
         require_membership(db, uid, tenant)
+        stopped = bool(agent_builder._stopped(db, tenant))
         rows = db.execute("""SELECT q.id,q.status,q.step,q.error,q.body,q.available_at,q.enqueued_at,q.finished_at,q.attempts,
                                     j.description,j.source,j.created_at AS job_created
                              FROM execution_queue q JOIN plans p ON p.id=q.plan_id AND p.tenant_id=q.tenant_id
@@ -73,8 +74,8 @@ def activity(uid, tenant, names, limit=60):
         status = {"awaiting_approval": "needs_approval", "no_action": "succeeded", "completed": "succeeded", "approved": "succeeded",
                   "rejected": "cancelled", "cancelled": "cancelled"}.get(run["status"], run["status"])
         items.append({"kind": "agent_run", "id": run["id"], "title": run["summary"][:140], "source": "Agent Builder",
-                      "agent": run.get("agent_name", "Built agent"), "status": status, "started_at": run["created_at"],
-                      "finished_at": run.get("decided_at"), "error": None,
+                      "agent": run.get("agent_name", "Built agent"), "status": status, "started_at": _ms(run["created_at"]),
+                      "finished_at": _ms(run.get("decided_at")), "error": None,
                       "steps": [{"label": "Review data", "state": "done"}, {"label": "Approval", "state": "done" if status == "succeeded" else ("running" if status == "needs_approval" else status)}],
                       "detail_url": f"/api/tenants/{tenant}/custom-agents/runs/{run['id']}", "link": "/agent-builder"})
     for action in agent_actions.list_actions(uid, tenant):
@@ -96,7 +97,7 @@ def activity(uid, tenant, names, limit=60):
     counts = {}
     for item in items:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
-    return {"items": items[:limit], "counts": counts, "total": len(items)}
+    return {"items": items[:limit], "counts": counts, "total": len(items), "automation_stopped": stopped}
 
 
 def approvals(uid, tenant, names):

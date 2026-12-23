@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 
 TERMS_VERSION = "2026-12-19"
 ENVIRONMENTS = {
-    "sandbox": "Sandbox (demo): Aadhi's built-in sample company systems. Agents really run against them, nothing is simulated, and no customer data is touched.",
+    "sandbox": "Sandbox (demo): for learning with Aadhi's built-in sample company. Do not connect your real systems yet.",
     "dev": "Development: your own connected systems, for building and trying agents.",
     "test": "Test: your own connected systems, for acceptance testing before production.",
     "prod": "Production: your live systems. Every write action still waits for approval.",

@@ -33,29 +33,31 @@ export const navigationGroups = [
   ['Home', [
     ['/app', 'Dashboard', 'home', '/app', true],
     ['/overview', 'Welcome', 'workspace', '/overview', false, true],
+    ['/workspace', 'Sign in', 'user', '/workspace', false, true],
+  ]],
+  ['Work', [
+    ['/actions', 'Give an agent work', 'spark', '/actions', true],
+    ['/tasks', 'Tasks & schedules', 'schedule', '/tasks', true],
+    ['/control-tower', 'Approvals', 'check', '/workspace', true],
+    ['/runs', 'Activity', 'runs', '/runs', true],
+  ]],
+  ['Build', [
+    ['/builder', 'App Builder', 'factory', '/builder', true],
+    ['/factory', 'My apps', 'workspace', '/applications', true],
+    ['/agent-builder', 'Agent Builder', 'agent', '/agent-builder', true],
   ]],
   ['Agents', [
-    ['/actions', 'Agents in your systems', 'plug', '/actions', true],
     ['/erp', 'ERP Agent', 'erp', '/erp', true],
-    ['/builder', 'App Builder', 'factory', '/builder', true],
-    ['/agent-builder', 'Agent Builder', 'agent', '/agent-builder', true],
     ['/agents', 'Agent library', 'agents'],
     ['/marketplace', 'Marketplace', 'shop', '/marketplace', true],
+    ['/agent-tower', 'Agent Tower', 'tower', '/agent-tower', true],
   ]],
-  ['Automate', [
-    ['/tasks', 'Tasks & schedules', 'schedule', '/tasks', true],
-    ['/factory', 'Application Factory', 'factory', '/applications', true],
-    ['/integrations', 'Integrations & MCP', 'plug', '/integrations', true],
-    ['/ai-hub', 'AI models & plan', 'hub', '/ai-hub', true],
-  ]],
-  ['Operate', [
-    ['/control-tower', 'Control Tower', 'tower', '/workspace'],
-    ['/agent-tower', 'Agent Tower', 'agent', '/agent-tower', true],
-    ['/runs', 'Execution Monitoring', 'runs', '/runs', true],
+  ['Settings', [
+    ['/integrations', 'Connect your systems', 'plug', '/integrations', true],
     ['/settings', 'Team', 'team', '/team', true],
     ['/billing', 'Plan & billing', 'shop', '/billing', true],
-    ['/security', 'Workspace settings', 'hub', '/security', true],
+    ['/ai-hub', 'AI models', 'hub', '/ai-hub', true],
+    ['/security', 'Workspace settings', 'workspace', '/security', true],
     ['/admin', 'Operator admin', 'tower', '/admin', true, false, true],
   ]],
 ];
-

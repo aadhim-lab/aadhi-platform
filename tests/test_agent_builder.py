@@ -124,6 +124,10 @@ class ApiTests(unittest.TestCase):
             tower = {a["id"]: a for a in client.get(f"/api/tenants/{tenant}/agent-tower", headers=owner).json()["agents"]}
             self.assertEqual(tower["built:" + agent["id"]]["health"], "needs_approval")
             self.assertEqual(tower["built:" + agent["id"]]["awaiting_approval"], 1)
+            activity = client.get(f"/api/tenants/{tenant}/activity", headers=owner).json()
+            shown = next(i for i in activity["items"] if i["id"] == run["id"])
+            self.assertAlmostEqual(shown["started_at"] / 1000, time.time(), delta=120)  # milliseconds, like every other item
+            self.assertFalse(activity["automation_stopped"])
             ready = [i["id"] for i in run["items"] if i["recommendation"] == "act"]
             held = next(i["id"] for i in run["items"] if i["recommendation"] == "hold" and not i["overridable"])
             over = next(i["id"] for i in run["items"] if i["overridable"])
@@ -148,6 +152,7 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(client.post(f"{base}/{agent['id']}/runs", headers=owner).status_code, 403)
             client.patch(f"{base}/{agent['id']}", json={"status": "active"}, headers=owner)
             client.post(f"/api/tenants/{tenant}/control/stop", headers=owner)
+            self.assertTrue(client.get(f"/api/tenants/{tenant}/activity", headers=owner).json()["automation_stopped"])
             self.assertEqual(client.post(f"{base}/{agent['id']}/runs", headers=owner).status_code, 403)
             client.post(f"/api/tenants/{tenant}/control/resume", headers=owner)
             pending = client.post(f"{base}/{agent['id']}/runs", headers=owner).json()

@@ -1,5 +1,28 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 
+/** Keeps one broken screen from leaving a blank page: says what happened and offers a way on. */
+export class ErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = {failed: false}; }
+  static getDerivedStateFromError() { return {failed: true}; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    if (this.props.quiet) return null;
+    return <div className="ax-page"><div className="ax-empty" role="alert"><strong>This page could not be shown</strong>
+      <p>Your work is safe. Reload the page; if it happens again, contact support and tell us which page it was.</p>
+      <button type="button" className="ax-primary" onClick={() => location.reload()}>Reload the page</button></div></div>;
+  }
+}
+
+const MODEL_NAMES = {auto: 'Auto (recommended)', aadhi: 'Aadhi Universe', local: 'Private (Aadhi servers only)'};
+export const modelName = id => MODEL_NAMES[id] || id;
+
+/** A readable title for work whose text is pasted data (JSON) instead of a sentence. */
+export function workTitle(text, agent) {
+  const value = String(text || '').trim();
+  if (!/^[[{]/.test(value)) return value;
+  return (agent ? agent + ': ' : '') + 'pasted data';
+}
+
 export const session = () => window.aadhiSession;
 
 export function useSession() {
