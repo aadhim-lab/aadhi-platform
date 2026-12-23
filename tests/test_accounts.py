@@ -81,6 +81,23 @@ class AccountTests(unittest.TestCase):
             self.assertEqual(sub["days_left"], 7)
             self.assertEqual(self.client.post(f"/api/tenants/{tenant}/jobs", json={"description": "x"}, headers=headers).status_code, 201)
 
+    def test_operator_organization_is_internal(self):
+        with patch.dict(os.environ, {"AADHI_EMAIL_VERIFICATION": "required"}):
+            created, headers = self.signup("ops")
+            tenant = created["tenant_id"]
+            token = "operator-token-for-the-test-0123456789"
+            with connection() as db:
+                db.execute("UPDATE email_verifications SET token_hash=?", (identity.digest(token),))
+            self.assertTrue(self.client.post("/api/verify-email", json={"token": token}).json()["verified"])
+            sub = self.client.get(f"/api/tenants/{tenant}/subscription", headers=headers).json()
+            self.assertEqual((sub["status"], sub["plan"]), ("complimentary", "internal"))
+            # An operator org that already started a trial is moved on the next startup.
+            with connection() as db:
+                db.execute("UPDATE subscriptions SET plan='trial',status='trial' WHERE tenant_id=?", (tenant,))
+            accounts.initialize()
+            sub = self.client.get(f"/api/tenants/{tenant}/subscription", headers=headers).json()
+            self.assertEqual(sub["status"], "complimentary")
+
     def test_trial_reminder_expiry_and_reset(self):
         created, headers = self.signup("trial")
         tenant = created["tenant_id"]

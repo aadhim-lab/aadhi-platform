@@ -138,6 +138,11 @@ def initialize():
         db.execute("""INSERT INTO subscriptions(tenant_id,plan,status,started_at,updated_at)
                       SELECT id,'complimentary','complimentary',?,? FROM tenants
                       WHERE id NOT IN (SELECT tenant_id FROM subscriptions)""", (_now(), _now()))
+        admin_orgs = [r["tenant_id"] for r in db.execute(
+            """SELECT m.tenant_id,u.email FROM memberships m JOIN users u ON u.id=m.user_id JOIN subscriptions s ON s.tenant_id=m.tenant_id
+               WHERE m.role='owner' AND s.plan='trial' AND u.email_verified_method IN ('link','legacy')""") if is_platform_admin(r["email"])]
+    if admin_orgs:
+        mark_internal(admin_orgs)
     _ready.add(_database_key())
 
 
@@ -214,7 +219,20 @@ def verify_email(token):
                           WHERE tenant_id=? AND status='pending_verification'""",
                        (now, now + trial_days() * DAY, now, tenant))
             record(db, tenant, uid, "email_verified")
+        email = db.execute("SELECT email FROM users WHERE id=?", (uid,)).fetchone()["email"]
+    # Aadhi's own operators run internal organizations: no trial clock and no billing.
+    if is_platform_admin(email):
+        mark_internal(owned)
     return {"verified": True, "user_id": uid}
+
+
+def mark_internal(tenants):
+    now = _now()
+    with connection() as db:
+        for tenant in tenants:
+            db.execute("""UPDATE subscriptions SET plan='internal',status='complimentary',ends_at=NULL,expired_at=NULL,updated_at=?
+                          WHERE tenant_id=? AND status<>'active'""", (now, tenant))
+            record(db, tenant, None, "internal_organization")
 
 
 def is_verified(user_id):
