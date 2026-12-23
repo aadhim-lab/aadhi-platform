@@ -26,7 +26,7 @@ const APP_TYPES = [
 ];
 const typeOf = key => APP_TYPES.find(t => t[0] === key) || APP_TYPES[0];
 
-const STAGES = ['Designing the app blueprint', 'Designing screens, data and sample records', 'Packaging an immutable version'];
+const STAGES = ['Planning the app', 'Designing screens, data and sample records', 'Saving this version'];
 
 const slugify = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'my-app';
 const when = seconds => new Date(seconds * 1000).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'});
@@ -292,7 +292,7 @@ export function AppBuilder() {
     try {
       await session().api(base + '/sites', 'POST', {artifact_id: current.id, slug});
       await loadSites(); loadApps();
-    } catch (e) { setPublishError(e.message === 'Request conflicts with current state or limits' ? 'That address is already taken. Choose another.' : e.message); }
+    } catch (e) { setPublishError(e.status === 409 && e.generic ? 'That address is already taken. Choose another.' : e.message); }
     finally { setBusy(''); }
   }
 
@@ -314,9 +314,9 @@ export function AppBuilder() {
         <p>Describe the application you need. The agent designs it, writes the code, checks it, and shows you a working preview. Ask for changes in plain language, then publish it to a live address in one click.</p>
       </div>
       <ul className="erp-trust">
-        <li><Badge tone="info">Approval gate</Badge>An owner or admin approves each build</li>
-        <li><Badge tone="good">Versioned</Badge>Every change is a new immutable version</li>
-        <li><Badge tone="good">Sandboxed</Badge>Published apps run isolated from your workspace</li>
+        <li><Badge tone="info">You approve</Badge>An owner or admin approves each build</li>
+        <li><Badge tone="good">Nothing lost</Badge>Go back to any earlier version</li>
+        <li><Badge tone="good">Private</Badge>Only you see the app until you publish it</li>
       </ul>
     </div>
     {error && <p role="alert" className="erp-error">{error}</p>}
@@ -337,24 +337,23 @@ export function AppBuilder() {
           <label>App name<input required maxLength={60} value={name} onChange={e => setName(e.target.value)} /></label>
           <label htmlFor="builder-requirement">What should it do?</label>
           <textarea id="builder-requirement" rows={5} required maxLength={4000} value={requirement} onChange={e => setRequirement(e.target.value)} />
-          <button type="submit" className="erp-primary" disabled={busy === 'plan'}>{busy === 'plan' ? 'Preparing…' : 'Prepare build plan'}</button>
+          <button type="submit" className="erp-primary" disabled={busy === 'plan'}>{busy === 'plan' ? 'Preparing…' : 'Continue'}</button>
         </form>
       </Step>
 
       {plan && <Step number="2" title="Approve and build" done={Boolean(current)}
-        badge={<Badge tone={plan.status === 'approved' ? 'good' : 'warn'}>{plan.status === 'approved' ? 'Approved' : 'Awaiting approval'}</Badge>}>
+        badge={<Badge tone={plan.status === 'approved' ? 'good' : 'warn'}>{plan.status === 'approved' ? 'Approved' : 'Needs approval'}</Badge>}>
         <div className="erp-plan">
           <ol className="erp-checks">
-            <li><strong>Blueprint</strong><span>Name, summary and the features the app must have.</span></li>
-            <li><strong>Source code</strong><span>{typeOf(appType)[3] ? 'A complete project for ' + typeOf(appType)[1] + ', with README, tests and an overview page.' : 'Responsive HTML, CSS and JavaScript with sample data saved in the browser.'}</span></li>
-            <li><strong>Checks</strong><span>Document structure, missing files and remote resources.</span></li>
-            <li><strong>Preview</strong><span>Run the app in an isolated frame before anyone else sees it.</span></li>
+            <li><strong>Plan</strong><span>Decides the screens and features your app needs.</span></li>
+            <li><strong>Build</strong><span>{typeOf(appType)[3] ? 'A complete project for ' + typeOf(appType)[1] + ', with README, tests and an overview page.' : 'Writes the app, with sample data so you can try it straight away. Works on phones and computers.'}</span></li>
+            <li><strong>Checks</strong><span>Looks for missing parts and unsafe links.</span></li>
+            <li><strong>Preview</strong><span>You try the app before anyone else sees it.</span></li>
           </ol>
           <dl className="erp-plan-facts">
             <div><dt>App</dt><dd>{name}</dd></div>
             <div><dt>Type</dt><dd>{typeOf(appType)[1]}</dd></div>
-            <div><dt>Agent</dt><dd>Solution architecture (catalogue #4)</dd></div>
-            <div><dt>Access</dt><dd>Writes a new source version only. Nothing is published until you choose to.</dd></div>
+            <div><dt>Who can see it</dt><dd>Only your organization, until you publish it.</dd></div>
           </dl>
         </div>
         {!current && (canManage ? <div className="erp-row">

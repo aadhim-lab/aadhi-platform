@@ -74,7 +74,7 @@ export function Marketplace() {
     try {
       await session().api(base + '/marketplace/installs/' + encodeURIComponent(pkg.id), 'POST');
       await loadInstalls();
-      setNotice(`${pkg.name} is installed for this organization.`);
+      setNotice(`${pkg.name} is ready. Find it under “Installed in this organization” and select Open.`);
     } catch (e) { setError(e.message); }
     finally { setBusy(''); }
   }, [base, loadInstalls]);
@@ -107,7 +107,7 @@ export function Marketplace() {
       <div>
         <p className="erp-eyebrow">Aadhi Marketplace</p>
         <h1 id="mk-title">Add agents and solutions to your workspace</h1>
-        <p>Install Aadhi-managed agents and tools for this organization. Live packages work straight away; previews are open for early access.</p>
+        <p>Install ready-made agents and tools for everyone in your organization. “Live” ones work straight away; “Preview” ones are coming soon.</p>
       </div>
       <ul className="erp-trust">
         <li><span className="erp-badge" data-tone="info">{installs.length} installed</span> For this organization</li>
@@ -130,7 +130,7 @@ export function Marketplace() {
       </div>
     </section>}
 
-    {notice && <p className="mk-notice" role="status">{notice}</p>}
+    {notice && <p className="mk-notice mk-sticky" role="status">{notice}</p>}
     {error && <p className="erp-error" role="alert">{error}</p>}
 
     {mine.length > 0 && <section className="erp-step mk-section" aria-labelledby="mk-mine">
@@ -146,8 +146,8 @@ export function Marketplace() {
     <section className="erp-step mk-section" aria-labelledby="mk-browse">
       <div className="mk-toolbar">
         <h2 id="mk-browse">Browse</h2>
-        <label className="visually-hidden" htmlFor="mk-q">Search packages</label>
-        <input id="mk-q" type="search" placeholder="Search packages" value={query} onChange={e => setQuery(e.target.value)} />
+        <label className="visually-hidden" htmlFor="mk-q">Search agents and tools</label>
+        <input id="mk-q" type="search" placeholder="Search agents and tools" value={query} onChange={e => setQuery(e.target.value)} />
       </div>
       <div className="mk-chips" role="group" aria-label="Category">
         {['', ...(catalogue?.categories || [])].map(c =>

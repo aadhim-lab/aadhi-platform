@@ -1,6 +1,27 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Empty, PageHeader, Status, api, session, useRoute, useSession, useTenantData, when} from './ui.jsx';
+import {Empty, PageHeader, Status, api, session, useRoute, useSession, useTenantData, when, workTitle} from './ui.jsx';
 import {Markdown, download} from './results.jsx';
+
+/** Lets a new user see an agent work before connecting anything of their own. */
+function TrySample({tenant, onConnected}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function start() {
+    setBusy(true); setError('');
+    try {
+      const created = await api(tenant, '/connectors', 'POST', {template: 'sample_erp', name: 'Sample company'});
+      await api(tenant, `/connectors/${created.id}/test`, 'POST');
+      await onConnected?.();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <section className="ax-panel ax-sample">
+    <div className="ax-panel-head"><h2>New here? Try it with sample data</h2>
+      <p>Work with a made-up company's orders, stock and suppliers. Nothing to set up, and none of your own data is used.</p></div>
+    <button type="button" className="ax-primary" onClick={start} disabled={busy}>{busy ? 'Getting it ready…' : 'Try with sample data'}</button>
+    {error && <p className="erp-error" role="alert">{error}</p>}
+  </section>;
+}
 
 function QuickConnect({tenant, onConnected}) {
   const [form, setForm] = useState({name: '', base_url: 'https://', username: '', password: ''});
@@ -23,14 +44,14 @@ function QuickConnect({tenant, onConnected}) {
   }
   return <form className="ax-panel ax-connect" onSubmit={submit} method="post">
     <div className="ax-panel-head"><h2>Connect your ERP, CRM or portal</h2>
-      <p>Works with any web application you sign in to, even without an API. Aadhi signs in, finds its data-entry forms (add customer, new lead, create supplier…) and keeps the password encrypted. Systems with an API (SAP, Dynamics 365, Salesforce, HubSpot, REST, MCP) connect from <a href="/integrations" data-page>Integrations</a>.</p></div>
+      <p>Enter the web address and sign-in you use for it today. Aadhi signs in, finds the forms it can fill (add customer, new lead, create supplier…) and stores the password encrypted. Using SAP, Dynamics 365, Salesforce or HubSpot? <a href="/integrations" data-page>Pick it from the list</a> instead.</p></div>
     <div className="ax-grid-2">
-      <label>System name<input value={form.name} onChange={set('name')} placeholder="e.g. Our Sales ERP" maxLength={80} /></label>
-      <label>Address<input value={form.base_url} onChange={set('base_url')} required type="url" placeholder="https://erp.yourcompany.com" /></label>
-      <label>Sign-in user<input value={form.username} onChange={set('username')} autoComplete="off" placeholder="A dedicated user for the agent" /></label>
+      <label>What do you call it?<input value={form.name} onChange={set('name')} placeholder="e.g. Our Sales ERP" maxLength={80} /></label>
+      <label>Web address<input value={form.base_url} onChange={set('base_url')} required type="url" placeholder="https://erp.yourcompany.com" /></label>
+      <label>User name or email<input value={form.username} onChange={set('username')} autoComplete="off" placeholder="Best: a separate user just for Aadhi" /></label>
       <label>Password<input value={form.password} onChange={set('password')} type="password" autoComplete="new-password" /></label>
     </div>
-    <button className="ax-primary" disabled={busy}>{busy ? 'Signing in and finding forms…' : 'Connect and find forms'}</button>
+    <button className="ax-primary" disabled={busy}>{busy ? 'Signing in and finding forms. This can take a minute…' : 'Connect'}</button>
     {error && <p className="erp-error" role="alert">{error}</p>}
     {result && <p className={result.last_test.status === 'ok' ? 'ax-note' : 'erp-error'} role="status">{result.last_test.message}</p>}
   </form>;
@@ -154,28 +175,33 @@ export function AgentActions({fixedAgent, embedded}) {
   const agentName = agents.find(a => a.id === agent)?.name || 'Agent';
 
   return <div className={embedded ? 'ax-embedded' : 'ax-page'}>
-    {!embedded && <PageHeader eyebrow="Agents" title="Agents in your systems">
-      Your agents work inside the ERP, CRM or portal you already use. Describe the work, check what the agent prepared, approve it, and the agent enters it in your system and notifies you when it is done.
+    {!embedded && <PageHeader eyebrow="Agents in your systems" title="Give an agent work">
+      Say what you need in your own words. The agent prepares it in the ERP, CRM or portal you already use, and you check it before anything is saved.
     </PageHeader>}
     <ol className="ax-howto" aria-label="How it works">
       <li><strong>Connect</strong><span>Your system, once</span></li>
       <li><strong>Describe</strong><span>What the agent should do</span></li>
       <li><strong>Approve</strong><span>Check every record first</span></li>
-      <li><strong>Done</strong><span>Posted, logged and notified</span></li>
+      <li><strong>Done</strong><span>Saved in your system, and you are told</span></li>
     </ol>
-    {targets.data && !list.length && <QuickConnect tenant={tenant} onConnected={targets.reload} />}
+    {!targets.data && <p className={targets.error ? 'erp-error' : 'erp-muted'} role="status">{targets.error || 'Checking your connected systems…'}</p>}
+    {targets.data && !list.length && (canDecide ? <>
+      <TrySample tenant={tenant} onConnected={targets.reload} />
+      <QuickConnect tenant={tenant} onConnected={targets.reload} />
+      <p className="ax-note">No system to connect? <a href="/tasks" data-page>Give an agent a task</a> such as writing, research or analysis. That needs no connection.</p>
+    </> : <Empty title="No system is connected yet" action={<a className="ax-link" href="/tasks" data-page>Give an agent a task that needs no connection</a>}>Ask an owner or admin of your organization to connect one.</Empty>)}
     {list.length > 0 && <form className="ax-panel" onSubmit={prepare} method="post">
-      <div className="ax-panel-head"><h2>{embedded ? 'Act in your connected system' : 'Give an agent work'}</h2></div>
+      <div className="ax-panel-head"><h2>{embedded ? 'Work in your connected system' : 'What do you need done?'}</h2></div>
       <div className="ax-grid-2">
         {!fixedAgent && <label>Agent<select value={agent} onChange={e => changeAgent(e.target.value)}>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
-        <label>System and action<select value={target} onChange={e => { setTarget(e.target.value); setPicked(true); }} required>
+        <label>Where, and what kind of work<select value={target} onChange={e => { setTarget(e.target.value); setPicked(true); }} required>
           {Object.entries(grouped).map(([name, tools]) => <optgroup key={name} label={name}>
-            {tools.map(t => <option key={t.tool} value={t.connector_id + '|' + t.tool}>{t.access === 'read' ? 'Read: ' : 'Add: '}{t.title}{t.enabled ? '' : ' (not enabled yet)'}</option>)}
+            {tools.map(t => <option key={t.tool} value={t.connector_id + '|' + t.tool}>{t.access === 'read' ? 'Read: ' : 'Add: '}{t.title}{t.enabled ? '' : ' (turned off)'}</option>)}
           </optgroup>)}
         </select></label>
       </div>
-      {chosen && !chosen.enabled && <p className="ax-note">Agents can only write through actions an admin has enabled. {canDecide
-        ? <button type="button" className="ax-link" onClick={enable} disabled={busy === 'enable'}>Enable “{chosen.title}”</button> : 'Ask an owner or admin to enable it.'}</p>}
+      {chosen && !chosen.enabled && <p className="ax-note">Agents are not allowed to do this yet. {canDecide
+        ? <button type="button" className="ax-link" onClick={enable} disabled={busy === 'enable'}>Allow “{chosen.title}”</button> : 'Ask an owner or admin to allow it.'}</p>}
       {chosen && chosen.access === 'write' && <p className="erp-muted ax-fields">Fields the agent fills: {Object.keys(chosen.fields).slice(0, 14).join(', ')}{Object.keys(chosen.fields).length > 14 ? '…' : ''}</p>}
       {chosen && chosen.access === 'read' && <p className="erp-muted ax-fields">The agent reads this list now (nothing changes in your system){chosen.columns?.length ? ': ' + chosen.columns.slice(0, 10).join(', ') : ''}. Ask a question about it, or ask it to email the people in it; emails wait for your approval.</p>}
       <label>What should the {agentName} do?<textarea rows={3} value={instruction} onChange={e => setInstruction(e.target.value)} required minLength={3} maxLength={2000}
@@ -190,7 +216,7 @@ export function AgentActions({fixedAgent, embedded}) {
     </form>}
     {current && <section className="ax-panel" aria-live="polite">
       <div className="ax-panel-head ax-row"><h2>{current.agent_name}: {current.tool_title} in {current.connector_name}</h2><Status value={current.status} /></div>
-      <p className="erp-muted">{current.instruction} · {current.kind === 'read' ? `read ${current.total} records just now` : 'prepared by ' + (current.generated_by === 'model' ? 'the AI model' : current.generated_by === 'rules' ? 'the rules engine (model unavailable)' : 'you')}
+      <p className="erp-muted">{current.instruction} · {current.kind === 'read' ? `read ${current.total} records just now` : 'prepared by ' + (current.generated_by === 'model' ? 'AI' : current.generated_by === 'rules' ? 'Aadhi’s built-in rules, because the AI was busy' : 'you')}
         {current.kind === 'email' && ` · ${current.total} emails from ${current.source_total} records · sending through ${current.channel?.connector || 'email'}`}</p>
       {current.kind === 'email' && current.channel?.tool === 'outbox' && <p className="ax-note">No email provider is connected and Aadhi mail is not set up, so emails are not sent. <a href="/integrations" data-page>Connect Gmail, Zoho or any mailbox</a> to send for real.</p>}
       {current.kind === 'read' && current.answer && <div className="rx-result"><Markdown text={current.answer} /></div>}
@@ -201,21 +227,21 @@ export function AgentActions({fixedAgent, embedded}) {
       {current.status === 'awaiting_approval' && (canDecide ? <div className="ax-row">
         <button type="button" className="ax-primary" onClick={() => approve(true)} disabled={Boolean(busy) || !records.length}>{current.kind === 'email' ? `Approve and send ${records.length} emails` : `Approve and post ${records.length} records`}</button>
         <button type="button" onClick={() => approve(false)} disabled={Boolean(busy)}>Reject</button>
-        <span className="erp-muted">Also waiting in Control Tower → Approvals.</span></div>
-        : <p className="ax-note">Sent for approval. An owner or admin approves it in Control Tower; you'll get a notification when it's done.</p>)}
+        <span className="erp-muted">You can also approve it later in Approvals.</span></div>
+        : <p className="ax-note">Sent for approval. An owner or admin approves it in Approvals; you'll get a notification when it's done.</p>)}
       {['queued', 'running'].includes(current.status) && <p className="ax-note"><span className="erp-spinner" aria-hidden="true" /> {current.kind === 'email' ? 'Sending email' : 'Posting record'} {current.results.length + 1} of {current.total}…</p>}
       {current.kind !== 'read' && current.results?.length > 0 && <ul className="ax-results">{current.results.map(r => <li key={r.index} data-ok={r.ok}>
         <Status value={r.ok ? 'succeeded' : 'failed'} /> Record {r.index + 1}: {r.message}</li>)}</ul>}
-      {current.kind !== 'read' && ['succeeded', 'partial', 'failed'].includes(current.status) && <p className="ax-note">{current.posted} of {current.total} {current.kind === 'email' ? 'emails sent' : 'records posted'}. Everyone in your organization was notified. <a href="/runs" data-page>See it in Execution Monitoring</a></p>}
+      {current.kind !== 'read' && ['succeeded', 'partial', 'failed'].includes(current.status) && <p className="ax-note">{current.posted} of {current.total} {current.kind === 'email' ? 'emails sent' : 'records posted'}. Everyone in your organization was notified. <a href="/runs" data-page>See it in Activity</a></p>}
     </section>}
     {(history.data || []).length > 0 && <section className="ax-panel">
       <div className="ax-panel-head"><h2>Recent agent work in your systems</h2></div>
       <ul className="ax-list">{history.data.filter(a => !fixedAgent || a.agent === fixedAgent).slice(0, 10).map(a => <li key={a.id} className="ax-history">
-        <span><span className="ax-kind">{a.agent_name} · {a.connector_name} · {a.tool_title}</span><strong>{a.instruction}</strong>
-          <small>{when(a.created_at)} · {a.kind === 'read' ? `${a.total} records read` : `${a.posted}/${a.total} ${a.kind === 'email' ? 'emails sent' : 'posted'}`}{a.error ? ' · ' + a.error : ''}</small></span>
+        <span><span className="ax-kind">{a.agent_name} · {a.connector_name} · {a.tool_title}</span><strong>{workTitle(a.instruction, a.agent_name)}</strong>
+          <small>{when(a.created_at)} · {a.kind === 'read' ? `${a.total} records read` : `${a.posted} of ${a.total} ${a.kind === 'email' ? 'emails sent' : 'posted'}`}{a.error ? ' · ' + a.error : ''}</small></span>
         <span className="ax-row"><Status value={a.status} /><button type="button" className="ax-link" onClick={() => { setDraft(a); setRecords(a.records); }}>Open</button></span>
       </li>)}</ul>
     </section>}
-    {list.length > 0 && !embedded && <details className="ax-panel"><summary>Connect another system</summary><QuickConnect tenant={tenant} onConnected={targets.reload} /></details>}
+    {list.length > 0 && !embedded && canDecide && <details className="ax-panel"><summary>Connect another system</summary><QuickConnect tenant={tenant} onConnected={targets.reload} /></details>}
   </div>;
 }

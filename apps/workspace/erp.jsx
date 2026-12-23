@@ -372,13 +372,13 @@ export function ErpAgent() {
       </div>
       <ul className="erp-trust">
         <li><Badge tone="good">Your ERP</Badge>Works with any web ERP, API or not</li>
-        <li><Badge tone="info">Approval gate</Badge>Owner or admin approves each run</li>
-        <li><Badge tone="info">Audit trail</Badge>Every run is logged</li>
+        <li><Badge tone="info">You approve</Badge>Owner or admin approves each run</li>
+        <li><Badge tone="info">History</Badge>Every run is kept</li>
       </ul>
     </div>
     <div className="erp-tabs erp-mode" role="tablist" aria-label="What the ERP Agent does">
-      <button type="button" role="tab" aria-selected={mode === 'review'} onClick={() => setMode('review')}>Review ERP data<span>read-only</span></button>
-      <button type="button" role="tab" aria-selected={mode === 'act'} onClick={() => setMode('act')}>Work in your own ERP<span>post records</span></button>
+      <button type="button" role="tab" aria-selected={mode === 'review'} onClick={() => setMode('review')}>Review ERP data<span>only looks</span></button>
+      <button type="button" role="tab" aria-selected={mode === 'act'} onClick={() => setMode('act')}>Work in your own ERP<span>adds records</span></button>
     </div>
     {mode === 'act' && <AgentActions fixedAgent="erp" embedded />}
     {mode === 'review' && <>
@@ -424,10 +424,9 @@ export function ErpAgent() {
         <div className="erp-plan">
           <ol className="erp-checks">{CHECKS.map(([title, detail]) => <li key={title}><strong>{title}</strong><span>{detail}</span></li>)}</ol>
           <dl className="erp-plan-facts">
-            <div><dt>Agent</dt><dd>ERP Agent (catalogue #27)</dd></div>
+            <div><dt>Agent</dt><dd>ERP Agent</dd></div>
             <div><dt>Data</dt><dd>{plan.dataset.name}</dd></div>
-            <div><dt>Fingerprint</dt><dd><code>{plan.dataset.digest.slice(0, 16)}…</code></dd></div>
-            <div><dt>Access</dt><dd>Read-only · no external side effects</dd></div>
+            <div><dt>Access</dt><dd>Only reads your data. Nothing is changed.</dd></div>
           </dl>
         </div>
         {plan.status === 'requires_review' && (canManage ? <div className="erp-row">
@@ -437,9 +436,9 @@ export function ErpAgent() {
       </li>}
 
       {run && <li className="erp-step" data-done={run.status === 'succeeded'}>
-        <div className="erp-step-head"><span className="erp-step-number">4</span><h2>Execution</h2>
+        <div className="erp-step-head"><span className="erp-step-number">4</span><h2>Result</h2>
           <Badge tone={run.status === 'succeeded' ? 'good' : run.status === 'failed' || run.status === 'cancelled' ? 'bad' : 'info'}>{label(run.status)}</Badge></div>
-        {['queued', 'running'].includes(run.status) && <div className="erp-progress" role="status"><span className="erp-spinner" aria-hidden="true" />The agent worker is reconciling your data{run.attempts > 1 ? ` (attempt ${run.attempts})` : ''}…</div>}
+        {['queued', 'running'].includes(run.status) && <div className="erp-progress" role="status"><span className="erp-spinner" aria-hidden="true" />The agent is checking your data{run.attempts > 1 ? ` (attempt ${run.attempts})` : ''}…</div>}
         {run.status === 'failed' && <p role="alert" className="erp-error">The run failed: {run.error || 'unknown error'}. Check that the dataset still exists, then plan again.</p>}
       </li>}
     </ol>

@@ -1543,3 +1543,33 @@ body[data-assistant=open] .ai-launcher{opacity:0;pointer-events:none}
 .acct-chips{display:flex;flex-wrap:wrap;gap:6px}
 .acct-chip{display:inline-flex;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:13px;text-transform:capitalize}
 .acct-nowrap{white-space:nowrap}
+
+/* Ease of use: errors beside the button, sign-in shortcuts, pop-up messages and room for the assistant button. */
+.form-error{margin:0!important;padding:10px 12px;border-radius:10px;font-size:14px;font-weight:600;color:var(--bad)!important;background:var(--bad-bg)}
+.form-error:empty{display:none}
+.auth-switch{display:none}
+.toast{position:fixed;z-index:60;left:50%;bottom:28px;transform:translateX(-50%);max-width:min(92vw,460px);padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 18px 44px #0006}
+.toast[hidden]{display:none}
+.mk-chips button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#141005}
+.ax-empty .ax-button{justify-self:center;align-self:center;width:auto}
+.acct-matrix th[scope=col]{min-width:104px}
+.ax-sample{border-color:var(--gold)}
+.ax-sample .ax-primary{justify-self:start}
+.ax-ct-approvals h1{margin:0;font-size:clamp(1.5rem,3vw,2rem)}
+.mk-sticky{position:sticky;top:76px;z-index:5}
+.tk-anchor{scroll-margin-top:84px}.tk-anchor:empty{display:none}
+.auth-card{scroll-margin-top:84px}
+.factory-start-title{margin:18px 0 10px;font-size:1.15rem}
+.factory-advanced{margin-top:18px;border-top:1px solid var(--line);padding-top:6px}
+.factory-advanced>summary,.int-advanced>summary{padding:10px 0;cursor:pointer;color:var(--muted);font-weight:600}
+.int-advanced label{margin-top:6px}
+body[data-signed-in=true] .layout>main{padding-bottom:96px}
+@media(max-width:900px){
+ .auth-switch{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0;width:100%}
+ .auth-switch>*{width:100%}
+}
+@media(max-width:760px){
+ body[data-signed-in=true] .layout>main{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
+ .toast{bottom:calc(96px + env(safe-area-inset-bottom))}
+ .mk-sticky{top:68px}
+}

@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {api, useRoute, useSession, useTenantData, when} from './ui.jsx';
+import {api, useRoute, useSession, useTenantData, when, workTitle} from './ui.jsx';
 
 const ICON = {approval: '⏳', success: '✓', failure: '!', info: 'i'};
 
@@ -35,7 +35,7 @@ export function NotificationBell() {
       {!(data?.items || []).length ? <p className="erp-muted">Nothing yet. You'll be told here when an agent needs approval or finishes work.</p> :
         <ul>{data.items.map(n => <li key={n.id} data-kind={n.kind} data-unread={n.unread}>
           <span className="ax-bell-icon" aria-hidden="true">{ICON[n.kind] || 'i'}</span>
-          <span>{n.link ? <a href={n.link} data-page onClick={() => setOpen(false)}>{n.title}</a> : <strong>{n.title}</strong>}
+          <span>{n.link ? <a href={n.link} data-page onClick={() => setOpen(false)}>{workTitle(n.title)}</a> : <strong>{workTitle(n.title)}</strong>}
             {n.body && <small>{n.body}</small>}<small>{when(n.created_at)}</small></span>
         </li>)}</ul>}
     </div>}

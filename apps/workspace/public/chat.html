@@ -38,7 +38,7 @@
         <span class="model-hint" id="model-hint"></span>
       </div>
       <div class="toggles">
-        <label class="chip" title="Blend two expert models and merge their answers (Aadhi Universe, deep questions)"><input type="checkbox" id="deep"> Deep</label>
+        <label class="chip" title="Think longer: slower, but better for hard questions"><input type="checkbox" id="deep"> Deep</label>
         <label class="chip" title="Search the web: Auto searches for current-events questions">Web
           <select id="web" aria-label="Web search"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select>
         </label>
@@ -54,14 +54,15 @@
         <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
         <button class="primary" type="submit">Sign in</button>
         <p class="error" id="signin-error" role="alert"></p>
-        <p class="muted small">No account? <a href="/app">Create one in the workspace</a>.</p>
+        <p class="muted small"><a href="/workspace?forgot=1">Forgot password?</a></p>
+        <p class="muted small">New to Aadhi? <a href="/workspace?signup=1">Create a free account</a>.</p>
       </form>
     </section>
 
     <section class="thread" id="thread" aria-live="polite">
       <div class="welcome" id="welcome">
         <h1 id="welcome-title">What can I help with?</h1>
-        <p class="muted" id="welcome-sub">Auto picks the fastest model for each question. Aadhi Universe sends it to the expert model for the job.</p>
+        <p class="muted" id="welcome-sub">Ask in plain words, paste a link, or attach a file.</p>
         <div class="suggestions" id="suggestions"></div>
       </div>
       <div class="results" id="results" hidden></div>
