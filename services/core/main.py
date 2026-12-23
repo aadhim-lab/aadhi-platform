@@ -1772,6 +1772,7 @@ def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
 @app.get("/agent-tower",include_in_schema=False)
 @app.get("/builder",include_in_schema=False)
 @app.get("/agent-builder",include_in_schema=False)
+@app.get("/my-agents",include_in_schema=False)
 @app.get("/erp",include_in_schema=False)
 @app.get("/ai-hub",include_in_schema=False)
 @app.get("/app",include_in_schema=False)

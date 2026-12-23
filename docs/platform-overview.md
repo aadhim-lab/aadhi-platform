@@ -29,6 +29,7 @@ The left navigation is grouped so a newcomer can find things: Home, Work, Build,
 | Build | App Builder | `/builder` | Describe, build, preview, refine and publish business apps |
 | Build | My apps | `/factory` | Apps you have built, templates, and source bundles for developers |
 | Build | Agent Builder | `/agent-builder` | Build your own agent |
+| Build | My agents | `/my-agents` | Agents the organization built: last result, run now, pause, open, remove |
 | Agents | ERP Agent | `/erp` | Work in your own ERP, or review ERP data (read-only) |
 | Agents | Agent library | `/agents` | The agent catalogue and what each can run today |
 | Agents | Marketplace | `/marketplace` | Install packages for the organization |

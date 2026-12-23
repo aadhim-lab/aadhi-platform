@@ -214,7 +214,7 @@ class ClarifyTests(unittest.TestCase):
         blueprint = ab.design(self.VAGUE)
         self.assertTrue(blueprint["needs_details"])
         self.assertEqual([q["key"] for q in blueprint["questions"]], ["app", "task", "outcome"])
-        self.assertEqual(blueprint["requirements"][0]["connect"], "mcp_custom")
+        self.assertEqual(blueprint["requirements"][0]["connect"], "webapp_forms")
 
     def test_concrete_requests_deploy_straight_away(self):
         for text in ("Draft a quarterly strategy memo for the leadership team each week",

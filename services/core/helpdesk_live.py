@@ -73,13 +73,15 @@ def _opened_hours_ago(value, now):
     return max(0.0, (now - opened).total_seconds() / 3600)
 
 
-def find_target(uid, tenant):
+def find_target(uid, tenant, connector_id=None):
     """The connected list of tickets, incidents or cases, or None when no helpdesk is connected."""
     from . import agent_actions
     try:
         available = agent_actions.targets(uid, tenant)
     except Exception:  # noqa: BLE001 - no connections for this organization
         return None
+    if connector_id:
+        available = [t for t in available if t["connector_id"] == connector_id]
     return agent_actions._best_read(LIST_WORDS, {"connector_id": None}, available)
 
 

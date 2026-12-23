@@ -45,6 +45,7 @@ export const navigationGroups = [
     ['/builder', 'App Builder', 'factory', '/builder', true],
     ['/factory', 'My apps', 'workspace', '/applications', true],
     ['/agent-builder', 'Agent Builder', 'agent', '/agent-builder', true],
+    ['/my-agents', 'My agents', 'agents', '/my-agents', true],
   ]],
   ['Agents', [
     ['/erp', 'ERP Agent', 'erp', '/erp', true],

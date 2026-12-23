@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {Markdown} from './results.jsx';
+import {APP_TEMPLATES, AppSelect, AppSettings, ChooseApp, appsOf, suggestApp} from './app-picker.jsx';
 
 const session = () => window.aadhiSession;
 const inr = value => value == null ? '' : '₹' + Math.round(value).toLocaleString('en-IN');
@@ -13,9 +14,14 @@ const ANSWER_LABEL = {app: 'Application', task: 'Each run', outcome: 'Flag or se
 
 // A vague request ("handle operations for my app") gets a few questions before it is deployed;
 // the answers are added to the request and the agent is designed again.
-function Clarify({questions, busy, onAnswer}) {
+function Clarify({questions, busy, onAnswer, connectors, app, onApp}) {
   const [answers, setAnswers] = useState({});
+  const apps = appsOf(connectors);
   const filled = questions.filter(q => (answers[q.key] || '').trim());
+  function chooseApp(id) {
+    onApp(id);
+    setAnswers({...answers, app: apps.find(c => c.id === id)?.name || ''});
+  }
   function submit(event) {
     event.preventDefault();
     onAnswer(filled.map(q => `${ANSWER_LABEL[q.key] || q.label}: ${answers[q.key].trim().replace(/[.\s]+$/, '')}.`).join(' '));
@@ -23,7 +29,11 @@ function Clarify({questions, busy, onAnswer}) {
   return <form className="agb-clarify" onSubmit={submit} aria-label="A few details before deploying">
     <h3>A few details first</h3>
     <p className="erp-muted">Your request doesn't say yet what the agent should do, so it would only reply with questions on every run. Answer these and Aadhi designs it again.</p>
-    {questions.map(q => <label key={q.key}>{q.label}
+    {questions.map(q => q.key === 'app' && apps.length > 0 ? <label key={q.key}>{q.label}
+      <AppSelect connectors={connectors} value={app} onChange={chooseApp} none="Choose a connected application" />
+      {!app && <input aria-label="Or type its name" placeholder="Not in the list? Type its name" value={answers.app || ''} maxLength={400} onChange={e => setAnswers({...answers, app: e.target.value})} />}
+      <small className="erp-muted">Not in the list yet? <a data-page href="/integrations?connect=webapp_forms">Connect a web app (no API needed)</a>.</small></label>
+    : <label key={q.key}>{q.label}
       <input value={answers[q.key] || ''} maxLength={400} onChange={e => setAnswers({...answers, [q.key]: e.target.value})} />
       <small className="erp-muted">{q.hint}</small></label>)}
     <div className="erp-row"><button type="submit" className="erp-primary" disabled={busy || !filled.some(q => q.key === 'task')}>{busy ? 'Designing…' : 'Add to my request and design again'}</button></div>
@@ -120,14 +130,14 @@ function needsFor(requirements, connectors) {
 const EVENT_LABEL = {'agent.deployed': 'Deployed', 'agent.updated': 'Settings changed', 'agent.paused': 'Paused', 'agent.resumed': 'Resumed',
   'agent.retired': 'Retired', 'run.started': 'Run started', 'run.approved': 'Approved', 'run.rejected': 'Rejected'};
 const RUN_LABEL = {awaiting_approval: ['Awaiting approval', 'warn'], completed: ['Completed', 'good'], rejected: ['Rejected', 'bad'],
-  no_action: ['Nothing to do', 'info'], cancelled: ['Cancelled', 'info'], running: ['Sending…', 'info'], failed: ['Not sent', 'bad']};
+  no_action: ['Nothing to do', 'info'], cancelled: ['Cancelled', 'info'], running: ['Sending…', 'info'], failed: ['Interrupted', 'bad']};
 
 function Badge({tone, children}) {
   return <span className="erp-badge" data-tone={tone}>{children}</span>;
 }
 
-function Step({number, title, done, badge, children}) {
-  return <li className="erp-step" data-done={Boolean(done)}>
+function Step({id, number, title, done, badge, children}) {
+  return <li id={id} className="erp-step" data-done={Boolean(done)}>
     <div className="erp-step-head"><span className="erp-step-number">{number}</span><h2>{title}</h2>{badge}</div>
     {children}
   </li>;
@@ -157,7 +167,7 @@ function Blueprint({blueprint}) {
         {blueprint.settings.slow_ms && <div><dt>Slow above</dt><dd>{(blueprint.settings.slow_ms / 1000).toFixed(1)} s</dd></div>}
         {blueprint.settings.currencies && <div><dt>Currencies</dt><dd>{blueprint.settings.currencies.join(', ')} against {blueprint.settings.base}</dd></div>}
         {blueprint.settings.threshold_percent != null && <div><dt>Alert on a move of</dt><dd>{blueprint.settings.threshold_percent}% or more in a day</dd></div>}
-        <div><dt>Mode</dt><dd>{blueprint.mode === 'live' ? 'Live: reads real public data, alerts after your approval' : 'Sandbox: sample data, no real money or messages'}</dd></div>
+        <div><dt>Mode</dt><dd>{blueprint.mode === 'live' ? blueprint.settings.app?.connector ? `Live: reads ${blueprint.settings.app.connector}, changes nothing` : 'Live: reads real public data, alerts after your approval' : blueprint.template === 'custom' ? 'Writes a result for you to read, changes nothing' : 'Sandbox: sample data, no real money or messages'}</dd></div>
       </dl></section>
     </div>
   </div>;
@@ -205,6 +215,25 @@ function ForecastChart({weeks}) {
   </figure>;
 }
 
+const JOB_TONE = {done: 'good', needs_you: 'warn', failed: 'bad'};
+
+// A result to read: one block per job, saying what the agent read, what it found and what it needs from you.
+function ReportView({run}) {
+  const [label, tone] = run.status === 'failed' ? ['Interrupted', 'bad'] : RUN_LABEL[run.status] || [run.status, 'info'];
+  const emailed = run.totals?.emailed || [];
+  return <div className="agb-run">
+    <div className="erp-summary-head"><p>{run.summary}</p><Badge tone={tone}>{label}</Badge></div>
+    <p className="erp-muted">Run on {when(run.created_at)}{run.totals?.source ? ` · read from ${run.totals.source}` : ''}</p>
+    {run.totals?.advice && <div className="agb-advice"><h3>What needs attention</h3><Markdown text={run.totals.advice} /></div>}
+    <ol className="agb-jobs">{run.items.map(item => <li key={item.id}>
+      <div className="erp-summary-head"><h3>{item.title}</h3>{item.state && <Badge tone={JOB_TONE[item.state]}>{item.due_label}</Badge>}</div>
+      {item.state && <p>{item.subtitle}</p>}
+      {item.draft && <div className="agb-result"><Markdown text={item.draft} /></div>}
+    </li>)}</ol>
+    {emailed.length > 0 && <ul className="erp-muted agb-emailed">{emailed.map(e => <li key={e.to}>{e.ok ? '✓' : '!'} {e.message}</li>)}</ul>}
+  </div>;
+}
+
 function RunView({run, canManage, busy, onDecide, live}) {
   const actionable = run.items.filter(i => i.recommendation === 'act');
   const [picked, setPicked] = useState(() => new Set(actionable.map(i => i.id)));
@@ -246,13 +275,19 @@ function RunView({run, canManage, busy, onDecide, live}) {
   </div>;
 }
 
+function ShowRun(props) {
+  const {run} = props;
+  const report = run.totals?.app_report || (run.items.length > 0 && run.items.every(i => i.recommendation === 'info' && i.draft && !i.to));
+  return report ? <ReportView run={run} /> : <RunView {...props} />;
+}
+
 function Tower({tower, canManage, busy, onStatus, onRetire, onOpen}) {
   if (!tower) return null;
   const t = tower.totals;
   const tiles = [['Agents', t.agents, `${t.active} active · ${t.paused} paused`, 'info'], ['Awaiting approval', t.pending_approvals, 'Runs waiting for a decision', t.pending_approvals ? 'warn' : 'good'],
     ['Runs', t.runs, 'All triggers', 'info'], ['Actioned (sandbox)', inr(t.actioned_value), `${t.actions} approved actions`, 'good']];
   return <section className="erp-history agb-tower" aria-labelledby="agb-tower-title">
-    <div className="erp-section-head"><h2 id="agb-tower-title">Agent Tower</h2><a data-page href="/runs">See activity or stop all agents</a></div>
+    <div className="erp-section-head"><h2 id="agb-tower-title">Your agents</h2><a data-page href="/runs">See activity or stop all agents</a></div>
     {tower.automation_stopped && <p role="alert" className="erp-error">All agents are stopped for your organization. An owner or admin can turn them back on in <a href="/runs" data-page>Activity</a>.</p>}
     <div className="erp-kpis">{tiles.map(([title, value, note, tone]) => <article key={title} data-tone={tone}><p>{title}</p><strong>{value}</strong><small>{note}</small></article>)}</div>
     {tower.agents.length > 0 && <div className="erp-table-scroll"><table className="erp-table">
@@ -292,6 +327,7 @@ export function AgentBuilder() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [connectors, setConnectors] = useState([]);
+  const [app, setApp] = useState('');
   const role = ready ? session()?.role() : '';
   const canManage = role === 'owner' || role === 'admin';
   const base = 'tenants/' + encodeURIComponent(tenant);
@@ -330,6 +366,16 @@ export function AgentBuilder() {
     } catch (e) { setError(e.message); }
   }, [tenant]);
   useEffect(() => { setSelected(null); setRun(null); setBlueprint(null); refresh(); }, [refresh]);
+  // Coming back to this page (from My agents, or after connecting a system) shows the current agent and connections.
+  useEffect(() => {
+    const onRoute = async () => {
+      if (location.pathname !== '/agent-builder') return;
+      await refresh();
+      if (new URLSearchParams(location.search).get('agent')) document.getElementById('agb-agent')?.scrollIntoView({block: 'start'});
+    };
+    document.addEventListener('aadhi-route', onRoute);
+    return () => document.removeEventListener('aadhi-route', onRoute);
+  }, [refresh]);
 
   const loadRuns = useCallback(async () => {
     if (!selected) { setRuns([]); return; }
@@ -344,7 +390,7 @@ export function AgentBuilder() {
   async function designAgent(event, text = purpose) {
     event?.preventDefault();
     setBusy('design'); setError('');
-    try { const b = await session().api('agent-builder/design', 'POST', {purpose: text}); setBlueprint(b); setName(b.name); }
+    try { const b = await session().api('agent-builder/design', 'POST', {purpose: text}); setBlueprint(b); setName(b.name); setApp(current => current || suggestApp(text, connectors)); }
     catch (e) { setError(e.message); } finally { setBusy(''); }
   }
 
@@ -357,7 +403,9 @@ export function AgentBuilder() {
   async function deploy() {
     setBusy('deploy'); setError('');
     try {
-      const created = await session().api(base + '/custom-agents', 'POST', {purpose, name, schedule: blueprint.schedule, settings: blueprint.settings});
+      const created = await session().api(base + '/custom-agents', 'POST', {purpose, name, schedule: blueprint.schedule,
+        settings: APP_TEMPLATES.includes(blueprint.template) ? {...blueprint.settings, app: {connector_id: app || null}} : blueprint.settings});
+      setApp('');
       setBlueprint(null); await refresh(created.id); setSelected(created.id);
       history.replaceState(null, '', '/agent-builder?agent=' + created.id);
     } catch (e) { setError(e.message); } finally { setBusy(''); }
@@ -393,6 +441,12 @@ export function AgentBuilder() {
   async function saveAutopilot(limit) {
     setBusy('autopilot'); setError('');
     try { await session().api(`${base}/custom-agents/${selected}`, 'PATCH', {settings: {auto_approve_limit: limit}}); await refresh(selected); }
+    catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
+  async function saveApp(settings) {
+    setBusy('app'); setError('');
+    try { await session().api(`${base}/custom-agents/${selected}`, 'PATCH', {settings}); await refresh(selected); }
     catch (e) { setError(e.message); } finally { setBusy(''); }
   }
 
@@ -438,18 +492,20 @@ export function AgentBuilder() {
       </Step>
 
       {blueprint && <Step number="2" title="Review and deploy" badge={<Badge tone={blueprint.preview ? 'ai' : 'info'}>{TEMPLATE_LABEL[blueprint.template]}</Badge>}>
-        <label className="agb-name">Agent name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
-        <Blueprint blueprint={blueprint} />
-        <Connections needs={needsFor(blueprint.requirements, connectors)} live={blueprint.mode === 'live'} />
-        {blueprint.needs_details ? <Clarify key={purpose} questions={blueprint.questions} busy={busy === 'design'} onAnswer={addDetails} />
+        {!blueprint.needs_details && <label className="agb-name">Agent name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>}
+        {!blueprint.needs_details && <Blueprint blueprint={blueprint} />}
+        {APP_TEMPLATES.includes(blueprint.template) && !blueprint.questions?.some(q => q.key === 'app') && <ChooseApp connectors={connectors} value={app} onChange={setApp} />}
+        <Connections needs={needsFor(blueprint.requirements?.filter(n => n.key !== 'app'), connectors)} live={blueprint.mode === 'live'} />
+        {blueprint.needs_details ? <Clarify key={purpose} questions={blueprint.questions} busy={busy === 'design'} onAnswer={addDetails} connectors={connectors} app={app} onApp={setApp} />
           : canManage ? <div className="erp-row"><button type="button" className="erp-primary" onClick={deploy} disabled={Boolean(busy) || !name.trim()}>{busy === 'deploy' ? 'Deploying…' : 'Deploy agent'}</button>
           <span className="erp-muted">Deploys to the workspace, desktop app, mobile, API, MCP and its schedule.</span></div>
           : <p className="erp-muted">An owner or admin deploys agents.</p>}
       </Step>}
 
-      {agent && <Step number={blueprint ? '3' : '2'} title={`${agent.name}: run and approve`} badge={<Badge tone={agent.status === 'active' ? 'good' : 'warn'}>{agent.status === 'active' ? 'Deployed' : 'Paused'}</Badge>}>
+      {agent && <Step id="agb-agent" number={blueprint ? '3' : '2'} title={`${agent.name}: run and approve`} badge={<Badge tone={agent.status === 'active' ? 'good' : 'warn'}>{agent.status === 'active' ? 'Deployed' : 'Paused'}</Badge>}>
         <Connections needs={agent.connections} live={agent.blueprint?.mode === 'live' && !agent.blueprint?.settings?.data_source} own={agent.blueprint?.settings?.data_source} />
         {canManage && ['bill_pay', 'collections'].includes(agent.template) && <OwnData key={agent.id + agent.version} agent={agent} connectors={connectors} base={base} onSaved={() => refresh(agent.id)} />}
+        {APP_TEMPLATES.includes(agent.template) && <AppSettings key={'app' + agent.id + agent.version + connectors.length} agent={agent} connectors={connectors} busy={busy} canManage={canManage} onSave={saveApp} />}
         <details className="agb-details"><summary>What this agent does and where it runs</summary><Blueprint blueprint={agent.blueprint} /><h3>Available on</h3><Channels agent={agent} /></details>
         <div className="erp-row">
           <button type="button" className="erp-primary" onClick={runNow} disabled={Boolean(busy) || agent.status !== 'active'}>{busy === 'run' ? 'Running…' : 'Run now'}</button>
@@ -458,7 +514,7 @@ export function AgentBuilder() {
           </select></label>}
         </div>
         {canManage && agent.template !== 'custom' && agent.blueprint?.mode !== 'live' && <Autopilot agent={agent} busy={busy} onSave={saveAutopilot} />}
-        {run ? <RunView run={run} canManage={canManage} busy={busy} onDecide={decide} live={agent.blueprint?.mode === 'live'} /> : <p className="erp-muted">No runs yet. Run it now, or let the schedule start it.</p>}
+        {run ? <ShowRun run={run} canManage={canManage} busy={busy} onDecide={decide} live={agent.blueprint?.mode === 'live'} /> : <p className="erp-muted">No runs yet. Run it now, or let the schedule start it.</p>}
       </Step>}
     </ol>
 
