@@ -6,7 +6,7 @@ import {Icon} from './nav.jsx';
 
 const rupees = paise => paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN', {minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2});
 const day = seconds => seconds ? new Date(seconds * 1000).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}) : '—';
-const ENV_LABEL = {sandbox: 'Sandbox (sample data)', dev: 'Development', test: 'Test', prod: 'Production'};
+const ENV_LABEL = {sandbox: 'Sandbox (learning)', dev: 'Development', test: 'Test', prod: 'Production'};
 const ROLE_TEXT = {
   owner: 'Everything, including billing, roles, environment and closing the organization.',
   admin: 'Approve plans, run agents, manage the team (members and viewers), billing and environment.',

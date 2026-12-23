@@ -17,25 +17,29 @@ catalogue call `/api/...` on their own origin.
 
 ## Workspace map
 
-The left navigation is grouped so a newcomer can find things: Home, Agents, Automate, Operate.
+The left navigation is grouped so a newcomer can find things: Home, Work, Build, Agents, Settings.
 
 | Group | Page | Path | Purpose |
 |---|---|---|---|
-| Home | Dashboard | `/app` | Get-started checklist, approvals waiting, running/completed/failed counts, connected systems, recent activity, your agents |
-| Agents | Agents in your systems | `/actions` | Connect your own ERP/CRM/portal and have any agent (ERP, CRM, Sales, HR, Procurement) prepare and post records after approval |
-| Agents | ERP Agent | `/erp` | Two tabs: *Work in your own ERP* (post records) and *Review ERP data* (read-only review) |
-| Agents | App Builder | `/builder` | Describe, build, preview, refine and publish business apps |
-| Agents | Agent Builder | `/agent-builder` | Build your own agent |
+| Home | Dashboard | `/app` | Get-started steps, approvals waiting, counts, connected systems, recent activity, your agents |
+| Work | Give an agent work | `/actions` | Try the sample company or connect your own ERP/CRM/portal, then have any agent read lists and prepare records for approval |
+| Work | Tasks & schedules | `/tasks` | Describe a job, approve the plan, run now or on a schedule |
+| Work | Approvals | `/control-tower` | Approvals from every agent, organization-wide runs and schedules (Control Tower) |
+| Work | Activity | `/runs` | Every run from every agent: steps or technical log, filters, stop all agents and turn them back on |
+| Build | App Builder | `/builder` | Describe, build, preview, refine and publish business apps |
+| Build | My apps | `/factory` | Apps you have built, templates, and source bundles for developers |
+| Build | Agent Builder | `/agent-builder` | Build your own agent |
+| Agents | ERP Agent | `/erp` | Work in your own ERP, or review ERP data (read-only) |
 | Agents | Agent library | `/agents` | The agent catalogue and what each can run today |
 | Agents | Marketplace | `/marketplace` | Install packages for the organization |
-| Automate | Tasks & schedules | `/tasks` | Pick an agent (or the AI planner), give input, approve, run now or on a schedule |
-| Automate | Application Factory | `/applications` | Source bundles, checks and app templates (open in App Builder) |
-| Automate | Integrations & MCP | `/integrations` | API connectors (SAP, Dynamics, Salesforce, REST, MCP) and MCP tokens |
-| Automate | AI models & plan | `/ai-hub` | Free Aadhi model, Pro/Enterprise premium models via Aadhi, usage today |
-| Operate | Control Tower | `/control-tower` | Approvals from every agent, organization-wide runs and schedules |
-| Operate | Agent Tower | `/agent-tower` | Per-agent readiness, approvals, runs and errors (includes "<agent> · in your systems") |
-| Operate | Execution Monitoring | `/runs` | Every run from every agent: visual step timeline or JSON log, filters, stop and resume |
-| Operate | Team | `/team` | Members, roles and invitations |
+| Agents | Agent Tower | `/agent-tower` | Agents in use: status, approvals, runs and errors |
+| Settings | Connect your systems | `/integrations` | API connectors (SAP, Dynamics, Salesforce, REST, MCP) and links for AI apps (MCP) |
+| Settings | Team | `/settings` | Members, roles and invitations |
+| Settings | Plan & billing | `/billing` | Trial, plans, payments and invoices |
+| Settings | AI models | `/ai-hub` | Which AI models your package includes, usage today |
+| Settings | Workspace settings | `/security` | Environment label, roles and permissions, policies |
+
+The environment label (Sandbox, Development, Test, Production) is shown to the team. It does not restrict which connected systems agents can reach.
 
 The bell in the header shows notifications (approval needed, run finished, records posted, plan requests).
 The AI Browser is not part of the web workspace; it ships as the desktop and Android apps (downloads on aadhi.io).

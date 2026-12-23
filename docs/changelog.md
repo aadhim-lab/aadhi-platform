@@ -3,6 +3,14 @@
 Changes merged into `claude/monday-demo-erp-appfactory`, the branch deployed on
 vps1. Newest first. Each entry links its pull request.
 
+## 23 December 2026
+
+**Ease of use, in every area**
+- Navigation regrouped with plain names (Give an agent work, Approvals, Activity, My apps, Connect your systems).
+- New users can try agents on a sample company in one click. Lists from the sample company, and from any API that names its list after the contents, are now read (they came back empty). Number fields are sent as numbers.
+- Workspace settings opens again (it was blank). Agent Builder runs show the right date.
+- Errors appear next to the button that caused them, in plain words. "Stop all agents" asks first.
+
 ## 20 December 2026
 
 **AI layer (Aadhi Universe)**

@@ -1,5 +1,5 @@
-"""Signed-in journey through the workspace: dashboard, agents in your own systems, approvals in Control
-Tower, Execution Monitoring (visual and JSON), Tasks & schedules, notifications, AI plan, team and sign-out.
+"""Signed-in journey through the workspace: dashboard, workspace settings, giving an agent work in your own
+systems, Approvals, Activity (steps and technical log), Tasks & schedules, notifications, AI models, team and sign-out.
 
 The server under test (AADHI_TEST_URL) shares this process's database, so the test runs the queue and the
 agent-action worker in-process. A fake ERP (from tests/test_agent_actions.py) stands in for the customer's system;
@@ -81,22 +81,28 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         if width == 360:
             self.verify_owner_can_change_role(page, team, account["tenant_id"])
 
-        # AI models & plan.
-        self.open_page(page, nav, "AI models & plan")
-        expect(page.get_by_role("heading", name="AI models & plan")).to_be_visible()
-        expect(page.get_by_text("Your plan: Aadhi Free")).to_be_visible()
+        # Workspace settings opens straight from a link, before the account details have loaded.
+        page.goto(BASE + "/security")
+        expect(page.get_by_role("heading", name="Workspace settings")).to_be_visible()
+        expect(page.get_by_role("heading", name="Roles and permissions")).to_be_visible()
 
-        # Agents in your systems: connect the customer's ERP (no API), enable a form, prepare records.
-        self.open_page(page, nav, "Agents in your systems")
+        # AI models.
+        self.open_page(page, nav, "AI models")
+        expect(page.get_by_role("heading", name="AI models", exact=True)).to_be_visible()
+        expect(page.get_by_text("AI package: Aadhi Free")).to_be_visible()
+
+        # Give an agent work: connect the customer's ERP (no API), enable a form, prepare records.
+        self.open_page(page, nav, "Give an agent work")
         actions = page.locator("#actions-page")
+        expect(actions.get_by_role("button", name="Try with sample data")).to_be_visible()
         connect = actions.locator("form.ax-connect").first
-        connect.get_by_label("System name").fill("Customer ERP")
-        connect.get_by_label("Address").fill(self.erp_url)
-        connect.get_by_label("Sign-in user").fill("admin@acme.test")
+        connect.get_by_label("What do you call it?").fill("Customer ERP")
+        connect.get_by_label("Web address").fill(self.erp_url)
+        connect.get_by_label("User name or email").fill("admin@acme.test")
         connect.get_by_label("Password").fill("pw")
-        connect.get_by_role("button", name="Connect and find forms").click()
-        expect(actions.get_by_label("System and action")).to_be_visible(timeout=30000)
-        enable = actions.get_by_role("button", name=re.compile("^Enable"))
+        connect.get_by_role("button", name="Connect", exact=True).click()
+        expect(actions.get_by_label("Where, and what kind of work")).to_be_visible(timeout=30000)
+        enable = actions.get_by_role("button", name=re.compile("^Allow"))
         if enable.count():
             enable.first.click()
         instruction = "Create 3 new customers from this week's trade-show contacts in Chennai"
@@ -106,8 +112,8 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertTrue(page.evaluate(NO_OVERFLOW))
         page.screenshot(path=f"test-reports/agent-records-{width}.png", full_page=True)
 
-        # Approve from Control Tower, then the worker posts the records into the ERP.
-        self.open_page(page, nav, "Control Tower")
+        # Approve from Approvals, then the worker posts the records into the ERP.
+        self.open_page(page, nav, "Approvals")
         approvals = page.locator("#ct-approvals-root")
         item = approvals.locator(".ax-approval").filter(has_text=instruction)
         expect(item).to_be_visible()
@@ -117,14 +123,14 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         agent_actions.run_due()
         self.assertEqual(len(FakeErp.customers), before + 3)
 
-        # Execution Monitoring: visual timeline and JSON log.
-        self.open_page(page, nav, "Execution Monitoring")
+        # Activity: visual timeline and technical log.
+        self.open_page(page, nav, "Activity")
         monitor = page.locator("#monitor-page")
         row = monitor.locator(".ax-run-row").filter(has_text=instruction).first
         expect(row).to_be_visible(timeout=15000)
         row.click()
         expect(monitor.get_by_text("Customer added").first).to_be_visible()
-        monitor.get_by_role("button", name="JSON log").click()
+        monitor.get_by_role("button", name="Technical log").click()
         expect(monitor.locator("pre").first).to_contain_text("succeeded")
         self.assertTrue(page.evaluate(NO_OVERFLOW))
         page.screenshot(path=f"test-reports/execution-monitoring-{width}.png", full_page=True)

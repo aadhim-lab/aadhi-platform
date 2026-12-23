@@ -45,7 +45,7 @@ TOOLS = [
     {"name": "get_purchase_order", "title": "Get purchase order", "access": "read",
      "description": "Read one purchase order with its lines.",
      "input_schema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": False}},
-    {"name": "get_inventory", "title": "Get inventory levels", "access": "read",
+    {"name": "get_inventory", "title": "List stock levels", "access": "read", "list": {"columns": ["sku", "description", "on_hand", "reorder_point", "below_reorder", "unit_cost", "warehouse"]},
      "description": "Stock on hand per SKU and whether it is below its reorder point.",
      "input_schema": {"type": "object", "properties": {"sku": {"type": "string"}, "below_reorder_only": {"type": "boolean"}}, "additionalProperties": False}},
     {"name": "list_suppliers", "title": "List suppliers", "access": "read",
@@ -60,8 +60,8 @@ TOOLS = [
     {"name": "create_requisition", "title": "Create purchase requisition", "access": "write",
      "description": "Raise a purchase requisition for a SKU. It waits for approval in the ERP; no order is sent.",
      "input_schema": {"type": "object", "properties": {
-         "sku": {"type": "string"}, "quantity": {"type": "integer", "minimum": 1, "maximum": 100000},
-         "supplier_id": {"type": "string"}, "note": {"type": "string", "maxLength": 500}},
+         "sku": {"type": "string", "enum": [i["sku"] for i in INVENTORY]}, "quantity": {"type": "integer", "minimum": 1, "maximum": 100000},
+         "supplier_id": {"type": "string", "enum": [s["id"] for s in SUPPLIERS]}, "note": {"type": "string", "maxLength": 500}},
          "required": ["sku", "quantity"], "additionalProperties": False}},
 ]
 
@@ -126,5 +126,5 @@ def call(db, tenant, connector_id, uid, tool, args):
         rid = "PR-" + uuid.uuid4().hex[:8].upper()
         db.execute("INSERT INTO connector_records(id,tenant_id,connector_id,kind,payload,created_by,created_at) VALUES (?,?,?,?,?,?,?)",
                    (rid, tenant, connector_id, "requisition", json.dumps(payload), uid, int(time.time())))
-        return {"id": rid, **payload}
+        return {"id": rid, **payload, "message": f"{rid} created for {args['quantity']} x {item['description']}"}
     raise LookupError("Unknown tool")

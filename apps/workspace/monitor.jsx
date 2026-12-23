@@ -76,7 +76,7 @@ export function Monitor() {
   }
 
   return <div className="ax-page">
-    <PageHeader eyebrow="Execution Monitoring" title="Activity" actions={<>
+    <PageHeader eyebrow="Work" title="Activity" actions={<>
       <button type="button" onClick={reload}>Refresh</button>
       {canControl && data && (data.automation_stopped
         ? <button type="button" className="ax-primary" onClick={() => control('resume')}>Turn agents back on</button>

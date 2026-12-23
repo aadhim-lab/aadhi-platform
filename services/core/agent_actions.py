@@ -247,6 +247,15 @@ def _generate(agent, instruction, fields, required, count, model_call=None):
     return records[:count]
 
 
+def _number(value, kind):
+    """The number in a field that needs one ("1,200" is 1200), or None when it holds no number."""
+    try:
+        number = float(str(value).replace(",", "").strip())
+        return int(number) if kind == "integer" else number if abs(number) != float("inf") and number == number else None
+    except (ValueError, OverflowError):
+        return None
+
+
 def _clean(records, fields, required):
     cleaned = []
     for record in records:
@@ -260,6 +269,10 @@ def _clean(records, fields, required):
             value = str(value)[:500]
             if "enum" in spec and value not in spec["enum"]:
                 continue
+            if spec.get("type") in ("integer", "number"):
+                value = _number(value, spec["type"])
+                if value is None:
+                    continue
             row[name] = value
         if all(row.get(r) for r in required) and row:
             cleaned.append(row)
@@ -504,7 +517,11 @@ def read_rows(uid, tenant, target, with_columns=False):
     rows = data.get("records")
     if rows is None:
         found = data.get("data") if isinstance(data.get("data"), list) else data.get("results") if isinstance(data.get("results"), list) else \
-            data.get("items") if isinstance(data.get("items"), list) else data.get("value") if isinstance(data.get("value"), list) else []
+            data.get("items") if isinstance(data.get("items"), list) else data.get("value") if isinstance(data.get("value"), list) else None
+        if found is None:
+            # Many APIs name the list after its contents ({"suppliers": [...]}): use it when it is the only list.
+            lists = [v for v in data.values() if isinstance(v, list)]
+            found = lists[0] if len(lists) == 1 else []
         rows = [r for r in found if isinstance(r, dict)]
     rows = [{str(k)[:80]: (v if isinstance(v, (str, int, float, bool)) or v is None else json.dumps(v)[:300]) for k, v in r.items()} for r in rows[:500]]
     columns = data.get("columns") or list(dict.fromkeys(k for r in rows for k in r))

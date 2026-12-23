@@ -11,6 +11,8 @@ function TrySample({tenant, onConnected}) {
     try {
       const created = await api(tenant, '/connectors', 'POST', {template: 'sample_erp', name: 'Sample company'});
       await api(tenant, `/connectors/${created.id}/test`, 'POST');
+      // Made-up data, so the agent may also create requests here. Each one still waits for approval.
+      await api(tenant, `/connectors/${created.id}/tools/create_requisition`, 'PUT', {enabled: true});
       await onConnected?.();
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
@@ -57,10 +59,11 @@ function QuickConnect({tenant, onConnected}) {
   </form>;
 }
 
+const readable = name => name.replace(/_/g, ' ').trim();
 function RecordsTable({records, editable, onChange}) {
   const columns = useMemo(() => [...new Set(records.flatMap(r => Object.keys(r)))], [records]);
   return <div className="at-table-wrap"><table className="at-table ax-records">
-    <thead><tr><th scope="col">#</th>{columns.map(c => <th key={c} scope="col">{c}</th>)}{editable && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr></thead>
+    <thead><tr><th scope="col">#</th>{columns.map(c => <th key={c} scope="col">{readable(c)}</th>)}{editable && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr></thead>
     <tbody>{records.map((r, i) => <tr key={i}><td>{i + 1}</td>{columns.map(c => <td key={c}>
       {editable ? <input aria-label={`${c} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => onChange(records.map((x, j) => j === i ? {...x, [c]: e.target.value} : x))} /> : (r[c] ?? '')}
     </td>)}{editable && <td><button type="button" className="ax-link" onClick={() => onChange(records.filter((_, j) => j !== i))}>Remove</button></td>}</tr>)}</tbody>
@@ -81,6 +84,23 @@ function EmailDrafts({drafts, editable, onChange}) {
 
 const NAMED_EMAIL = /[\w.%+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}/gi;
 const EMAIL_INTENT = /\b(e-?mail|mail|send (them|each|every|a message|an? (note|reminder|update))|notify|remind)\b/i;
+const VERBS = /^(list|show|get|search|find|add|create|new|register|prepare|enter|insert|update|with|from|your|our)$/;
+const stem = word => word.replace(/(ies|es|s|y)$/, '');
+const wordsOf = text => (text.toLowerCase().match(/[a-z]+/g) || []).filter(w => w.length > 3 && !VERBS.test(w)).map(stem);
+/** Example requests the connected systems can really do; if none of the agent's own examples fit, ask about the lists they offer. */
+export function fittingSuggestions(suggestions, targets) {
+  const fits = text => {
+    const access = /^(list|show|which|how)\b/i.test(text) ? 'read' : 'write';
+    const words = wordsOf(text);
+    return targets.some(t => t.access === access && wordsOf(t.title).some(w => words.includes(w)));
+  };
+  const own = suggestions.filter(fits);
+  if (own.length) return own;
+  const lists = targets.filter(t => t.access === 'read' && /^list\s/i.test(t.title)).map(t => t.title.replace(/^list\s+/i, '').toLowerCase());
+  const adds = targets.filter(t => t.access === 'write' && t.enabled && /^(create|add)\s/i.test(t.title)).map(t => t.title.replace(/^(create|add)\s+/i, '').toLowerCase());
+  const ideas = [...lists.slice(0, 3).map(name => `Show our ${name} and tell me what needs attention`), ...adds.slice(0, 1).map(name => `Create 2 ${name.replace(/s$/, '')}s`)];
+  return ideas.length ? ideas : suggestions;
+}
 const toCsv = rows => { const cols = [...new Set(rows.flatMap(r => Object.keys(r)))]; const q = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? ''); return [cols.join(','), ...rows.map(r => cols.map(c => q(r[c])).join(','))].join('\n'); };
 
 export function AgentActions({fixedAgent, embedded}) {
@@ -116,7 +136,7 @@ export function AgentActions({fixedAgent, embedded}) {
       const title = t.title.toLowerCase();
       const read = t.access === 'read';
       const score = stems.reduce((n, w) => n + (title.includes(w) ? 2 : 0), 0) + hints.reduce((n, h) => n + (title.includes(h) ? 1.5 : 0), 0)
-        + (wantsRead ? (read ? 2 : -1) : (read ? -1 : (/^(add|new|create)/.test(title) ? 1 : 0))) + (t.enabled ? 0.5 : 0);
+        + (wantsRead ? (read ? 2 : -1) : (read ? -2 : (/^(add|new|create)/.test(title) ? 1 : 0))) + (t.enabled ? 0.5 : 0);
       if (score > bestScore) { best = t; bestScore = score; }
     }
     return bestScore >= 1.5 ? best : null;
@@ -146,7 +166,7 @@ export function AgentActions({fixedAgent, embedded}) {
   }, []);
   const live = draft && (history.data || []).find(a => a.id === draft.id);
   const current = live || draft;
-  function suggestionsOf(id) { return (agents.find(a => a.id === id)?.suggestions) || []; }
+  function suggestionsOf(id) { return fittingSuggestions(agents.find(a => a.id === id)?.suggestions || [], list); }
   const suggestions = suggestionsOf(agent);
 
   async function enable() {
@@ -175,7 +195,7 @@ export function AgentActions({fixedAgent, embedded}) {
   const agentName = agents.find(a => a.id === agent)?.name || 'Agent';
 
   return <div className={embedded ? 'ax-embedded' : 'ax-page'}>
-    {!embedded && <PageHeader eyebrow="Agents in your systems" title="Give an agent work">
+    {!embedded && <PageHeader eyebrow="Work" title="Give an agent work">
       Say what you need in your own words. The agent prepares it in the ERP, CRM or portal you already use, and you check it before anything is saved.
     </PageHeader>}
     <ol className="ax-howto" aria-label="How it works">
@@ -202,8 +222,8 @@ export function AgentActions({fixedAgent, embedded}) {
       </div>
       {chosen && !chosen.enabled && <p className="ax-note">Agents are not allowed to do this yet. {canDecide
         ? <button type="button" className="ax-link" onClick={enable} disabled={busy === 'enable'}>Allow “{chosen.title}”</button> : 'Ask an owner or admin to allow it.'}</p>}
-      {chosen && chosen.access === 'write' && <p className="erp-muted ax-fields">Fields the agent fills: {Object.keys(chosen.fields).slice(0, 14).join(', ')}{Object.keys(chosen.fields).length > 14 ? '…' : ''}</p>}
-      {chosen && chosen.access === 'read' && <p className="erp-muted ax-fields">The agent reads this list now (nothing changes in your system){chosen.columns?.length ? ': ' + chosen.columns.slice(0, 10).join(', ') : ''}. Ask a question about it, or ask it to email the people in it; emails wait for your approval.</p>}
+      {chosen && chosen.access === 'write' && <p className="erp-muted ax-fields">Fields the agent fills: {Object.keys(chosen.fields).slice(0, 14).map(readable).join(', ')}{Object.keys(chosen.fields).length > 14 ? '…' : ''}</p>}
+      {chosen && chosen.access === 'read' && <p className="erp-muted ax-fields">The agent reads this list now (nothing changes in your system){chosen.columns?.length ? ': ' + chosen.columns.slice(0, 10).map(readable).join(', ') : ''}. Ask a question about it, or ask it to email the people in it; emails wait for your approval.</p>}
       <label>What should the {agentName} do?<textarea rows={3} value={instruction} onChange={e => setInstruction(e.target.value)} required minLength={3} maxLength={2000}
         placeholder={suggestions[0] || 'Describe the records to create'} /></label>
       {suggestions.length > 0 && <div className="mk-chips" role="group" aria-label="Examples">{suggestions.map(s => <button key={s} type="button" onClick={() => setInstruction(s)}>{s}</button>)}</div>}

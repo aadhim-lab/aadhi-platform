@@ -1549,7 +1549,8 @@ body[data-assistant=open] .ai-launcher{opacity:0;pointer-events:none}
 .acct-nowrap{white-space:nowrap}
 
 /* Ease of use: errors beside the button, sign-in shortcuts, pop-up messages and room for the assistant button. */
-.form-error{margin:0!important;padding:10px 12px;border-radius:10px;font-size:14px;font-weight:600;color:var(--bad)!important;background:var(--bad-bg)}
+.form-error{margin:0!important;padding:10px 12px;border-radius:10px;font-size:14px;font-weight:600;color:#b42335!important;background:#fdecee}
+:root[data-theme=dark] .form-error{color:#fda4af!important;background:#3a1520}
 .form-error:empty{display:none}
 .auth-switch{display:none}
 .toast{position:fixed;z-index:60;left:50%;bottom:28px;transform:translateX(-50%);max-width:min(92vw,460px);padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 18px 44px #0006}
