@@ -32,7 +32,7 @@ async function api(path,method='GET',body){
  const response=await apiResponse(path,method,body);
  return response.status===204?null:response.json();
 }
-function reset(){generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+function reset(){document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:null}));generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
  for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
@@ -45,6 +45,7 @@ async function refresh(){
  const updateOverview=refreshOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
  const canManage=['owner','admin'].includes(role);
+ document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:{tenant,role,api,current:()=>g===generation}}));
  if(canManage)teamPanel(tenant,g,role==='owner');
  const schedules=schedulePanel(tenant,g,canManage,updateOverview);
  const applications=applicationPanel(tenant,g,updateOverview,canManage);

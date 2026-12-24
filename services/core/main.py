@@ -3,12 +3,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import json
 import sqlite3
-from fastapi import FastAPI, Depends, HTTPException, Response
+from fastapi import FastAPI, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from typing import Any
 from pydantic import BaseModel, Field
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, control_tower, connectors, mcp_server
+import os
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -20,6 +22,8 @@ async def lifespan(app):
     scheduling.initialize()
     artifacts.initialize()
     browser_sessions.initialize()
+    connectors.initialize()
+    mcp_server.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -469,6 +473,164 @@ def assistant_ask(tenant_id:str,body:AssistantRequest,uid=Depends(current_user))
 def customer_control_summary(tenant_id:str,uid=Depends(current_user)):
     return automation_call(control_tower.summary,uid,tenant_id)
 
+# ---------------------------------------------------------------- Integration Hub
+
+def connector_call(fn,*args,**kwargs):
+    try:
+        return fn(*args,**kwargs)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc) or "Access denied")
+    except LookupError as exc:
+        raise HTTPException(404,str(exc).strip("'") or "Not found")
+    except OverflowError as exc:
+        raise HTTPException(429 if "rate" in str(exc).lower() else 409,str(exc))
+    except connectors.ConnectorError as exc:
+        raise HTTPException(502,str(exc))
+    except ValueError as exc:
+        raise HTTPException(422,str(exc))
+
+class ConnectorCreate(BaseModel):
+    template: str = Field(min_length=1,max_length=80)
+    name: str | None = Field(default=None,max_length=80)
+    base_url: str | None = Field(default=None,max_length=2048)
+    auth_type: Literal["none","bearer","api_key","basic"] | None = None
+    auth_header: str | None = Field(default=None,max_length=64)
+    secret: str | None = Field(default=None,max_length=8192)
+    rate_limit: int | None = Field(default=None,ge=1,le=600)
+
+class ConnectorUpdate(BaseModel):
+    name: str | None = Field(default=None,max_length=80)
+    base_url: str | None = Field(default=None,max_length=2048)
+    auth_type: Literal["none","bearer","api_key","basic"] | None = None
+    auth_header: str | None = Field(default=None,max_length=64)
+    secret: str | None = Field(default=None,max_length=8192)
+    status: Literal["active","disabled"] | None = None
+    rate_limit: int | None = Field(default=None,ge=1,le=600)
+
+class ToolPolicy(BaseModel):
+    enabled: bool
+
+class ToolCall(BaseModel):
+    arguments: dict[str,Any] = Field(default_factory=dict)
+
+class McpTokenCreate(BaseModel):
+    name: str = Field(min_length=1,max_length=80)
+    scope: Literal["read","write"] = "read"
+    days: int = Field(default=90,ge=1,le=365)
+
+@app.get("/api/connectors/directory")
+def connector_directory():
+    return connectors.directory()
+
+@app.get("/api/tenants/{tenant_id}/connectors")
+def list_connectors(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(connectors.list_connectors,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/connectors",status_code=201)
+def create_connector(tenant_id:str,body:ConnectorCreate,uid=Depends(current_user)):
+    return connector_call(connectors.create,uid,tenant_id,body.model_dump())
+
+@app.get("/api/tenants/{tenant_id}/connectors/{connector_id}")
+def get_connector(tenant_id:str,connector_id:str,uid=Depends(current_user)):
+    return connector_call(connectors.get,uid,tenant_id,connector_id)
+
+@app.patch("/api/tenants/{tenant_id}/connectors/{connector_id}")
+def update_connector(tenant_id:str,connector_id:str,body:ConnectorUpdate,uid=Depends(current_user)):
+    return connector_call(connectors.update,uid,tenant_id,connector_id,body.model_dump())
+
+@app.delete("/api/tenants/{tenant_id}/connectors/{connector_id}",status_code=204)
+def delete_connector(tenant_id:str,connector_id:str,uid=Depends(current_user)):
+    connector_call(connectors.delete,uid,tenant_id,connector_id)
+    return Response(status_code=204)
+
+@app.post("/api/tenants/{tenant_id}/connectors/{connector_id}/test")
+def test_connector(tenant_id:str,connector_id:str,uid=Depends(current_user)):
+    return connector_call(connectors.test,uid,tenant_id,connector_id)
+
+@app.put("/api/tenants/{tenant_id}/connectors/{connector_id}/tools/{tool}")
+def set_connector_tool(tenant_id:str,connector_id:str,tool:str,body:ToolPolicy,uid=Depends(current_user)):
+    return connector_call(connectors.set_tool_policy,uid,tenant_id,connector_id,tool,body.enabled)
+
+@app.post("/api/tenants/{tenant_id}/connectors/{connector_id}/tools/{tool}/call")
+def call_connector_tool(tenant_id:str,connector_id:str,tool:str,body:ToolCall,uid=Depends(current_user)):
+    return connector_call(connectors.call_tool,uid,tenant_id,connector_id,tool,body.arguments)
+
+@app.get("/api/tenants/{tenant_id}/connector-tools")
+def connector_tools(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(connectors.available_tools,uid,tenant_id)
+
+@app.get("/api/tenants/{tenant_id}/connector-audit")
+def connector_audit(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(connectors.audit_log,uid,tenant_id)
+
+@app.get("/api/tenants/{tenant_id}/mcp-tokens")
+def list_mcp_tokens(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(mcp_server.list_tokens,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/mcp-tokens",status_code=201)
+def create_mcp_token(tenant_id:str,body:McpTokenCreate,uid=Depends(current_user)):
+    return connector_call(mcp_server.create_token,uid,tenant_id,body.name,body.scope,body.days)
+
+@app.delete("/api/tenants/{tenant_id}/mcp-tokens/{token_id}",status_code=204)
+def revoke_mcp_token(tenant_id:str,token_id:str,uid=Depends(current_user)):
+    connector_call(mcp_server.revoke_token,uid,tenant_id,token_id)
+    return Response(status_code=204)
+
+def public_base_url(request: Request):
+    return os.environ.get("AADHI_PUBLIC_URL") or str(request.base_url)
+
+@app.get("/api/mcp-server")
+def mcp_server_info(request: Request):
+    return mcp_server.server_info(public_base_url(request))
+
+def mcp_origin_allowed(request: Request):
+    origin=request.headers.get("origin")
+    if not origin:
+        return True
+    allowed={o.strip().rstrip("/") for o in os.environ.get("AADHI_MCP_ALLOWED_ORIGINS","").split(",") if o.strip()}
+    allowed.add(public_base_url(request).rstrip("/"))
+    return origin.rstrip("/") in allowed
+
+def mcp_unauthorized():
+    return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32001,"message":"Authentication required: send an AADHI MCP access token as a Bearer token"}},
+                        status_code=401,headers={"WWW-Authenticate":'Bearer realm="aadhi-mcp"'})
+
+@app.post("/mcp",include_in_schema=False)
+@app.post("/mcp/",include_in_schema=False)
+async def mcp_endpoint(request: Request):
+    if not mcp_origin_allowed(request):
+        return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32600,"message":"Origin not allowed"}},status_code=403)
+    header=request.headers.get("authorization","")
+    ctx=mcp_server.authenticate(header[7:].strip()) if header[:7].lower()=="bearer " else None
+    if not ctx:
+        return mcp_unauthorized()
+    if not mcp_server.allow_request(ctx["token_id"]):
+        return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32000,"message":"Rate limit exceeded"}},status_code=429,headers={"Retry-After":"60"})
+    raw=await request.body()
+    if len(raw)>256_000:
+        return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32600,"message":"Request too large"}},status_code=413)
+    try:
+        message=json.loads(raw)
+    except ValueError:
+        return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32700,"message":"Parse error"}},status_code=400)
+    from starlette.concurrency import run_in_threadpool
+    if isinstance(message,list):
+        if not message or len(message)>20:
+            return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32600,"message":"Invalid batch"}},status_code=400)
+        responses=[r for r in [await run_in_threadpool(mcp_server.handle,m,ctx) for m in message] if r is not None]
+        return JSONResponse(responses) if responses else Response(status_code=202)
+    response=await run_in_threadpool(mcp_server.handle,message,ctx)
+    if response is None:
+        return Response(status_code=202)
+    return JSONResponse(response)
+
+@app.get("/mcp",include_in_schema=False)
+@app.get("/mcp/",include_in_schema=False)
+@app.delete("/mcp",include_in_schema=False)
+@app.delete("/mcp/",include_in_schema=False)
+def mcp_stream_not_supported():
+    return Response(status_code=405,headers={"Allow":"POST"})
+
 @app.get("/ai-hub",include_in_schema=False)
 @app.get("/app",include_in_schema=False)
 @app.get("/control-tower",include_in_schema=False)
@@ -482,6 +644,8 @@ def customer_control_summary(tenant_id:str,uid=Depends(current_user)):
 @app.get("/runs",include_in_schema=False)
 @app.get("/applications",include_in_schema=False)
 @app.get("/team",include_in_schema=False)
+@app.get("/integrations",include_in_schema=False)
+@app.get("/connectors",include_in_schema=False)
 def workspace_page():
     return FileResponse(ROOT / "apps/workspace/index.html")
 
