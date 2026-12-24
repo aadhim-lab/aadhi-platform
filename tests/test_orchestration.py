@@ -98,6 +98,18 @@ class GoalTests(WorkTests):
         self.assertIn("You said no", refused["steps"][0]["need"]["text"])
         self.assertEqual(len(FakeApp.books), 1)
 
+    def test_a_planned_question_is_asked_with_what_was_found(self):
+        self.brain.plan = [{"title": "Read", "use": "City Library: Books", "instruction": "List books"},
+                           {"title": "How many", "use": "Ask me", "instruction": "Ask how many copies to order of the book found in the previous step"}]
+        plan = self.brain.model
+
+        def model(messages, max_tokens=3000):
+            return {"question": "How many copies of Dune should we order?"} if "Write the question" in messages[0]["content"] else plan(messages, max_tokens)
+        FakeApp.books = [("Dune", "Herbert")]
+        with patch.object(orchestration, "_model", model):
+            asked = self.go(self.give("Order more of the book we have least of"))
+        self.assertEqual(asked["steps"][1]["need"], {"kind": "answer", "text": "How many copies of Dune should we order?"})
+
     def test_only_the_person_can_ask_for_made_up_records(self):
         self.brain.plan = [{"title": "Add", "use": "City Library: Add Book", "instruction": "Generate 5 sample example books"}]
         made = [{"title": "Pride and Prejudice", "author_name": "Jane Austen"}]

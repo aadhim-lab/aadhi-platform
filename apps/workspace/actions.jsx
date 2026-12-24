@@ -336,7 +336,7 @@ export function AgentActions({fixedAgent, embedded}) {
           <button type="button" onClick={() => setInstruction('Email each of these about ')}>Email these people…</button></div>}
         {current.status === 'awaiting_approval' && (canDecide ? <>
           {current.can_always_allow && <label className="ax-check"><input type="checkbox" checked={always} onChange={e => setAlways(e.target.checked)} />
-            <span>From now on, do “{current.tool_title}” in {current.connector_name} without asking me <small>Up to 200 records at a time. You can stop this in Approvals.</small></span></label>}
+            <span>From now on, do “{current.tool_title}” in {current.connector_name} without asking me <small>Up to 200 records at a time from your lists, and 10 that an agent works out itself. You can stop this in Approvals.</small></span></label>}
           <div className="ax-row">
             <button type="button" className="ax-primary" onClick={() => approve(true)} disabled={Boolean(busy) || !records.length}>{current.kind === 'email' ? `Approve and send ${records.length} emails` : `Approve and save ${records.length} record${records.length === 1 ? '' : 's'}`}</button>
             <button type="button" onClick={() => approve(false)} disabled={Boolean(busy)}>Reject</button>

@@ -132,6 +132,14 @@ class AgentActionTests(unittest.TestCase):
             self.assertEqual(count(text, title), expected, text)
         self.assertEqual(count("add 20 books to the system", "Add Book"), 20)
 
+    def test_made_up_records_only_when_asked_for(self):
+        target = {"title": "Create purchase requisition", "connector": "Demo items Ltd"}
+        for text, expected in (("In our sample company, raise a purchase requisition for the item that is most short", False),
+                               ("Add the new items, for example the ones from Monday", False), ("Raise a requisition in Demo items Ltd", False),
+                               ("Book a demo with Ravi", False), ("Create 3 sample requisitions", True), ("Add some dummy data", True),
+                               ("Create 2 realistic purchase requisitions", True), ("Generate 5 of them", True), ("Give me a few examples", True)):
+            self.assertEqual(agent_actions._wants_examples(text, target), expected, text)
+
     def test_one_request_is_never_saved_many_times(self):
         """Seen live: "40 units" in a goal's step became 25 identical requisitions in the sample company."""
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db"}), TestClient(app) as client:
@@ -145,12 +153,18 @@ class AgentActionTests(unittest.TestCase):
             conn = client.post(base + "/connectors", json={"template": "sample_erp", "name": "Sample company"}, headers=h).json()["id"]
             client.post(f"{base}/connectors/{conn}/test", headers=h)
             client.put(f"{base}/connectors/{conn}/tools/create_requisition", json={"enabled": True}, headers=h)
-            body = {"agent": "erp", "connector_id": conn, "tool": "create_requisition", "_exact": True, "_said": "order the item that is most short",
+            body = {"agent": "erp", "connector_id": conn, "tool": "create_requisition", "_exact": True, "_said": "in our sample company, order the item that is most short",
                     "instruction": "Create a purchase requisition for SKU-1005, 40 units"}
             same = {"sku": "SKU-1005", "quantity": 40}
             with patch.object(agent_actions, "_generate", return_value=[same] * 25):
                 item = agent_actions.create(uid, tenant, body)
                 self.assertEqual((item["records"], item["note"]), ([same], "24 left out because they were the same as another record."))
+            with connection() as db:
+                agent_actions.grant_standing(db, uid, tenant, conn, "Sample company", "create_requisition", "Create purchase requisition")
+            for size, status in ((10, "queued"), (11, "awaiting_approval")):  # always allowed, but a long list of an agent's own is checked
+                text = "Create requisitions for SKU-1005: " + ", ".join(f"{n} units" for n in range(1, size + 1))
+                with patch.object(agent_actions, "_generate", return_value=[{"sku": "SKU-1005", "quantity": n} for n in range(1, size + 1)]):
+                    self.assertEqual(agent_actions.create(uid, tenant, {**body, "instruction": text})["status"], status)
             with patch.object(agent_actions, "_generate", return_value=[]), self.assertRaisesRegex(ValueError, "does not make them up"):
                 agent_actions.create(uid, tenant, body)
 
