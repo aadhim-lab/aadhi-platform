@@ -1,0 +1,22 @@
+[Unit]
+Description=Private Hermes and OpenClaw helpers for Aadhi customers
+After=docker.service network-online.target
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+EnvironmentFile=/etc/aadhi/helpers.env
+ExecStartPre=/bin/sh /opt/aadhi-helpers/firewall.sh
+ExecStart=/usr/bin/python3 -I /opt/aadhi-helpers/broker.py
+Restart=always
+RestartSec=5
+# It needs root for Docker, the firewall check and the owner of the customers' folders, and nothing more.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/aadhi-helpers /run
+StateDirectory=aadhi-helpers
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target docker.service

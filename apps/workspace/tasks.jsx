@@ -108,7 +108,7 @@ function TaskDetail({id, tenant, canRun, agentName, onChanged, onClose}) {
     </div>
     {plan && <>
       <h3 className="tk-sub">Plan</h3>
-      <ol className="ax-plan">{plan.steps.map((s, i) => <li key={i}><strong>{agentName(s.agent_id)}</strong><small>{workTitle(s.task).slice(0, 300)}</small></li>)}</ol>
+      <ol className="ax-plan">{plan.steps.map((s, i) => <li key={i}><strong>{agentName(s.agent_id)}</strong><small>{workTitle(s.task, '', 300)}</small></li>)}</ol>
     </>}
     {!plan && <div className="ax-note ax-row"><span>{item.plans.length ? 'The last plan was rejected.' : 'This task has no plan yet.'}</span>
       <button type="button" className="ax-primary" disabled={Boolean(busy)} onClick={() => act('plan', () => api(tenant, `/jobs/${id}/plans`, 'POST'))}>{busy === 'plan' ? 'Planning…' : 'Let AI plan it'}</button></div>}
@@ -252,7 +252,7 @@ export function Tasks() {
       {plan && <div className="tk-plan" aria-live="polite">
         <div className="ax-row"><h3 className="tk-sub">Review the plan</h3><Status value={plan.status} />
           {plan.planner === 'rules' && <small className="erp-muted">Agents chosen by Aadhi</small>}</div>
-        <ol className="ax-plan">{(plan.steps || []).map((s, i) => <li key={i}><strong>{agentName(s.agent_id)}</strong><small>{workTitle(s.task).slice(0, 280)}</small></li>)}</ol>
+        <ol className="ax-plan">{(plan.steps || []).map((s, i) => <li key={i}><strong>{agentName(s.agent_id)}</strong><small>{workTitle(s.task, '', 280)}</small></li>)}</ol>
         {canRun ? <>
           <div className="ax-row">
             <button type="button" className="ax-primary" onClick={() => approve(false)} disabled={Boolean(busy)}>{busy === 'run' ? 'Starting…' : 'Approve and run now'}</button>

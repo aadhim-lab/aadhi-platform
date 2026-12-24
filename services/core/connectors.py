@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from . import connector_catalogue as catalogue
-from . import connector_http, identity, sample_erp, storage, webapp_connector, smtp_mail
+from . import connector_http, helpers, identity, sample_erp, storage, webapp_connector, smtp_mail
 
 _log = logging.getLogger(__name__)
 WEBAPP = "webapp_forms"
@@ -185,7 +185,7 @@ def _row(db, tenant, cid):
 
 
 def _template_tools(template):
-    if template["kind"] == "builtin":
+    if template["kind"] == "builtin" and not template.get("helper"):
         return [dict(t) for t in sample_erp.TOOLS]
     tools = []
     for op in template.get("operations", []):
@@ -267,7 +267,7 @@ def _validate_config(template, *, base_url, auth_type, auth_header, secret, exis
 # ---------------------------------------------------------------- management
 
 def directory():
-    return catalogue.public()
+    return catalogue.public(helpers.offered)
 
 
 def list_connectors(uid, tenant):
@@ -288,7 +288,7 @@ def get(uid, tenant, cid):
 
 def create(uid, tenant, body):
     template = catalogue.BY_ID.get(body.get("template"))
-    if not template:
+    if not template or not helpers.offered(template):
         raise ValueError("Unknown connector template")
     name = (body.get("name") or template["name"]).strip()
     if not 1 <= len(name) <= 80:
@@ -303,11 +303,16 @@ def create(uid, tenant, body):
         _require_admin(db, uid, tenant)
         if db.execute("SELECT COUNT(*) AS n FROM connectors WHERE tenant_id=?", (tenant,)).fetchone()["n"] >= MAX_CONNECTORS:
             raise OverflowError("Connector limit reached")
+        if template.get("helper") and db.execute("SELECT 1 FROM connectors WHERE tenant_id=? AND template=?", (tenant, template["id"])).fetchone():
+            raise ValueError(f"{template['name']} is already turned on")
         cid, now = str(uuid.uuid4()), _now()
         db.execute("""INSERT INTO connectors(id,tenant_id,template,kind,name,base_url,auth_type,auth_header,secret,rate_limit,created_by,created_at,updated_at,secret_rotated_at)
                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                    (cid, tenant, template["id"], template["kind"], name, base_url, auth_type, auth_header,
                     _encrypt(secret) if auth_type != "none" else None, rate_limit, uid, now, now, now if secret else None))
+        if template.get("helper"):
+            # Turning it on is the permission to use it. What it does for a goal still waits for approval.
+            db.execute("UPDATE connectors SET tool_policy=? WHERE id=?", (json.dumps({o["name"]: True for o in template["operations"]}), cid))
         row = _row(db, tenant, cid)
         _audit(db, tenant, uid, "workspace", "connector.create", "ok", connector=row, detail=template["id"])
         return _public(row)
@@ -363,6 +368,15 @@ def delete(uid, tenant, cid):
     with storage.connection() as db:
         _require_admin(db, uid, tenant)
         row = _row(db, tenant, cid)
+    template = catalogue.BY_ID.get(row["template"], {})
+    if template.get("helper") and helpers.offered(template):
+        try:
+            helpers.remove(row, template["helper"])
+        except helpers.HelperError as exc:
+            _log.warning("A helper was not removed: %s", exc)
+            raise ConnectorError(f"{row['name']} could not be removed just now. Try again in a few minutes.")
+    with storage.connection() as db:
+        _require_admin(db, uid, tenant)
         db.execute("DELETE FROM connectors WHERE tenant_id=? AND id=?", (tenant, cid))
         db.execute("DELETE FROM connector_usage WHERE connector_id=?", (cid,))
         _audit(db, tenant, uid, "workspace", "connector.delete", "ok", connector=row)
@@ -656,7 +670,9 @@ def test(uid, tenant, cid):
     tools, server_info = None, None
     try:
         secret = _decrypt(row["secret"])
-        if row["kind"] == "builtin":
+        if catalogue.BY_ID.get(row["template"], {}).get("helper"):
+            status, message = "ok", helpers.turn_on(row, catalogue.BY_ID[row["template"]]["helper"])
+        elif row["kind"] == "builtin":
             status, message = "ok", "Sandbox ERP is available"
         elif row["template"] == SMTP:
             username, _, password = secret.partition(":")
@@ -687,6 +703,8 @@ def test(uid, tenant, cid):
                 status, message = "ok", f"Reachable (HTTP {code})"
     except ConnectorError as exc:
         status, message = ("auth_failed" if "credential" in str(exc) else "error"), str(exc)
+    except helpers.HelperError as exc:
+        status, message = "error", str(exc)
     except webapp_connector.WebAppError as exc:
         status, message = ("auth_failed" if "Sign-in" in str(exc) else "error"), str(exc)
     except smtp_mail.MailError as exc:
@@ -779,7 +797,16 @@ def call_tool(uid, tenant, cid, tool_name, arguments, *, channel="workspace"):
         raise ValueError("Arguments must be a JSON object under 64 KB")
     started, outcome, detail = time.monotonic(), "ok", None
     try:
-        if row["kind"] == "builtin":
+        if catalogue.BY_ID.get(row["template"], {}).get("helper"):
+            try:
+                result = _json_result(helpers.call(row, catalogue.BY_ID[row["template"]]["helper"], tool_name, arguments))
+            except helpers.HelperBusy as exc:
+                raise Busy(str(exc))
+            except helpers.HelperUncertain as exc:
+                raise Uncertain(str(exc))
+            except helpers.HelperError as exc:
+                raise ConnectorError(str(exc))
+        elif row["kind"] == "builtin":
             with storage.connection() as db:
                 result = _json_result(sample_erp.call(db, tenant, cid, uid, tool_name, arguments))
         elif row["template"] == SMTP:

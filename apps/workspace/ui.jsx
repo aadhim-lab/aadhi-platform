@@ -16,10 +16,10 @@ export class ErrorBoundary extends React.Component {
 const MODEL_NAMES = {auto: 'Auto (recommended)', aadhi: 'Aadhi Universe', local: 'Private (Aadhi servers only)'};
 export const modelName = id => MODEL_NAMES[id] || id;
 
-/** A readable title for work whose text is pasted data (JSON) instead of a sentence. */
-export function workTitle(text, agent) {
-  const value = String(text || '').trim();
-  if (!/^[[{]/.test(value)) return value;
+/** A short, readable title for work: without the results of earlier steps that came with it, and without pasted data (JSON). */
+export function workTitle(text, agent, size = 160) {
+  const value = String(text || '').split(/\n\s*Details found by earlier steps:/)[0].trim();
+  if (!/^[[{]/.test(value)) return value.length > size ? value.slice(0, size - 1).trimEnd() + '…' : value;
   return (agent ? agent + ': ' : '') + 'pasted data';
 }
 

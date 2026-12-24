@@ -23,6 +23,9 @@ for approval unless allowed from now on. The address must be public HTTPS. A
 Hermes or OpenClaw key gives full control of that agent's machine, so use one that
 is set apart for this work.
 
+Organizations without their own can turn on one that Aadhi runs: see
+[ready-made helpers](ready-helpers.md).
+
 ## Tokens
 
 Create one in **Integrations → AI clients** (or with
