@@ -32,6 +32,7 @@ _log = logging.getLogger("aadhi.agent_actions")
 MAX_RECORDS = 25  # records an agent writes itself, or emails in one batch
 MAX_IMPORT = 1000  # records that come from the customer's own list
 STANDING_LIMIT = 200  # a bigger batch asks even when this work is always allowed
+STANDING_OWN = 10  # the same, for records an agent worked out itself
 SLICE_RECORDS, SLICE_SECONDS = 25, 30  # then another organization's batch gets its turn
 MAX_WAITS = 12  # times in a row a busy system is waited for before the batch stops
 SAME_FAILURES = 5  # the same refusal this often in a row means the rest would fail too
@@ -271,7 +272,8 @@ def _fallback(fields, count, seed, required=()):
     return rows
 
 
-INVENT = re.compile(r"\b(generate|sample|dummy|demo|test data|example|examples|made[- ]?up|fake|placeholder|imaginary|realistic)\b", re.I)
+INVENT = re.compile(r"\b(?:sample|dummy|demo|example|made[- ]?up|fake|placeholder|imaginary|realistic)\s+((?:[A-Za-z][\w-]*\s*){1,3})", re.I)
+INVENT_PLAIN = re.compile(r"\b(?:(?:some|few|\d+)\s+(?:examples|samples)|test\s+(?:data|records)|generate\s+(?:some|a few|\d+))\b", re.I)
 DAY_WORDS = re.compile(r"\b(today|tomorrow|yesterday|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\d", re.I)
 NUMBER_WORDS = re.compile(r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|dozen|single|an?|free)\b", re.I)
 DATE_VALUE = re.compile(r"\d{4}-\d{2}-\d{2}.*|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}")
@@ -383,13 +385,18 @@ COUNTED = {"record", "row", "entry", "entrie", "item", "example", "sample", "one
 NOT_COUNTED = re.compile(r"(units?|pcs|pieces?|kgs?|days?|weeks?|months?|hours?|minutes?|percent|of|for|each|at|from|to|in|and|per)", re.I)
 
 
+def _nouns(title):
+    """What this work's records may be called, without a plural s."""
+    return COUNTED | {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", title.lower())} - {"create", "list", "make", "save"}
+
+
 def _requested_count(instruction, title):
     """How many records the request asks for: "add 20 books", "the first 5". Any other number (a quantity, a price,
     a number of days) says nothing about how many records there should be."""
     first = re.search(r"\b(?:first|top|only|just)\s+(\d{1,2})\b(?!\s*(?:units?|days?|weeks?|months?|%))", instruction, re.I)
     if first:
         return max(1, min(MAX_RECORDS, int(first.group(1))))
-    nouns = COUNTED | {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", title.lower())} - {"add", "create", "list", "make", "save"}
+    nouns = _nouns(title)
     for match in re.finditer(r"(?<![\w.,/-])(\d{1,2})((?:\s+[A-Za-z][\w-]*){1,4})", instruction):
         for word in match.group(2).split():
             if NOT_COUNTED.fullmatch(word):
@@ -397,6 +404,17 @@ def _requested_count(instruction, title):
             if word.lower().rstrip("s") in nouns:
                 return max(1, min(MAX_RECORDS, int(match.group(1))))
     return None
+
+
+def _wants_examples(text, target):
+    """Whether made-up records are asked for ("add 20 sample books"). "For example" or a system called "Sample company" is not that."""
+    text = re.sub(r"\bfor example\b|\be\.g\.|\bsample company\b", " ", text, flags=re.I)
+    if (target.get("connector") or "").strip():
+        text = re.sub(re.escape(target["connector"].strip()), " ", text, flags=re.I)
+    if INVENT_PLAIN.search(text):
+        return True
+    nouns = _nouns(target["title"]) | {"data", "detail", "value"}
+    return any(w.lower().rstrip("s") in nouns for m in INVENT.finditer(text) for w in m.group(1).split())
 
 
 def _distinct(records):
@@ -594,7 +612,8 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
             note = f"{len(supplied) - len(records)} of {len(supplied)} rows were left out because required details are missing."
     else:
         generated_by, records, unavailable = "model", [], False
-        invent = bool(INVENT.search(body.get("_said") or instruction))
+        asked_in = body.get("_said") or instruction  # in a goal, only the person's own words decide this, not what earlier steps found
+        invent = _wants_examples(asked_in, target)
         if not invent:
             try:
                 raw = _only_stated(_generate(agent, instruction, fields, required, MAX_RECORDS, model_call), fields, instruction)
@@ -610,7 +629,7 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
             # In the built-in sample company a short request may be filled with examples, but never as a step of a goal.
             invent = bool(not records and target.get("sample") and not body.get("_exact"))
         if invent:
-            count = max(1, min(MAX_RECORDS, int(body.get("count") or _requested_count(instruction, target["title"]) or 3)))
+            count = max(1, min(MAX_RECORDS, int(body.get("count") or _requested_count(asked_in, target["title"]) or 3)))
             try:
                 records = [] if unavailable else _distinct(_clean(_generate(agent, instruction, fields, required, count, model_call, invent=True), fields, required))
             except Exception:
@@ -630,7 +649,8 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
 
 def store_write(uid, tenant, agent, instruction, target, records, generated_by, *, note=None, invented=False):
     """Keep a batch: it starts now when this work is always allowed here, otherwise it waits for approval."""
-    allowed = None if invented or len(records) > STANDING_LIMIT else standing_for(tenant, target["connector_id"], target["tool"], target["title"])
+    limit = STANDING_LIMIT if generated_by == "provided" else STANDING_OWN  # what an agent worked out itself is checked sooner
+    allowed = None if invented or len(records) > limit else standing_for(tenant, target["connector_id"], target["tool"], target["title"])
     name = AGENTS.get(agent, {}).get("name", "Agent")
     count = f"{len(records)} record{'s' if len(records) != 1 else ''}"
     return _store(uid, tenant, agent, instruction, target, records, "queued" if allowed else "awaiting_approval", generated_by, kind="write",

@@ -78,7 +78,7 @@ function AlwaysAllowed({version}) {
   }
   return <section className="ax-always" aria-labelledby="ax-always-title">
     <h2 id="ax-always-title">Allowed from now on</h2>
-    <p className="erp-muted">Your agents do this work without asking, up to 200 records at a time. Payments, deletions, emails and made-up examples always ask first.</p>
+    <p className="erp-muted">Your agents do this work without asking, up to 200 records at a time from your lists and 10 that they work out themselves. Payments, deletions, emails and made-up examples always ask first.</p>
     {error && <p className="erp-error" role="alert">{error}</p>}
     {!data.length ? <p className="erp-muted">Nothing yet. When you approve work, tick “From now on” to stop being asked for that kind of work.</p>
       : <ul className="ax-list">{data.map(item => <li key={item.id} className="ax-approval">

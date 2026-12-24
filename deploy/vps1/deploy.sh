@@ -18,7 +18,7 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 BACKUP=/var/backups/aadhi/$STAMP
 
 echo "== Backup to $BACKUP"
-sudo mkdir -p "$BACKUP"
+sudo install -d -m 700 "$BACKUP"  # holds a copy of the database: root only
 sudo cp -a /etc/nginx "$BACKUP/nginx"
 docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' | sudo tee "$BACKUP/docker-ps.txt" >/dev/null
 if docker volume inspect aadhi-platform_platform_data >/dev/null 2>&1; then
