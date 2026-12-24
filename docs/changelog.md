@@ -5,6 +5,14 @@ vps1. Newest first. Each entry links its pull request.
 
 ## 24 December 2026
 
+**Forms of applications without an API** (`webapp_connector.py`)
+
+- Forms are sent the way a browser sends them: with the pressed button, file boxes, radio choices, repeated fields and the form's own page as the referring page. Applications that save only when they receive their button used to show the form again and save nothing.
+- Fields marked with a star or as required, and dates, are checked before anything is sent. "2023" in a date box is said, not sent.
+- When an application refuses a record, its reason is shown, also when it comes as a pop-up, as JSON errors or as a database error. Otherwise the empty fields it marks as needed are named.
+- Lists shown in pages are read past the first page, including the last pages, so new records are found.
+- Test an existing connection once to refresh its fields.
+
 **Orchestration**
 - New page **Orchestration** in the menu: what every agent does now, what needs you, what comes next and what was done in the last 24 hours, across goals, tasks, connected systems and built agents.
 - Give a goal in plain words, once or repeating. A coordinator plans the steps, gives each to the agent that fits (a connected application, a built agent, an Aadhi expert or an outside helper), checks the results and changes the plan when a step fails, up to 3 times before it asks (`orchestration.py`).

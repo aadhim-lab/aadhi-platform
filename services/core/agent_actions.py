@@ -1064,7 +1064,7 @@ def _post(row, record):
     structured = outcome.get("structured") or {}
     text = outcome["content"][0]["text"] if outcome.get("content") else ""
     message = structured.get("message") if isinstance(structured, dict) else None
-    result = {"ok": not outcome["is_error"], "message": str(message or text or "Done")[:300]}
+    result = {"ok": not outcome["is_error"], "message": str(message or text or "Done")[:500]}
     if result["ok"] and isinstance(structured, dict) and structured.get("confirmed") is False:
         result["unconfirmed"] = True  # looked up in the application's own list before the batch is called done
     return result
@@ -1087,6 +1087,15 @@ def is_listed(record, rows, required):
         if wanted[0] in shown and (hits == len(wanted) or hits >= 1 and len(row) <= len(wanted)):
             return True
     return False
+
+
+def _nearly(record, rows, title):
+    first = _words_of(next(iter(record.values()), ""))
+    if len(first) > 3 and any(first in _words_of(v) for row in rows for v in row.values()):
+        return f" A record with that name is in “{title}”, so it may have been saved."
+    if not rows:
+        return f" “{title}” shows no records either."
+    return f" It is not among the {len(rows)} rows Aadhi read from “{title}” either."
 
 
 def list_for(uid, tenant, connector_id, title):
@@ -1126,8 +1135,8 @@ def _verify(row, records, results):
             result["message"] = f"Saved. Found in “{listed['title']}”."
             continue
         result.update(ok=False, uncertain=True, message=(result["message"] + (
-            f" It is not in the first {len(rows)} rows of “{listed['title']}” either." if listed else " Aadhi found no list to check it in.")
-            + f" Please check in {row['connector_name']}.")[:300])
+            _nearly(records[result["index"]], rows, listed["title"]) if listed else " Aadhi found no list to check it in.")
+            + f" Please check in {row['connector_name']}.")[:500])
 
 
 def _finish(row, records, results, ended):
