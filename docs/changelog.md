@@ -9,6 +9,7 @@ vps1. Newest first. Each entry links its pull request.
 - New page **Orchestration** in the menu: what every agent does now, what needs you, what comes next and what was done in the last 24 hours, across goals, tasks, connected systems and built agents.
 - Give a goal in plain words, once or repeating. A coordinator plans the steps, gives each to the agent that fits (a connected application, a built agent, an Aadhi expert or an outside helper), checks the results and changes the plan when a step fails, up to 3 times before it asks (`orchestration.py`).
 - People can reword, reorder, reassign, add or remove steps, pause, skip, repeat, or tell the coordinator what to change. Records, emails and outside helpers still wait for approval, and an email address nobody wrote is asked for.
+- One request is one record: a quantity ("40 units") is no longer read as a number of records, an agent's identical records are saved once, and a step of a goal never fills gaps with examples, not even in the sample company.
 - New connections under **Agents & automation**: n8n workflows (webhook or MCP), Hermes Agent and OpenClaw. A task that may have been done is never sent twice without asking.
 
 **Agent work you can trust, in any connected application**

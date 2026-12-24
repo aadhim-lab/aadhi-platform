@@ -66,7 +66,7 @@ export function ApprovalsInbox({limit, compact, active = true, onChange}) {
 /** Work the organization allowed for good, with a way to end it. */
 function AlwaysAllowed({version}) {
   const {tenant, role} = useSession();
-  const active = useRoute() === '/control-tower';
+  const active = ['/control-tower', '/workspace'].includes(useRoute());  // the app serves this page under both
   const {data, reload} = useTenantData('/standing-approvals', {active});
   const [error, setError] = useState('');
   useEffect(() => { reload(); }, [version]);
