@@ -713,7 +713,7 @@ async function viewAgents(main, options) {
   const grid = h('div', {class: 'grid cols-3'});
   main.append(h('div', {class: 'page'},
     h('div', {class: 'page-head'}, h('div', {}, h('h1', {}, 'Agents'), h('p', {}, 'Aadhi business and engineering agents. Run them from your workspace with plan review and approval.')),
-      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => api('workspace:open-web', '/agents')}, '↗ Agent Studio'))),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => api('workspace:open-web', '/agents')}, '↗ Agent library'))),
     h('div', {class: 'row wrap', style: {marginBottom: '16px'}}, search, filter, h('label', {class: 'row small muted'}, onlyReady, 'Executable now')),
     grid));
   let data;

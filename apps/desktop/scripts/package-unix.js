@@ -25,9 +25,21 @@ async function download(platform, arch) {
   if (fs.existsSync(file)) return file;
   const url = `https://github.com/electron/electron/releases/download/v${electronVersion}/${name}`;
   console.log('Downloading', url);
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Download failed: ${response.status} ${url}`);
-  fs.writeFileSync(file + '.part', Buffer.from(await response.arrayBuffer()));
+  // GitHub release downloads sometimes drop the connection; retry with backoff.
+  let data;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Download failed: ${response.status} ${url}`);
+      data = Buffer.from(await response.arrayBuffer());
+      break;
+    } catch (error) {
+      if (attempt >= 4) throw error;
+      console.warn(`Download attempt ${attempt} failed (${error.cause?.message || error.message}); retrying`);
+      await new Promise(resolve => setTimeout(resolve, attempt * 5000));
+    }
+  }
+  fs.writeFileSync(file + '.part', data);
   fs.renameSync(file + '.part', file);
   return file;
 }

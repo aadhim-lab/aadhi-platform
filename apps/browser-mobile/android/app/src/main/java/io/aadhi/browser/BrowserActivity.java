@@ -249,11 +249,13 @@ public class BrowserActivity extends Activity {
     // ---------- Chrome-style New Tab page with the Aadhi workspace shortcuts ----------
     private static final String[][] SHORTCUTS = {
         {"\u2726", "Chat", WORKSPACE + "app?open-assistant=1"},
-        {"\u25C7", "Agents", WORKSPACE + "agents"},
+        {"\u25C7", "Agents", WORKSPACE + "actions"},
         {"\u2611", "Tasks", WORKSPACE + "tasks"},
-        {"\u2302", "Workspace", WORKSPACE + "app"},
+        {"\u2713", "Approvals", WORKSPACE + "control-tower"},
+        {"\u2302", "Dashboard", WORKSPACE + "app"},
         {"\u25CE", "Aadhi.io", "https://aadhi.io/"},
         {"\u2605", "Bookmarks", null},
+        {"\u25F7", "Activity", WORKSPACE + "runs"},
     };
     private LinearLayout browserChrome;
     private android.widget.FrameLayout content;
