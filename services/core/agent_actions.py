@@ -271,11 +271,6 @@ def _fallback(fields, count, seed, required=()):
     return rows
 
 
-def _requested_count(instruction, default=5):
-    match = re.search(r"\b(\d{1,2})\b", instruction)
-    return max(1, min(MAX_RECORDS, int(match.group(1)))) if match else default
-
-
 INVENT = re.compile(r"\b(generate|sample|dummy|demo|test data|example|examples|made[- ]?up|fake|placeholder|imaginary|realistic)\b", re.I)
 DAY_WORDS = re.compile(r"\b(today|tomorrow|yesterday|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\d", re.I)
 NUMBER_WORDS = re.compile(r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|dozen|single|an?|free)\b", re.I)
@@ -335,6 +330,8 @@ def _generate(agent, instruction, fields, required, count, model_call=None, inve
                "use realistic Indian business data." if invent else
                "Copy only details that are written in the instruction, one record for each item it describes. Never make up or guess a "
                "value: leave a field out when the instruction does not give it. When it describes no item, return {\"records\": []}. "
+               "A part headed 'Details found by earlier steps' is background: take values from it for the records asked for above it, but "
+               "never add a record only because something is mentioned there. Never repeat a record. "
                f"Today is {time.strftime('%Y-%m-%d')}."))
     user = json.dumps({"instruction": instruction, **({"count": count} if invent else {}), "fields": described, "required": required}, ensure_ascii=False)
     data = parse_json(call([{"role": "system", "content": system}, {"role": "user", "content": user}]))
@@ -381,9 +378,36 @@ EMAIL_COLUMN = re.compile(r"e-?mail", re.I)
 NAME_COLUMN = re.compile(r"(customer|supplier|vendor|lead|contact|company|client)?\s*name|^name$", re.I)
 
 
-def _requested_count_or_none(instruction):
-    match = re.search(r"\b(\d{1,2})\b", instruction)
-    return max(1, min(MAX_RECORDS, int(match.group(1)))) if match else None
+COUNTED = {"record", "row", "entry", "entrie", "item", "example", "sample", "one", "customer", "supplier", "vendor", "member", "client", "contact",
+           "lead", "people", "person", "company", "companie", "student", "employee"}
+NOT_COUNTED = re.compile(r"(units?|pcs|pieces?|kgs?|days?|weeks?|months?|hours?|minutes?|percent|of|for|each|at|from|to|in|and|per)", re.I)
+
+
+def _requested_count(instruction, title):
+    """How many records the request asks for: "add 20 books", "the first 5". Any other number (a quantity, a price,
+    a number of days) says nothing about how many records there should be."""
+    first = re.search(r"\b(?:first|top|only|just)\s+(\d{1,2})\b(?!\s*(?:units?|days?|weeks?|months?|%))", instruction, re.I)
+    if first:
+        return max(1, min(MAX_RECORDS, int(first.group(1))))
+    nouns = COUNTED | {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", title.lower())} - {"add", "create", "list", "make", "save"}
+    for match in re.finditer(r"(?<![\w.,/-])(\d{1,2})((?:\s+[A-Za-z][\w-]*){1,4})", instruction):
+        for word in match.group(2).split():
+            if NOT_COUNTED.fullmatch(word):
+                break
+            if word.lower().rstrip("s") in nouns:
+                return max(1, min(MAX_RECORDS, int(match.group(1))))
+    return None
+
+
+def _distinct(records):
+    """An agent that repeats itself must not add the same record twice."""
+    seen, kept = set(), []
+    for record in records:
+        key = json.dumps(record, sort_keys=True, ensure_ascii=False)
+        if key not in seen:
+            seen.add(key)
+            kept.append(record)
+    return kept
 
 
 def _facts(records):
@@ -569,24 +593,31 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
         if len(records) < len(supplied):
             note = f"{len(supplied) - len(records)} of {len(supplied)} rows were left out because required details are missing."
     else:
-        generated_by, records = "model", []
-        invent = bool(target.get("sample") or INVENT.search(body.get("_said") or instruction))
-        asked = _requested_count_or_none(instruction)
-        count = max(1, min(MAX_RECORDS, int(body.get("count") or asked or 3))) if invent else MAX_RECORDS
-        unavailable = False
-        try:
-            raw = _generate(agent, instruction, fields, required, count, model_call, **({"invent": True} if invent else {}))
-            if not invent:
-                raw = _only_stated(raw, fields, instruction)
-            records = _clean(raw, fields, required)
-            if not invent and records and len(records) < len(raw):
-                note = f"{len(raw) - len(records)} left out because details are missing. Needed for each: {_needed(target)}."
-        except Exception:
-            _log.info("Model unavailable for agent action", exc_info=True)
-            unavailable = True
-        if invent and len(records) < count:
-            generated_by = "rules" if not records else "model"
-            records += _clean(_fallback(fields, count - len(records), seed=instruction, required=required), fields, required)
+        generated_by, records, unavailable = "model", [], False
+        invent = bool(INVENT.search(body.get("_said") or instruction))
+        if not invent:
+            try:
+                raw = _only_stated(_generate(agent, instruction, fields, required, MAX_RECORDS, model_call), fields, instruction)
+                clean = _clean(raw, fields, required)
+                records = _distinct(clean)
+                if records and len(clean) < len(raw):
+                    note = f"{len(raw) - len(clean)} left out because details are missing. Needed for each: {_needed(target)}."
+                elif len(records) < len(clean):
+                    note = f"{len(clean) - len(records)} left out because they were the same as another record."
+            except Exception:
+                _log.info("Model unavailable for agent action", exc_info=True)
+                unavailable = True
+            # In the built-in sample company a short request may be filled with examples, but never as a step of a goal.
+            invent = bool(not records and target.get("sample") and not body.get("_exact"))
+        if invent:
+            count = max(1, min(MAX_RECORDS, int(body.get("count") or _requested_count(instruction, target["title"]) or 3)))
+            try:
+                records = [] if unavailable else _distinct(_clean(_generate(agent, instruction, fields, required, count, model_call, invent=True), fields, required))
+            except Exception:
+                _log.info("Model unavailable for agent action", exc_info=True)
+            if len(records) < count:
+                generated_by = "rules" if not records else "model"
+                records += _clean(_fallback(fields, count - len(records), seed=instruction, required=required), fields, required)
         if not records and not invent:
             raise ValueError(("The AI is busy, so your text could not be read just now. Try again in a minute, or" if unavailable else
                               f"Nothing was prepared, because the details are not in your request and Aadhi does not make them up. "
@@ -781,7 +812,7 @@ def _read(uid, tenant, agent, instruction, target, body, model_call=None):
             if person and person["to"].lower() not in seen:
                 seen.add(person["to"].lower())
                 recipients.append(person)
-        limit = _requested_count_or_none(instruction)
+        limit = _requested_count(instruction, target["title"])
         recipients = recipients[:min(MAX_RECORDS, limit or MAX_RECORDS)]
         if not recipients:
             raise ValueError(f"Read {len(rows)} records from '{target['title']}', but none has an email address to write to")

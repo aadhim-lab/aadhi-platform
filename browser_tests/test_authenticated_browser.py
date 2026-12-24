@@ -117,6 +117,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         approvals = page.locator("#ct-approvals-root")
         item = approvals.locator(".ax-approval").filter(has_text=instruction)
         expect(item).to_be_visible()
+        expect(approvals.get_by_role("heading", name="Allowed from now on")).to_be_visible()
         item.get_by_role("button", name="Approve", exact=True).click()
         expect(approvals.locator(".ax-approval").filter(has_text=instruction)).to_have_count(0)
         before = len(FakeErp.customers)

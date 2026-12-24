@@ -10,6 +10,7 @@ from urllib.parse import parse_qs
 from fastapi.testclient import TestClient
 
 from services.core import agent_actions
+from services.core.storage import connection
 from services.core.main import app
 
 LOGIN = """<html><title>Acme ERP</title><body><form action="/login" method="post">
@@ -121,6 +122,37 @@ class AgentActionTests(unittest.TestCase):
             done = client.get(f"{base}/agent-actions/{action['id']}", headers=h).json()
             self.assertEqual(done["status"], "succeeded", done)
             self.assertIn("created for 1200 x Control board", done["results"][0]["message"])
+
+    def test_a_quantity_is_not_a_number_of_records(self):
+        count, title = agent_actions._requested_count, "Create purchase requisition"
+        for text, expected in (("Create a purchase requisition for SKU-1005, 40 units", None), ("Raise a requisition of 40 for SKU-1005", None),
+                               ("Remind customers who are 14 days late", None), ("Order 40 units on a requisition", None),
+                               ("Create 3 sample customers in Chennai", 3), ("raise 2 urgent requisitions", 2), ("add 20 books to the system", None),
+                               ("Email the first 5", 5), ("Create 60 requisitions", 25)):
+            self.assertEqual(count(text, title), expected, text)
+        self.assertEqual(count("add 20 books to the system", "Add Book"), 20)
+
+    def test_one_request_is_never_saved_many_times(self):
+        """Seen live: "40 units" in a goal's step became 25 identical requisitions in the sample company."""
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db"}), TestClient(app) as client:
+            creds = {"email": "owner@example.test", "password": "long-password-owner"}
+            registered = client.post("/api/register", json={**creds, "tenant_name": "Acme"}).json()
+            h = {"Authorization": "Bearer " + client.post("/api/login", json=creds).json()["access_token"]}
+            tenant = registered["tenant_id"]
+            with connection() as db:
+                uid = db.execute("SELECT user_id FROM memberships WHERE tenant_id=?", (tenant,)).fetchone()["user_id"]
+            base = f"/api/tenants/{tenant}"
+            conn = client.post(base + "/connectors", json={"template": "sample_erp", "name": "Sample company"}, headers=h).json()["id"]
+            client.post(f"{base}/connectors/{conn}/test", headers=h)
+            client.put(f"{base}/connectors/{conn}/tools/create_requisition", json={"enabled": True}, headers=h)
+            body = {"agent": "erp", "connector_id": conn, "tool": "create_requisition", "_exact": True, "_said": "order the item that is most short",
+                    "instruction": "Create a purchase requisition for SKU-1005, 40 units"}
+            same = {"sku": "SKU-1005", "quantity": 40}
+            with patch.object(agent_actions, "_generate", return_value=[same] * 25):
+                item = agent_actions.create(uid, tenant, body)
+                self.assertEqual((item["records"], item["note"]), ([same], "24 left out because they were the same as another record."))
+            with patch.object(agent_actions, "_generate", return_value=[]), self.assertRaisesRegex(ValueError, "does not make them up"):
+                agent_actions.create(uid, tenant, body)
 
     def test_connect_any_web_erp_and_post_approved_records(self):
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"AADHI_DB_PATH": d + "/t.db", "AADHI_CONNECTOR_ALLOW_PRIVATE": "1"}), TestClient(app) as client:

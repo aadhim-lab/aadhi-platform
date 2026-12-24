@@ -458,7 +458,7 @@ def _follow(mission, step):
 _REVIEW_RULES = _PLAN_RULES + """
 You are now checking on the work. "done so far" shows each step with its result or its error. Return only JSON:
 {"decision": "finish" | "replan" | "ask", "message": "...", "steps": [...]}
-- "finish": the goal is reached as far as it can be. "message" is the answer to the person: first what was achieved, with real figures from the results, then what was not and why. Short and plain. Never claim something that no result shows.
+- "finish": the goal is reached as far as it can be. "message" is the answer to the person: first what was achieved, with real figures from the results, then what was not and why. At most 90 words in short plain sentences, without record numbers unless asked. Never claim something that no result shows.
 - "replan": another way is worth trying, or something is still missing for the goal. "steps" are only the steps still to do, in the same form as before. Do not repeat a step in the same way after it failed, and never repeat one that changed something.
 - "ask": only the person can solve it. "message" is one clear question or what they must do."""
 
