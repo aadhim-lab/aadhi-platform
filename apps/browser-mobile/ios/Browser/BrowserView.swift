@@ -406,11 +406,13 @@ struct NewTabPage: View {
 
     private let shortcuts: [(String, String, String?)] = [
         ("sparkles", "Chat", "https://aadhi.online/app?open-assistant=1"),
-        ("diamond", "Agents", "https://aadhi.online/agents"),
+        ("diamond", "Agents", "https://aadhi.online/actions"),
         ("checkmark.square", "Tasks", "https://aadhi.online/tasks"),
-        ("house", "Workspace", "https://aadhi.online/app"),
+        ("checkmark.seal", "Approvals", "https://aadhi.online/control-tower"),
+        ("house", "Dashboard", "https://aadhi.online/app"),
         ("globe", "Aadhi.io", "https://aadhi.io/"),
         ("star", "Bookmarks", nil),
+        ("clock", "Activity", "https://aadhi.online/runs"),
     ]
 
     var body: some View {
