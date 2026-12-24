@@ -79,20 +79,30 @@ def activity(uid, tenant, names, limit=60):
                       "steps": [{"label": "Review data", "state": "done"}, {"label": "Approval", "state": "done" if status == "succeeded" else ("running" if status == "needs_approval" else status)}],
                       "detail_url": f"/api/tenants/{tenant}/custom-agents/runs/{run['id']}", "link": "/agent-builder"})
     for action in agent_actions.list_actions(uid, tenant):
-        status = {"awaiting_approval": "needs_approval", "queued": "queued", "running": "running", "succeeded": "succeeded",
+        status = {"awaiting_approval": "needs_approval", "preparing": "running", "queued": "queued", "running": "running", "succeeded": "succeeded",
                   "partial": "failed", "failed": "failed", "rejected": "cancelled"}.get(action["status"], action["status"])
-        steps = [{"label": "Prepare records", "state": "done"},
-                 {"label": "Approval", "state": "running" if status == "needs_approval" else ("cancelled" if status == "cancelled" else "done")}]
-        for i, record in enumerate(action["records"]):
+        reading, preparing = action["kind"] == "read", action["status"] == "preparing"
+        first = "Read " + action["tool_title"] if reading else "Prepare emails" if action["kind"] == "email" else "Prepare records"
+        unprepared = action["status"] == "failed" and not action["records"]
+        steps = [{"label": first[:60], "state": "running" if preparing else "failed" if unprepared else "done"}]
+        if not reading and not unprepared:
+            steps.append({"label": "Allowed from now on" if action["always_allowed"] else "Approval",
+                          "state": "waiting" if preparing else "running" if status == "needs_approval" else "cancelled" if status == "cancelled" else "done"})
+        if not reading and action["total"] > 50:
+            left = action["total"] - action["attempted"]
+            steps.append({"label": f"{action['posted']} of {action['total']} saved", "state": "running" if status == "running" else "waiting" if left and status != "failed"
+                          else "done" if action["posted"] == action["total"] else "failed"})
+        for i, record in enumerate(action["records"] if action["total"] <= 50 and not reading else []):
             result = next((r for r in action["results"] if r["index"] == i), None)
-            label = next((str(v) for k, v in record.items() if "name" in k.lower()), f"Record {i + 1}")
+            named = lambda *words: next((str(v) for k, v in record.items() if v and any(w in k.lower() for w in words)), None)  # noqa: B023,E731
+            label = named("title", "subject") or named("name") or f"Record {i + 1}"
             steps.append({"label": label[:40], "state": "waiting" if result is None else ("done" if result["ok"] else "failed"),
                           "message": result["message"] if result else None})
         items.append({"kind": "action", "id": action["id"], "title": action["instruction"][:140],
                       "source": f"{action['connector_name']} · {action['tool_title']}", "agent": action["agent_name"],
                       "status": status, "started_at": action["created_at"], "finished_at": action["finished_at"],
-                      "error": action["error"], "steps": steps, "posted": action["posted"], "total": action["total"],
-                      "detail_url": f"/api/tenants/{tenant}/agent-actions/{action['id']}", "link": "/actions"})
+                      "error": action["error"] or action["note"], "steps": steps, "posted": action["posted"], "total": action["total"],
+                      "detail_url": f"/api/tenants/{tenant}/agent-actions/{action['id']}", "link": "/actions?open=" + action["id"]})
     items.sort(key=lambda i: i["started_at"] or 0, reverse=True)
     counts = {}
     for item in items:
@@ -129,8 +139,9 @@ def approvals(uid, tenant, names):
         pending.append({"kind": "action", "id": action["id"], "title": action["instruction"][:160], "agent": action["agent_name"],
                         "source": f"{action['connector_name']} · {action['tool_title']}", "created_at": action["created_at"],
                         "summary": (f"Send {action['total']} emails via {(action.get('channel') or {}).get('connector', 'email')}" if action.get("kind") == "email"
-                                    else f"Post {action['total']} records to {action['connector_name']}"), "records": action["records"][:10],
-                        "link": "/actions"})
+                                    else f"Post {action['total']} records to {action['connector_name']}"), "records": action["records"][:10], "total": action["total"], "can_always_allow": action["can_always_allow"],
+                        "invented": action["invented"], "place": action["connector_name"], "work": action["tool_title"],
+                        "link": "/actions?open=" + action["id"]})
     return {"items": pending, "can_decide": role in ("owner", "admin")}
 
 
@@ -140,7 +151,9 @@ def _source_of_plan(tenant, plan_id):
     return row["source"] if row else None
 
 
-def decide(uid, tenant, kind, item_id, approve):
+def decide(uid, tenant, kind, item_id, approve, always=False):
+    if always and kind != "action":
+        raise ValueError("Only work in a connected system can be allowed from now on")
     if kind == "plan":
         result = plans.review(uid, tenant, item_id, "approved" if approve else "rejected")
         if approve and _source_of_plan(tenant, item_id) == "tasks":
@@ -157,5 +170,5 @@ def decide(uid, tenant, kind, item_id, approve):
         ids = [i["id"] for i in run["items"] if i.get("recommendation") == "act"]
         return agent_builder.decide(uid, tenant, item_id, ids if approve else [], reject=not approve)
     if kind == "action":
-        return agent_actions.decide(uid, tenant, item_id, approve)
+        return agent_actions.decide(uid, tenant, item_id, approve, always)
     raise ValueError("Unknown approval type")

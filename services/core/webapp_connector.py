@@ -3,7 +3,9 @@
 The administrator gives the application's address and a login. AADHI signs in like a
 person would, discovers the data-entry forms behind the menu ("Add customer", "New
 lead", "Create supplier"...), and offers each one as a write tool. Agents then fill a
-form per record and AADHI submits it with a fresh session and anti-forgery token.
+form per record and AADHI submits it with a fresh anti-forgery token. One sign-in is kept
+and shared by every call to the same application, because applications limit how often
+someone may sign in ("HTTP 429"); a "slow down" answer is waited for, never hammered.
 
 Nothing here is specific to one product: login forms, menus and data-entry forms are
 found from the HTML. Every request goes through connector_http, so the same egress
@@ -11,6 +13,9 @@ policy (HTTPS, public addresses only, response caps) applies.
 """
 import json
 import re
+import threading
+import time
+from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit
@@ -31,6 +36,44 @@ ERROR_WORDS = re.compile(r"\b(error|failed|invalid|not allowed|required|denied|e
 
 class WebAppError(RuntimeError):
     """A failure that is safe to show to the customer."""
+
+
+class SignInError(WebAppError):
+    """The application refused the user name or password; trying again would only lock the account."""
+
+
+class Unreachable(WebAppError):
+    """No answer from the application."""
+
+
+class Uncertain(WebAppError):
+    """The connection broke after a form was sent, so nobody knows yet whether it was saved."""
+
+
+class Busy(WebAppError):
+    """The application asked to slow down. Nothing was saved by the refused request, so it can be sent again later."""
+
+    def __init__(self, message, retry_after):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after))
+
+
+def retry_after_seconds(headers, default):
+    """The wait an application asks for (seconds or an HTTP date), kept between 1 second and 1 hour."""
+    value = str(headers.get("retry-after") or "").strip()
+    seconds = None
+    if value.isdigit():
+        seconds = int(value)
+    elif value:
+        try:
+            seconds = parsedate_to_datetime(value).timestamp() - time.time()
+        except (TypeError, ValueError):
+            seconds = None
+    return max(1, min(3600, int(seconds if seconds is not None else default)))
+
+
+def wait_text(seconds):
+    return f"{seconds} seconds" if seconds < 90 else f"{round(seconds / 60)} minutes"
 
 
 # ---------------------------------------------------------------- HTML parsing
@@ -287,10 +330,12 @@ def ajax_records(session, html, page_url, search=None, limit=200):
 class Session:
     """Cookie-keeping browser substitute over connector_http (same-site redirects only)."""
 
-    def __init__(self, base_url, request=None):
+    def __init__(self, base_url, request=None, patience=10):
         self.base = base_url.rstrip("/") + "/"
         self.host = urlsplit(self.base).hostname
         self.cookies = {}
+        self.user_field = None
+        self.patience = patience  # seconds this session may still spend waiting for a busy application
         self._request = request or connector_http.request
 
     def _absolute(self, url):
@@ -302,7 +347,8 @@ class Session:
 
     def send(self, method, url, data=None, *, ajax=False, follow=True):
         url = self._absolute(url)
-        for _ in range(6):
+        redirects = waits = 0
+        while redirects < 6:
             headers = {"Accept": "text/html,application/json;q=0.9,*/*;q=0.8",
                        "User-Agent": "Mozilla/5.0 (compatible; AADHI-Agent/1.0; +https://aadhi.io)"}
             if self.cookies:
@@ -320,7 +366,7 @@ class Session:
             except connector_http.EgressError as exc:
                 raise WebAppError(str(exc))
             except ConnectionError:
-                raise WebAppError("The application could not be reached")
+                raise Unreachable("The application could not be reached")
             for cookie in response_headers.get("_set_cookies") or ([response_headers["set-cookie"]] if response_headers.get("set-cookie") else []):
                 pair = cookie.split(";", 1)[0]
                 if "=" in pair:
@@ -329,7 +375,17 @@ class Session:
                         self.cookies.pop(name.strip(), None)
                     else:
                         self.cookies[name.strip()] = value.strip()
+            if status == 429 or (status == 503 and method == "GET" and response_headers.get("retry-after")):
+                wait = retry_after_seconds(response_headers, 2 ** (waits + 1))
+                if wait > self.patience:
+                    asked = retry_after_seconds(response_headers, 60)
+                    raise Busy(f"The application is limiting how often it can be used (HTTP {status}). It can be tried again in about {wait_text(asked)}.", asked)
+                self.patience -= wait
+                waits += 1
+                time.sleep(wait)
+                continue
             if follow and status in (301, 302, 303, 307, 308) and response_headers.get("location"):
+                redirects += 1
                 url = self._absolute(response_headers["location"])
                 if status in (301, 302, 303):
                     method, data = "GET", None
@@ -365,8 +421,53 @@ def login(session, username, password, login_path=""):
         raise WebAppError(f"Sign-in failed (HTTP {status})")
     if any(f["has_password"] and any(x["name"] == user_field for x in f["fields"]) for f in parse(after).forms):
         message = _message(after)
-        raise WebAppError("Sign-in was rejected" + (f": {message}" if message else ". Check the user name and password."))
+        raise SignInError("Sign-in was rejected" + (f": {message}" if message else ". Check the user name and password."))
+    session.user_field = user_field
     return {"url": final_url, "user_field": user_field, "page": after}
+
+
+# ---------------------------------------------------------------- shared sign-in
+
+SESSION_IDLE = 20 * 60
+_POOL, _POOL_LOCK = {}, threading.Lock()
+
+
+class _Shared:
+    """One signed-in session per connection. Calls take turns, like one person at one browser."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.session, self.used, self.blocked_until = None, 0.0, 0.0
+
+
+def _shared(key):
+    with _POOL_LOCK:
+        for old in [k for k, v in _POOL.items() if k != key and time.time() - v.used > SESSION_IDLE and time.time() > v.blocked_until and not v.lock.locked()]:
+            del _POOL[old]
+        return _POOL.setdefault(key, _Shared())
+
+
+def _signed_out(session, status, html):
+    if status in (401, 403, 419):
+        return True
+    return bool(session.user_field) and any(f["has_password"] and any(x["name"] == session.user_field for x in f["fields"]) for f in parse(html).forms)
+
+
+def _open(state, base_url, username, password, request, patience):
+    """The shared session, signing in only when there is none or it has been idle too long."""
+    if state.blocked_until > time.time():
+        left = int(state.blocked_until - time.time()) + 1
+        raise Busy(f"The application is limiting how often it can be used. It can be tried again in about {wait_text(left)}.", left)
+    fresh = state.session is None or time.time() - state.used > SESSION_IDLE
+    if fresh:
+        state.session = None
+        session = Session(base_url, request, patience)
+        if username:
+            login(session, username, password)
+        state.session = session
+    state.session.patience = patience
+    state.used = time.time()
+    return state.session, fresh
 
 
 def _message(html):
@@ -387,9 +488,10 @@ def _tool_for(form, page_url, title):
         return None
     props, required = {}, []
     for f in fields:
-        prop = {"type": "string", "description": f["label"][:120]}
+        prop = {"type": "string", "title": f["label"][:80], "description": f["label"][:120]}
         if f["type"] == "select" and 1 <= len(f.get("options", [])) <= 60:
             prop["enum"] = [o["value"] for o in f["options"]]
+            prop["x-labels"] = [o["label"] or o["value"] for o in f["options"]]
             prop["description"] += " (one of: " + ", ".join(o["label"] or o["value"] for o in f["options"][:12]) + ")"
         if f["type"] == "email":
             prop["format"] = "email"
@@ -409,7 +511,7 @@ def _tool_for(form, page_url, title):
 
 def discover(base_url, username, password, request=None):
     """Sign in, walk the menu for data-entry pages and return (tools, info)."""
-    session = Session(base_url, request)
+    session = Session(base_url, request, patience=40)
     signed_in = login(session, username, password) if username else {"url": session.base, "page": session.send("GET", session.base)[3]}
     landing = parse(signed_in["page"])
     seen, candidates, list_pages = set(), [], []
@@ -515,18 +617,81 @@ def _interpret(status, html, headers):
     return True, message or "Submitted", None
 
 
-def call(base_url, username, password, tool, arguments, request=None):
-    session = Session(base_url, request)
-    if username:
-        login(session, username, password)
+FIELD_ERROR = re.compile(r"""(?is)<(\w+)[^>]*class=["'][^"']*(?:invalid-feedback|help-block|text-danger|field-error|error-text|errorlist|validation|form-error|is-invalid)[^"']*["'][^>]*>(.*?)</\1>""")
+
+
+def _field_errors(html):
+    """The messages a page shows next to its fields ("The ISBN has already been taken")."""
+    found = []
+    for _, chunk in FIELD_ERROR.findall(html):
+        text = " ".join(unescape(re.sub(r"(?s)<[^>]+>", " ", chunk)).split())
+        if 4 <= len(text) <= 200 and text not in found:
+            found.append(text)
+    return "; ".join(found[:3])
+
+
+def _outcome(session, spec, page_url, status, final, headers, html):
+    """(saved, confirmed, message, payload). A page without an error is not proof that anything was saved: the
+    application has to say so, or move on from the form. Otherwise the record counts as not confirmed."""
+    ok, message, payload = _interpret(status, html, headers)
+    if payload is not None or not ok:
+        return ok, ok, message, payload
+    if _signed_out(session, status, html):
+        return False, False, "The application asked to sign in again instead of saving the record.", None
+    said = message != "Submitted" and bool(SUCCESS_WORDS.search(message))
+    same_form = next((f for f in parse(html).forms if (spec["form_id"] and f["id"] == spec["form_id"]) or
+                      urljoin(final, f["action"] or final) == urljoin(spec["page"], spec["action"] or spec["page"])), None)
+    if same_form and not said:
+        problem = _field_errors(html)
+        if problem:
+            return False, False, problem, None
+        return True, False, "The application showed the form again and did not say that it saved the record.", None
+    if said:
+        return True, True, message, None
+    text = visible_text(html, 300)
+    if len(text) < 200 and SUCCESS_WORDS.search(text) and not ERROR_WORDS.search(text):
+        return True, True, text, None
+    if not same_form and final.split("?")[0].rstrip("/") != page_url.split("?")[0].rstrip("/") and \
+            final.split("?")[0].rstrip("/") != urljoin(page_url, spec["action"] or page_url).split("?")[0].rstrip("/"):
+        return True, True, "Saved", None  # the usual "saved, back to the list" answer
+    return True, False, "The application did not say whether it saved the record.", None
+
+
+def call(base_url, username, password, tool, arguments, request=None, session_key=None, patience=10):
+    """Run one tool. With a session_key the sign-in is shared by every call for that connection."""
+    state = _shared(session_key) if session_key else _Shared()
+    with state.lock:
+        try:
+            for _ in range(2):
+                session, fresh = _open(state, base_url, username, password, request, patience)
+                result = _call(session, tool, arguments, can_sign_in_again=bool(username) and not fresh)
+                state.used = time.time()
+                if result is not None:
+                    return result
+                state.session = None  # the application signed us out: sign in once more and repeat
+        except Busy as exc:
+            state.blocked_until = time.time() + exc.retry_after
+            raise
+        except SignInError:
+            state.session = None
+            raise
+    raise WebAppError("The application signed Aadhi out again. Test the connection, then try once more.")
+
+
+def _call(session, tool, arguments, can_sign_in_again=False):
+    """(result, is_error), or None when the session had ended and nothing was submitted."""
     if tool["name"] == "read_page":
         path = arguments.get("path", "")
         if not isinstance(path, str) or not path.startswith("/") or ".." in path or len(path) > 500:
             raise ValueError("Path must start with / and stay inside the application")
         status, url, _, html = session.send("GET", path)
+        if can_sign_in_again and _signed_out(session, status, html):
+            return None
         return {"status": status, "url": urlsplit(url).path, "tables": tables(html), "text": visible_text(html, 1500)}, status >= 400
     if tool.get("list"):
         status, url, _, html = session.send("GET", tool["list"]["page"])
+        if can_sign_in_again and _signed_out(session, status, html):
+            return None
         if status >= 400:
             return {"status": status, "records": [], "message": f"The page returned HTTP {status}"}, True
         limit = int(arguments.get("limit") or 200)
@@ -539,6 +704,8 @@ def call(base_url, username, password, tool, arguments, request=None):
         return {"status": status, **result}, False
     spec = tool["form"]
     status, page_url, _, html = session.send("GET", spec["page"])
+    if can_sign_in_again and _signed_out(session, status, html):
+        return None
     page = parse(html)
     form = next((f for f in page.forms if (spec["form_id"] and f["id"] == spec["form_id"]) or
                  urljoin(page_url, f["action"] or page_url) == urljoin(spec["page"], spec["action"] or spec["page"])), None)
@@ -554,9 +721,12 @@ def call(base_url, username, password, tool, arguments, request=None):
         if name not in known:
             raise ValueError(f"Unknown field {name}")
         data[name] = "" if value is None else str(value)
-    status, final, headers, response = session.send("POST", form["action"] or page_url, data, ajax=True)
-    ok, message, payload = _interpret(status, response, headers)
-    result = {"submitted": ok, "message": message[:300], "status": status}
+    try:
+        status, final, headers, response = session.send("POST", form["action"] or page_url, data, ajax=True)
+    except Unreachable:
+        raise Uncertain("The connection broke while saving. Check in the application whether this record was added before trying it again.")
+    ok, confirmed, message, payload = _outcome(session, spec, page_url, status, final, headers, response)
+    result = {"submitted": ok, "confirmed": confirmed, "message": message[:300], "status": status}
     if payload is not None:
         result["response"] = {k: v for k, v in payload.items() if isinstance(v, (str, int, float, bool))}
     return result, not ok

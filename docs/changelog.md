@@ -3,6 +3,19 @@
 Changes merged into `claude/monday-demo-erp-appfactory`, the branch deployed on
 vps1. Newest first. Each entry links its pull request.
 
+## 24 December 2026
+
+**Agent work you can trust, in any connected application**
+- A record counts as saved only when the application says so, or when it is found in the application's own list afterwards. A form shown again without a message used to count as "succeeded".
+- One shared sign-in per connection instead of one per record. When an application answers "too many requests" (HTTP 429), the work waits and continues by itself (`webapp_connector.py`, `agent_actions.run_due`).
+- Agents no longer make up records for your own systems. Say "sample" to get examples; those are marked and always ask first.
+- **Add from a list**: Excel, CSV, a Google Sheets link or a Google Drive file, up to 1,000 rows, with column matching and row-by-row problems (`bulk_import.py`). An agent can also read the list on every run and add only the new rows.
+- **From now on**: an owner or admin can allow one kind of work in one application for good, up to 200 records at a time. Payments, deletions, emails and made-up examples always ask. The list, with a button to end each one, is in Approvals.
+- Work is prepared and saved in the background, survives a restart without saving a record twice, and the rest can be tried again.
+- Payouts are followed until the bank finishes them, a bill that was already approved is held instead of offered again, and approvals waiting more than a day are reminded once a day (`followups.py`).
+- Reminders to people in an overdue list: one email per person with exactly their records, after approval, not repeated within 3 days.
+- **Ready-made use cases** by type of business in Agent Builder (`use_cases.py`, `GET /api/agent-use-cases`).
+
 ## 23 December 2026
 
 **Agents that work in your own application**

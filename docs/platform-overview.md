@@ -22,13 +22,13 @@ The left navigation is grouped so a newcomer can find things: Home, Work, Build,
 | Group | Page | Path | Purpose |
 |---|---|---|---|
 | Home | Dashboard | `/app` | Get-started steps, approvals waiting, counts, connected systems, recent activity, your agents |
-| Work | Give an agent work | `/actions` | Try the sample company or connect your own ERP/CRM/portal, then have any agent read lists and prepare records for approval |
+| Work | Give an agent work | `/actions` | Try the sample company or connect your own ERP/CRM/portal, then have any agent read lists and prepare records for approval. Add many records from Excel, CSV or a shared Google link |
 | Work | Tasks & schedules | `/tasks` | Describe a job, approve the plan, run now or on a schedule |
-| Work | Approvals | `/control-tower` | Approvals from every agent, organization-wide runs and schedules (Control Tower) |
+| Work | Approvals | `/control-tower` | Approvals from every agent, organization-wide runs and schedules (Control Tower), and work allowed from now on |
 | Work | Activity | `/runs` | Every run from every agent: steps or technical log, filters, stop all agents and turn them back on |
 | Build | App Builder | `/builder` | Describe, build, preview, refine and publish business apps |
 | Build | My apps | `/factory` | Apps you have built, templates, and source bundles for developers |
-| Build | Agent Builder | `/agent-builder` | Build your own agent |
+| Build | Agent Builder | `/agent-builder` | Start from a ready-made use case for your business, or describe your own agent |
 | Build | My agents | `/my-agents` | Agents the organization built: last result, run now, pause, open, remove |
 | Agents | ERP Agent | `/erp` | Work in your own ERP, or review ERP data (read-only) |
 | Agents | Agent library | `/agents` | The agent catalogue and what each can run today |

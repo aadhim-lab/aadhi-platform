@@ -168,9 +168,13 @@ class AgentActionTests(unittest.TestCase):
             # A system that refuses changes is reported per record, not hidden.
             FakeErp.reject = True
             with patch.object(agent_actions, "_generate", side_effect=RuntimeError("model down")):
-                second = client.post(base + "/agent-actions", json={"agent": "erp", "instruction": "Create 2 customers",
+                refused = client.post(base + "/agent-actions", json={"agent": "erp", "instruction": "Create 2 customers",
+                                                                    "connector_id": conn["id"], "tool": tool["name"]}, headers=h)
+                self.assertEqual(refused.status_code, 422)  # nothing is made up for a customer's own system
+                second = client.post(base + "/agent-actions", json={"agent": "erp", "instruction": "Create 2 sample customers",
                                                                    "connector_id": conn["id"], "tool": tool["name"]}, headers=h).json()
             self.assertEqual(second["generated_by"], "rules")
+            self.assertTrue(second["invented"])
             self.assertEqual(len(second["records"]), 2)
             client.post(f"{base}/approvals/action/{second['id']}", json={"approve": True}, headers=h)
             agent_actions.run_due()

@@ -156,18 +156,23 @@ class LibraryAgentTests(unittest.TestCase):
             run = client.post(path + "/runs", headers=h).json()
             self.assertEqual(run["status"], "completed", run)
             add, overdue, active = run["items"]
-            self.assertEqual((add["state"], overdue["state"], active["state"]), ("needs_you", "done", "done"))
+            self.assertEqual((add["state"], overdue["state"], active["state"]), ("needs_you", "needs_you", "done"))
             self.assertIn("Add Book", add["draft"])
             self.assertEqual(FakeLibrary.added, [])  # it never makes up a book
-            self.assertEqual(overdue["subtitle"], "Read “Issued Books” (4 records): 2 overdue.")
+            self.assertEqual(overdue["subtitle"], "Read “Issued Books” (4 records): 2 overdue. 2 reminder emails wait for your approval.")
             self.assertIn("Ponniyin Selvan", overdue["draft"])
             self.assertNotIn("Wings of Fire", overdue["draft"])
             self.assertNotIn("Sapiens", overdue["draft"])  # returned
-            self.assertIn("No reminders were sent", overdue["draft"])
+            batch = client.get(base + "/agent-actions", headers=h).json()[0]
+            self.assertEqual((batch["kind"], batch["status"], [r["to"] for r in batch["records"]]), ("email", "awaiting_approval", ["asha@example.test", "ravi@example.test"]))
+            self.assertIn("Dear Asha", batch["records"][0]["body"])
+            self.assertIn("Ponniyin Selvan", batch["records"][0]["body"])
+            again = client.post(path + "/runs", headers=h).json()["items"][1]
+            self.assertIn("2 reminded in the last 3 days", again["subtitle"])  # nobody is reminded every day
             self.assertEqual(active["subtitle"], "Read “Issued Books” (4 records): 3 still active.")
-            self.assertIn("2 of 3 jobs done in City Books, 1 needs you", run["summary"])
+            self.assertIn("1 of 3 jobs done in City Books, 2 need you", run["summary"])
             listed = client.get(base + "/custom-agents", headers=h).json()[0]
-            self.assertEqual((listed["last_run_status"], listed["last_run_summary"]), ("completed", run["summary"]))
+            self.assertEqual((listed["last_run_status"], listed["last_run_summary"][:28]), ("completed", "2 of 3 jobs done in City Boo"))
 
     def test_an_interrupted_run_is_flagged_and_emailed(self):
         with TestClient(app) as client:

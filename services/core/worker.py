@@ -2,7 +2,7 @@ import os
 import time
 import logging
 import threading
-from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing, support
+from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing, support, followups, app_agent
 
 def keep_model_warm():
     """Reload the Aadhi-hosted model if Ollama dropped it (restart, memory pressure), every few minutes,
@@ -43,6 +43,8 @@ def main():
     accounts.initialize()
     billing.initialize()
     support.initialize()
+    followups.initialize()
+    app_agent.initialize()
     if os.environ.get("AADHI_OLLAMA_WARM_SECONDS") != "0":
         threading.Thread(target=keep_model_warm, name="model-warmup", daemon=True).start()
     next_sweep = 0
@@ -52,6 +54,7 @@ def main():
                 # Trial reminders, read-only on expiry and the announced reset; every 5 minutes.
                 next_sweep = time.time() + 300
                 accounts.sweep()
+                followups.tick()
             scheduling.tick()
             if os.environ.get("AADHI_BUILDS_IN_WORKER") == "1":
                 artifacts.run_queued_builds()

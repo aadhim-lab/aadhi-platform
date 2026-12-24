@@ -105,10 +105,10 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         enable = actions.get_by_role("button", name=re.compile("^Allow"))
         if enable.count():
             enable.first.click()
-        instruction = "Create 3 new customers from this week's trade-show contacts in Chennai"
+        instruction = "Create 3 sample customers in Chennai to try the ERP"
         actions.get_by_label(re.compile("What should the")).fill(instruction)
         actions.get_by_role("button", name="Prepare records").click()
-        expect(actions.get_by_role("button", name="Approve and post 3 records")).to_be_visible(timeout=60000)
+        expect(actions.get_by_role("button", name="Approve and save 3 records")).to_be_visible(timeout=60000)
         self.assertTrue(page.evaluate(NO_OVERFLOW))
         page.screenshot(path=f"test-reports/agent-records-{width}.png", full_page=True)
 
