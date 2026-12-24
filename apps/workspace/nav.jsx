@@ -57,6 +57,7 @@ export const navigationGroups = [
 export const moreNavigation = [
   ['More agents', [
     ['/agents', 'Agent library', 'agents'],
+    ['/demo-agents', 'Demo agents', 'spark', '/demo-agents', true],
     ['/marketplace', 'Marketplace', 'shop', '/marketplace', true],
     ['/erp', 'ERP Agent', 'erp', '/erp', true],
     ['/agent-tower', 'Agent Tower', 'tower', '/agent-tower', true],

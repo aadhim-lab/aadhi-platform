@@ -1,7 +1,9 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Markdown} from './results.jsx';
 import {APP_TEMPLATES, AppSelect, AppSettings, ChooseApp, appsOf, listSetting, suggestApp} from './app-picker.jsx';
 import {UseCases} from './use-cases.jsx';
+import {Sources} from './sources.jsx';
+import {defaultsOf, loadSamples} from './demo-agents.jsx';
 
 const session = () => window.aadhiSession;
 const inr = value => value == null ? '' : '₹' + Math.round(value).toLocaleString('en-IN');
@@ -168,7 +170,7 @@ function Blueprint({blueprint}) {
         {blueprint.settings.slow_ms && <div><dt>Slow above</dt><dd>{(blueprint.settings.slow_ms / 1000).toFixed(1)} s</dd></div>}
         {blueprint.settings.currencies && <div><dt>Currencies</dt><dd>{blueprint.settings.currencies.join(', ')} against {blueprint.settings.base}</dd></div>}
         {blueprint.settings.threshold_percent != null && <div><dt>Alert on a move of</dt><dd>{blueprint.settings.threshold_percent}% or more in a day</dd></div>}
-        <div><dt>Mode</dt><dd>{blueprint.mode === 'live' ? blueprint.settings.app?.connector ? `Live: reads ${blueprint.settings.app.connector}, changes nothing` : 'Live: reads real public data, alerts after your approval' : blueprint.template === 'custom' ? 'Writes a result for you to read, changes nothing' : 'Sandbox: sample data, no real money or messages'}</dd></div>
+        <div><dt>Mode</dt><dd>{blueprint.mode === 'live' ? blueprint.settings.app?.connector ? `Live: reads ${blueprint.settings.app.connector}, changes nothing` : blueprint.settings.sample ? 'Live: reads real public data, changes nothing' : 'Live: reads real public data, alerts after your approval' : blueprint.template === 'custom' ? 'Writes a result for you to read, changes nothing' : 'Sandbox: sample data, no real money or messages'}</dd></div>
       </dl></section>
     </div>
   </div>;
@@ -224,13 +226,14 @@ function ReportView({run}) {
   const emailed = run.totals?.emailed || [];
   return <div className="agb-run">
     <div className="erp-summary-head"><p>{run.summary}</p><Badge tone={tone}>{label}</Badge></div>
-    <p className="erp-muted">Run on {when(run.created_at)}{run.totals?.source ? ` · read from ${run.totals.source}` : ''}</p>
+    <p className="erp-muted">Run on {when(run.created_at)}{run.totals?.source && !run.totals.sources ? ` · read from ${run.totals.source}` : ''}</p>
     {run.totals?.advice && <div className="agb-advice"><h3>What needs attention</h3><Markdown text={run.totals.advice} /></div>}
     <ol className="agb-jobs">{run.items.map(item => <li key={item.id}>
       <div className="erp-summary-head"><h3>{item.title}</h3>{item.state && <Badge tone={JOB_TONE[item.state]}>{item.due_label}</Badge>}</div>
       {item.state && <p>{item.subtitle}</p>}
       {item.draft && <div className="agb-result"><Markdown text={item.draft} /></div>}
     </li>)}</ol>
+    <Sources sources={run.totals?.sources} />
     {emailed.length > 0 && <ul className="erp-muted agb-emailed">{emailed.map(e => <li key={e.to}>{e.ok ? '✓' : '!'} {e.message}</li>)}</ul>}
   </div>;
 }
@@ -245,27 +248,31 @@ function RunView({run, canManage, busy, onDecide, live}) {
   const chosen = run.items.filter(i => picked.has(i.id) || overrides.has(i.id));
   const total = chosen.reduce((sum, i) => sum + (i.amount || 0), 0);
   const [label, tone] = RUN_LABEL[run.status] || [run.status, 'info'];
+  const priced = run.items.some(i => i.amount != null);
+  const acted = !open && run.items.some(i => i.outcome);
   return <div className="agb-run">
     <div className="erp-summary-head"><p>{run.summary}</p><Badge tone={tone}>{label}</Badge></div>
+    {run.totals?.note && <p className="erp-muted">{run.totals.note}</p>}
     {Array.isArray(run.totals?.forecast) && <ForecastChart weeks={run.totals.forecast} />}
-    <div className="erp-table-scroll"><table className="erp-table agb-items">
-      <thead><tr><th scope="col"><span className="visually-hidden">Select</span></th><th scope="col">Item</th><th scope="col">Source</th><th scope="col">When</th><th scope="col" className="num">Amount</th><th scope="col">Checks</th>{!open && <th scope="col">Outcome</th>}</tr></thead>
+    {run.items.length > 0 && <div className="erp-table-scroll"><table className="erp-table agb-items">
+      <thead><tr><th scope="col"><span className="visually-hidden">Select</span></th><th scope="col">Item</th><th scope="col">Source</th><th scope="col">When</th>{priced && <th scope="col" className="num">Amount</th>}<th scope="col">Checks</th>{acted && <th scope="col">Outcome</th>}</tr></thead>
       <tbody>{run.items.map(item => <tr key={item.id} data-hold={item.recommendation === 'hold'}>
         <td>{item.recommendation === 'auto' ? <Badge tone="good">Autopilot</Badge> : open && canManage && (item.recommendation === 'act'
           ? <input type="checkbox" aria-label={`Approve ${item.title}`} checked={picked.has(item.id)} onChange={() => toggle(picked, setPicked, item.id)} />
           : item.overridable ? <input type="checkbox" aria-label={`Approve ${item.title} over the limit`} checked={overrides.has(item.id)} onChange={() => toggle(overrides, setOverrides, item.id)} /> : null)}</td>
-        <td><strong>{item.title}</strong><small>{item.subtitle}</small>{item.draft && (item.to
+        <td><strong>{item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a> : item.title}</strong><small>{item.subtitle}</small>{item.draft && (item.to
           ? <details><summary>Email</summary><p className="agb-draft">{item.draft}</p><small>To: {item.to}</small></details>
           : <details open><summary>Result</summary><div className="agb-result"><Markdown text={item.draft} /></div></details>)}</td>
         <td>{item.source}</td>
         <td><span data-priority={item.priority}>{item.due_label}</span></td>
-        <td className="num">{inr(item.amount)}</td>
+        {priced && <td className="num">{inr(item.amount)}</td>}
         <td>{item.recommendation === 'hold'
           ? <><Badge tone={item.overridable ? 'warn' : 'bad'}>{item.overridable ? 'Needs your call' : 'Held'}</Badge><small>{item.reasons.join('; ')}</small></>
-          : <small>{item.checks.join(' · ') || 'Ready'}</small>}</td>
-        {!open && <td>{item.outcome ? <><span>{item.outcome.status}</span>{item.outcome.confirmation && <code>{item.outcome.confirmation}</code>}</> : '—'}</td>}
+          : <small>{[...item.reasons, ...item.checks].join(' · ') || 'Ready'}</small>}</td>
+        {acted && <td>{item.outcome ? <><span>{item.outcome.status}</span>{item.outcome.confirmation && <code>{item.outcome.confirmation}</code>}</> : '—'}</td>}
       </tr>)}</tbody>
-    </table></div>
+    </table></div>}
+    <Sources sources={run.totals?.sources} />
     {open && (canManage ? <div className="erp-approve-row agb-approve">
       <p><strong>{chosen.length}</strong> selected · <strong>{inr(total)}</strong>{overrides.size > 0 && <> · {overrides.size} over your limit</>}</p>
       <button type="button" className="erp-primary" disabled={!chosen.length || Boolean(busy)}
@@ -276,7 +283,7 @@ function RunView({run, canManage, busy, onDecide, live}) {
   </div>;
 }
 
-function ShowRun(props) {
+export function ShowRun(props) {
   const {run} = props;
   const report = run.totals?.app_report || (run.items.length > 0 && run.items.every(i => i.recommendation === 'info' && i.draft && !i.to));
   return report ? <ReportView run={run} /> : <RunView {...props} />;
@@ -332,6 +339,8 @@ export function AgentBuilder() {
   const [chosenApp, setApp] = useState(null); // null until the owner picks one; '' when they pick none
   // Worked out on every render, so it is right even when the applications load after the design.
   const app = chosenApp ?? suggestApp(purpose, connectors);
+  const [sample, setSample] = useState(null); // the demo agent this request started from: {id, options, source}
+  const opened = useRef('');
   const role = ready ? session()?.role() : '';
   const canManage = role === 'owner' || role === 'admin';
   const base = 'tenants/' + encodeURIComponent(tenant);
@@ -391,22 +400,45 @@ export function AgentBuilder() {
   }, [selected, tenant]);
   useEffect(() => { loadRuns(); }, [loadRuns]);
 
-  async function designAgent(event, text = purpose, title = '') {
+  async function designAgent(event, text = purpose, title = '', from = sample) {
     event?.preventDefault();
     setBusy('design'); setError('');
-    try { const b = await session().api('agent-builder/design', 'POST', {purpose: text}); setBlueprint(b); setName(title || b.name);
+    try { const b = await session().api('agent-builder/design', 'POST', {purpose: text, ...(from ? {sample: {id: from.id, options: from.options}} : {})}); setBlueprint(b); setName(title || b.name);
       setTimeout(() => document.getElementById('agb-review')?.scrollIntoView({block: 'start', behavior: 'smooth'}), 60); }
     catch (e) { setError(e.message); } finally { setBusy(''); }
   }
+
+  // "Make my own" on a demo agent opens it here with its request, its choices and its public source.
+  useEffect(() => {
+    const openSample = async () => {
+      const params = new URLSearchParams(location.search);
+      if (location.pathname !== '/agent-builder' || !params.get('sample')) { opened.current = ''; return; }
+      if (!session()?.signedIn() || opened.current === location.search) return;
+      opened.current = location.search;
+      try {
+        const found = (await loadSamples()).find(s => s.id === params.get('sample'));
+        if (!found) return;
+        const options = Object.fromEntries(Object.entries(defaultsOf(found)).map(([key, value]) => [key, params.get(key) || value]));
+        const from = {id: found.id, options, title: found.title, source: found.source, live: found.live};
+        setPurpose(found.text); setSample(from);
+        designAgent(null, found.text, 'My ' + found.agent, from);
+      } catch (e) { setError(e.message); }
+    };
+    openSample();
+    document.addEventListener('aadhi-route', openSample);
+    return () => document.removeEventListener('aadhi-route', openSample);
+  }, []);
+  // An agent with a demo source reads that source, not an application.
+  const sampled = Boolean(sample && !sample.live);
 
   // A ready-made use case names the application, so the agent and its application always belong together.
   function pickUseCase(useCase) {
     const own = appsOf(connectors);
     const id = useCase.app ? app || (own.length === 1 ? own[0].id : '') : '';
     const text = useCase.text.replace('{app}', own.find(c => c.id === id)?.name.replace(/[.,:;]/g, ' ').trim() || 'our application');
-    setPurpose(text); setList({url: '', tool: '', open: useCase.adds});
+    setPurpose(text); setSample(null); setList({url: '', tool: '', open: useCase.adds});
     if (useCase.app && id) setApp(id);
-    designAgent(null, text, useCase.name);
+    designAgent(null, text, useCase.name, null);
   }
 
   function addDetails(details) {
@@ -422,9 +454,9 @@ export function AgentBuilder() {
     setBusy('deploy');
     try {
       const created = await session().api(base + '/custom-agents', 'POST', {purpose, name, schedule: blueprint.schedule,
-        settings: APP_TEMPLATES.includes(blueprint.template) ? {...blueprint.settings, ...(app || connectors ? {app: {connector_id: app || null}} : {}),
+        settings: APP_TEMPLATES.includes(blueprint.template) && !blueprint.settings.sample ? {...blueprint.settings, ...(app || connectors ? {app: {connector_id: app || null}} : {}),
           ...(custom && listSetting(app, list) ? {list: listSetting(app, list)} : {})} : blueprint.settings});
-      setApp(null); setList({url: '', tool: '', open: false});
+      setApp(null); setSample(null); setList({url: '', tool: '', open: false});
       setBlueprint(null); await refresh(created.id); setSelected(created.id);
       history.replaceState(null, '', '/agent-builder?agent=' + created.id);
     } catch (e) { setError(e.message); } finally { setBusy(''); }
@@ -493,7 +525,9 @@ export function AgentBuilder() {
 
     <ol className="erp-steps">
       <Step number="1" title="Describe the agent you need" done={Boolean(blueprint || agent)}>
+        <p className="da-invite">New to agents? <a data-page href="/demo-agents">Try a demo agent on real data first</a>.</p>
         <form className="erp-ask" onSubmit={designAgent}>
+          {sampled && <p className="ax-note">Started from the demo “{sample.title}”. It reads <a href={sample.source.url} target="_blank" rel="noopener noreferrer">{sample.source.name}</a>. <button type="button" className="ax-link" onClick={() => { setSample(null); setBlueprint(null); }}>Use my own data instead</button></p>}
           <label htmlFor="agb-purpose">What should the agent do?</label>
           <textarea id="agb-purpose" rows={4} required minLength={10} maxLength={2000} value={purpose} onChange={e => setPurpose(e.target.value)}
             placeholder="e.g. Pay all our bills before they are due and hold anything over ₹2 lakh for me" />
@@ -501,7 +535,7 @@ export function AgentBuilder() {
         </form>
         <details className="agb-details"><summary>More examples</summary>
         <div className="erp-chips" role="group" aria-label="Start from an example">
-          {examples.map(e => <button type="button" key={e.title} aria-pressed={purpose === e.text} onClick={() => { setPurpose(e.text); setBlueprint(null); }}>{e.title}</button>)}
+          {examples.map(e => <button type="button" key={e.title} aria-pressed={purpose === e.text} onClick={() => { setPurpose(e.text); setSample(null); setBlueprint(null); }}>{e.title}</button>)}
         </div>
         </details>
         <UseCases connectors={connectors} app={app} onApp={setApp} onPick={pickUseCase} busy={Boolean(busy)} />
@@ -510,7 +544,7 @@ export function AgentBuilder() {
       {blueprint && <Step id="agb-review" number="2" title="Review and deploy" badge={<Badge tone={blueprint.preview ? 'ai' : 'info'}>{TEMPLATE_LABEL[blueprint.template]}</Badge>}>
         {!blueprint.needs_details && <label className="agb-name">Agent name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>}
         {!blueprint.needs_details && <Blueprint blueprint={blueprint} />}
-        {APP_TEMPLATES.includes(blueprint.template) && !blueprint.questions?.some(q => q.key === 'app') && <ChooseApp connectors={connectors} value={app} onChange={id => { setApp(id); setList({...list, tool: ''}); }} list={blueprint.template === 'custom' ? list : null} onList={setList} />}
+        {APP_TEMPLATES.includes(blueprint.template) && !blueprint.settings.sample && !blueprint.questions?.some(q => q.key === 'app') && <ChooseApp connectors={connectors} value={app} onChange={id => { setApp(id); setList({...list, tool: ''}); }} list={blueprint.template === 'custom' ? list : null} onList={setList} />}
         <Connections needs={needsFor(blueprint.requirements?.filter(n => n.key !== 'app'), connectors)} live={blueprint.mode === 'live'} />
         {blueprint.needs_details ? <Clarify key={purpose} questions={blueprint.questions} busy={busy === 'design'} onAnswer={addDetails} connectors={connectors} app={app} onApp={setApp} />
           : canManage ? <div className="erp-row"><button type="button" className="erp-primary" onClick={deploy} disabled={Boolean(busy) || !name.trim()}>{busy === 'deploy' ? 'Deploying…' : 'Deploy agent'}</button>
@@ -521,7 +555,7 @@ export function AgentBuilder() {
       {agent && <Step id="agb-agent" number={blueprint ? '3' : '2'} title={`${agent.name}: run and approve`} badge={<Badge tone={agent.status === 'active' ? 'good' : 'warn'}>{agent.status === 'active' ? 'Deployed' : 'Paused'}</Badge>}>
         <Connections needs={agent.connections} live={agent.blueprint?.mode === 'live' && !agent.blueprint?.settings?.data_source} own={agent.blueprint?.settings?.data_source} />
         {canManage && ['bill_pay', 'collections'].includes(agent.template) && <OwnData key={agent.id + agent.version} agent={agent} connectors={connectors} base={base} onSaved={() => refresh(agent.id)} />}
-        {APP_TEMPLATES.includes(agent.template) && <AppSettings key={'app' + agent.id + agent.version + (connectors?.length ?? '')} agent={agent} connectors={connectors} busy={busy} canManage={canManage} onSave={saveApp} />}
+        {APP_TEMPLATES.includes(agent.template) && !agent.blueprint?.settings?.sample && <AppSettings key={'app' + agent.id + agent.version + (connectors?.length ?? '')} agent={agent} connectors={connectors} busy={busy} canManage={canManage} onSave={saveApp} />}
         <details className="agb-details"><summary>What this agent does and where it runs</summary><Blueprint blueprint={agent.blueprint} /><h3>Available on</h3><Channels agent={agent} /></details>
         <div className="erp-row">
           <button type="button" className="erp-primary" onClick={runNow} disabled={Boolean(busy) || agent.status !== 'active'}>{busy === 'run' ? 'Running…' : 'Run now'}</button>

@@ -60,7 +60,7 @@ export function Monitor() {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState('');
   const [note, setNote] = useState('');
-  const items = useMemo(() => (data?.items || []).filter(i => (!status || i.status === status) && (!kind || i.kind === kind) &&
+  const items = useMemo(() => (data?.items || []).filter(i => (!status || i.status === status || (status === 'running' && i.status === 'queued') || (status === 'failed' && i.status === 'partial')) && (!kind || i.kind === kind) &&
     (!query || (i.title + i.agent + i.source).toLowerCase().includes(query.toLowerCase()))), [data, status, kind, query]);
   if (!ready) return null;
   const canControl = role === 'owner' || role === 'admin';

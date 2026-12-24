@@ -13,7 +13,6 @@ export function Dashboard() {
   const activity = useTenantData('/activity', {active, every: active ? 10000 : 0});
   const tower = useTenantData('/agent-tower', {active});
   const connections = useTenantData('/connectors', {active});
-  const installs = useTenantData('/marketplace/installs', {active});
   const approvals = useTenantData('/approvals', {active, every: active ? 15000 : 0});
   if (!ready) return null;
   const counts = activity.data?.counts || {};
@@ -23,13 +22,12 @@ export function Dashboard() {
   const connected = (connections.data || []).filter(c => c.status === 'active');
   const steps = [
     ['Connect your system', 'Sign Aadhi in to your ERP, CRM or portal, or start with sample data.', connected.length > 0, '/actions'],
-    ['Give an agent work', 'Say what you need in your own words. No setup needed.', items.length > 0, '/actions'],
-    ['Approve and see the result', 'Agents wait for your approval before they change anything.', items.some(i => i.status === 'succeeded'), '/control-tower'],
-    ['Add more agents', 'Pick ready-made agents for finance, sales, HR and more.', (installs.data || []).length > 0, '/marketplace'],
+    ['Say what you need', 'In your own words, for example “Add these 3 customers”.', items.length > 0, '/actions'],
+    ['Check it and see the result', 'Agents wait for your yes before they change anything.', items.some(i => i.status === 'succeeded'), '/control-tower'],
   ];
   const done = steps.filter(s => s[2]).length;
   // Until everything has loaded, zeros and "nothing yet" would be wrong, so show that it is loading.
-  const loaded = Boolean(activity.data && connections.data && installs.data);
+  const loaded = Boolean(activity.data && connections.data);
   const count = value => activity.data ? value : '…';
 
   return <div className="ax-page">
@@ -41,6 +39,7 @@ export function Dashboard() {
         <span><strong>{title}</strong><small>{text}</small></span>
         {!ok && <a href={href} data-page className="ax-link">Start</a>}
       </li>)}</ol>
+      <p className="erp-muted">Only want to look first? <a href="/demo-agents" data-page>Try a demo agent on real public data</a>. It needs no setup.</p>
     </section>}
     {/* A new organization sees only the first steps; numbers and lists appear with the first work. */}
     {!(loaded && approvals.data && !items.length && !waiting) && <>

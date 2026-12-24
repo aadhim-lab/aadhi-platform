@@ -26,6 +26,27 @@ fetch-and-email all use it.
 If a live source fails, the run fails with a clear message. The model is never
 asked to fill in figures.
 
+### Demo agents (`services/core/agent_samples.py`)
+
+`/demo-agents` shows Aadhi's own agents on public data. An example is never a
+new kind of agent: it names an existing one and the source that agent reads.
+
+| Agent | Source | Reuse |
+|---|---|---|
+| Customer Support Agent | Mozilla Bugzilla (`bugzilla.mozilla.org`) | Public bug tracker. Names of people are not read. |
+| Currency Watch Agent | ECB rates via Frankfurter (`api.frankfurter.dev`) | Free, also for commercial use |
+| Website Monitor Agent | github.com, pypi.org, nodejs.org | Opened like a visitor |
+| Predictive Analytics Agent, Business Intelligence Agent | World Bank (`api.worldbank.org`) | CC BY 4.0, credited on the result |
+| Compliance Monitoring Agent | openFDA food and drug recalls (`api.fda.gov`) | CC0. 1,000 requests a day per address. |
+| Data Analytics Agent | U.S. Geological Survey (`earthquake.usgs.gov`) | Public domain |
+
+- Choices (country, product, period) come from fixed lists, because they become part of the address that is read.
+- Answers are shared between customers for 10 minutes (World Bank: a day). The World Bank can take over 30 seconds the first time.
+- A source that does not answer gives a failed run that says so. Records are never made up.
+- With an agent deployed from an example, the Business Intelligence and Compliance agents add a short comment written by the model from the records. The records stand without it.
+
+To add an example, add an entry to `SAMPLES` and a reader to `READERS`.
+
 ### Email (`services/core/email_delivery.py`)
 
 - **Recipients** come only from addresses typed in the request. "Email me" sends to the person asking.

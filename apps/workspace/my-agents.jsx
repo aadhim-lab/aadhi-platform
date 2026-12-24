@@ -31,15 +31,16 @@ export function MyAgents() {
     {error && <p className="erp-error" role="alert">{error}</p>}
     {message && <p className="ax-note" role="status">{message}</p>}
     {!data && !error && <p className="erp-muted" role="status">Loading your agents…</p>}
-    {data?.length === 0 && <Empty title="No agents yet" action={<a className="ax-primary ax-button" data-page href="/agent-builder">Choose a ready-made agent</a>}>Pick one for your kind of business, or describe a job you do every day and Aadhi builds an agent for it.</Empty>}
+    {data?.length === 0 && <Empty title="No agents yet" action={<a className="ax-primary ax-button" data-page href="/agent-builder">Choose a ready-made agent</a>}>Pick one for your kind of business, or describe a job you do every day and Aadhi builds an agent for it. You can also <a data-page href="/demo-agents">try a demo agent</a> first.</Empty>}
     {data?.length > 0 && <ul className="ma-list">{data.map(agent => {
       const paused = agent.status !== 'active';
       const app = agent.blueprint?.settings?.app?.connector || agent.blueprint?.settings?.data_source?.connector;
+      const demo = agent.blueprint?.settings?.sample;
       const [label, tone] = RESULT[agent.last_run_status] || [];
       return <li key={agent.id} className="ax-panel ma-card">
         <div className="ax-panel-head ax-row"><h2><a data-page href={open(agent.id)}>{agent.name}</a></h2>
           <span className="at-status" data-tone={paused ? 'warn' : 'good'}>{paused ? 'Paused' : 'On'}</span></div>
-        <p className="erp-muted">{agent.schedule_label}{agent.next_run_at && !paused ? ` · next ${new Date(toMs(agent.next_run_at)).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata'})} IST` : ''}{app ? ` · works in ${app}` : ''}</p>
+        <p className="erp-muted">{agent.schedule_label}{agent.next_run_at && !paused ? ` · next ${new Date(toMs(agent.next_run_at)).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata'})} IST` : ''}{app ? ` · works in ${app}` : ''}{demo && <> · reads <a href={demo.url} target="_blank" rel="noopener noreferrer">{demo.source}</a></>}</p>
         {agent.last_run_at ? <p><span className="at-status" data-tone={tone || 'muted'}>{label || agent.last_run_status}</span> {agent.last_run_summary} <small className="erp-muted">{when(toMs(agent.last_run_at))}</small></p>
           : <p className="erp-muted">Has not run yet.</p>}
         <div className="ax-row ma-actions">

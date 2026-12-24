@@ -446,12 +446,18 @@ def clarify(text, template, schedule):
     return questions
 
 
-def design(text):
-    """Turn a plain-language request into an agent blueprint. Deterministic, so it works without a model."""
+def design(text, sample=None):
+    """Turn a plain-language request into an agent blueprint. Deterministic, so it works without a model.
+    With a sample (agent_samples), the example decides which agent it is and what it reads."""
     text = (text or "").strip()
     if not 10 <= len(text) <= MAX_PURPOSE:
         raise ValueError(f"Describe the agent in 10 to {MAX_PURPOSE} characters")
-    template = classify(text)
+    if sample is not None:
+        from . import agent_samples
+        sample = agent_samples.validate(sample)
+        if agent_samples.BY_ID[sample["id"]].get("live"):
+            sample = None  # these agents read the internet from the request itself
+    template = agent_samples.BY_ID[sample["id"]]["template"] if sample else classify(text)
     spec = TEMPLATES[template]
     autopilot = parse_autopilot(text) if template != "custom" else None
     limit = parse_limit(text, skip=autopilot)  # the autopilot amount is not a hold limit
@@ -510,7 +516,7 @@ def design(text):
     name = spec["name"]
     if template == "bill_pay" and settings["categories"] != sorted(BILL_CATEGORIES):
         name = " & ".join(CATEGORY_LABELS[c] for c in settings["categories"][:2]) + " Bill Agent"
-    return {
+    blueprint = {
         "template": template,
         "name": name,
         "purpose": text,
@@ -527,6 +533,7 @@ def design(text):
         "preview": template == "custom",
         **_clarifications(text, template, schedule),
     }
+    return agent_samples.apply(blueprint, sample) if sample else blueprint
 
 
 def _clarifications(text, template, schedule):
@@ -919,6 +926,10 @@ def _live_prepare(blueprint, uid, tenant, source, as_of=None):
 
 def prepare(blueprint, as_of=None, model_call=None, uid=None, tenant=None):
     as_of = as_of or datetime.now(IST).date()
+    sample = (blueprint.get("settings") or {}).get("sample")
+    if sample:
+        from . import agent_samples
+        return agent_samples.run(sample, blueprint["purpose"], model_call)
     if blueprint["template"] == "custom":
         return _custom_run(blueprint, model_call, uid, tenant)
     if blueprint["template"] == "support_triage" and uid and tenant:
@@ -974,7 +985,8 @@ def _load_agent(db, tenant, agent_id):
 
 
 def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channel="workspace", background=False):
-    blueprint = design(purpose)
+    settings = dict(settings or {})
+    blueprint = design(purpose, settings.pop("sample", None))
     if blueprint.get("needs_details"):
         raise ValueError("Tell the agent a little more before it is deployed: "
                          + " ".join(q["label"] for q in blueprint["questions"]))
@@ -991,7 +1003,7 @@ def create(uid, tenant, purpose, name=None, schedule=None, settings=None, channe
         blueprint["schedule"] = _validate_schedule(schedule)
         blueprint["schedule_label"] = describe_schedule(blueprint["schedule"])
     if settings:
-        settings, live = _split_live(uid, tenant, blueprint["template"], settings)
+        settings, live = _split_live(uid, tenant, blueprint["template"], settings, bool(blueprint["settings"].get("sample")))
         blueprint["settings"] = _merge_settings(blueprint["template"], blueprint["settings"], settings)
         _apply_live(blueprint, live)
     now = _now()
@@ -1048,10 +1060,12 @@ LIVE_KEYS = {"bill_pay": ("data_source", "payout"), "collections": ("data_source
              "custom": ("app", "list"), "email_report": ("app",), "support_triage": ("app",)}
 
 
-def _split_live(uid, tenant, template, changes):
+def _split_live(uid, tenant, template, changes, sampled=False):
     """Validate connection settings (data source, payout, email) against the organization's connections."""
     changes = dict(changes or {})
     live = {}
+    if sampled and any(key in changes for key in ("data_source", "app", "list")):
+        raise ValueError("This agent reads a public demo source. Build an agent of your own to work in your application")
     for key in ("data_source", "payout", "email", "app", "list"):
         if key in changes:
             if key not in LIVE_KEYS.get(template, ()):
@@ -1123,8 +1137,9 @@ def update(uid, tenant, agent_id, changes, channel="workspace"):
     if changes.get("settings"):
         with connection() as db:
             _admin(db, uid, tenant)
-            template = _load_agent(db, tenant, agent_id)["template"]
-        settings, live = _split_live(uid, tenant, template, changes["settings"])
+            current = _load_agent(db, tenant, agent_id)
+        settings, live = _split_live(uid, tenant, current["template"], changes["settings"],
+                                     bool((json.loads(current["blueprint"]).get("settings") or {}).get("sample")))
         changes = {**changes, "settings": settings}
     with connection() as db:
         _admin(db, uid, tenant)
@@ -1212,7 +1227,7 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
         if agent["status"] != "active":
             raise PermissionError("This agent is paused")
         blueprint = json.loads(agent["blueprint"])
-        if blueprint["template"] != "email_report" and classify(agent["purpose"]) == "email_report":
+        if blueprint["template"] != "email_report" and not (blueprint.get("settings") or {}).get("sample") and classify(agent["purpose"]) == "email_report":
             # Agents created before email agents existed only drafted (or were taken for a website monitor
             # because of the address's domain); they now send what was asked for.
             blueprint.update({k: v for k, v in design(agent["purpose"]).items() if k not in ("name", "schedule", "schedule_label")})

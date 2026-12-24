@@ -5,13 +5,30 @@ vps1. Newest first. Each entry links its pull request.
 
 ## 24 December 2026
 
+**Demo agents on real data**
+- New page **Try a demo agent** (`/demo-agents`): seven of Aadhi's own agents, each reading a real public source with its original address (`agent_samples.py`, `demo-agents.jsx`). Trying one saves nothing and needs no AI model.
+- **Make my own** opens Agent Builder with the request, the choices and the source filled in. The deployed agent runs on its schedule like any other.
+- Sources: Mozilla Bugzilla, European Central Bank rates (Frankfurter), World Bank, openFDA, U.S. Geological Survey, and public websites. All are free and need no key. See [the list](agents-and-app-builder.md#demo-agents-servicescoreagent_samplespy).
+- Agent runs link each item, and the whole result, to the original source when there is one.
+
 **Forms of applications without an API** (`webapp_connector.py`)
 
 - Forms are sent the way a browser sends them: with the pressed button, file boxes, radio choices, repeated fields and the form's own page as the referring page. Applications that save only when they receive their button used to show the form again and save nothing.
 - Fields marked with a star or as required, and dates, are checked before anything is sent. "2023" in a date box is said, not sent.
 - When an application refuses a record, its reason is shown, also when it comes as a pop-up, as JSON errors or as a database error. Otherwise the empty fields it marks as needed are named.
 - Lists shown in pages are read past the first page, including the last pages, so new records are found.
-- Test an existing connection once to refresh its fields.
+- The form is read again just before it is filled, so a connection never works with old fields.
+- A form that a script on the page sends is sent to that script's address, with the header the script would add. Relative addresses follow the page they are on.
+- Sample records fill every field and pick a choice for every list. A picture box can be filled with a plain placeholder picture.
+- When the application gives no clear reason, the new text on its page and the fields and files left empty are shown.
+
+**One simple flow and a shorter menu**
+- **Give an agent work** is one path: connect your system, say what you need, check it, see the result. One box comes first, one button allows a form and prepares the records, and only the current step is on screen. The agent, the fields and other details wait under "More options".
+- The menu shows what people use every day (Home, Work, Build, Set up). The rest is under **More**.
+- **Home** starts with "What do you want to get done?" and three first steps. Page headings, Agent library, Agent Builder, Activity and Connect your systems lost counters, tabs and buttons that few people need.
+
+**Orchestration as a picture**
+- The plan is drawn as stages. Add an agent with + or drag it from the team, move steps, and select a step to change it. What needs a person is on top. A plan can be drawn before anything starts.
 
 **Orchestration**
 - New page **Orchestration** in the menu: what every agent does now, what needs you, what comes next and what was done in the last 24 hours, across goals, tasks, connected systems and built agents.

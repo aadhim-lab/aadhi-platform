@@ -6,6 +6,7 @@ import {FactoryApps} from './factory.jsx';
 import {Marketplace} from './marketplace.jsx';
 import {AgentTower} from './agent-tower.jsx';
 import {MyAgents} from './my-agents.jsx';
+import {DemoAgents} from './demo-agents.jsx';
 import {Orchestration} from './orchestration.jsx';
 import {AgentBuilder} from './agentbuilder.jsx';
 import {Dashboard} from './dashboard.jsx';
@@ -159,7 +160,7 @@ function Studio() {
   }
 
   return <>
-    <PageHeader title="Agent library">Pick a specialist and give it a task. Not sure which one? Say what you need on <a data-page href="/app">Home</a>, and Aadhi picks for you.</PageHeader>
+    <PageHeader title="Agent library">Pick a specialist and give it a task. Not sure which one? Say what you need on <a data-page href="/app">Home</a>, and Aadhi picks for you. You can also <a data-page href="/demo-agents">try a demo agent</a>.</PageHeader>
     <div className="studio-toolbar">
       <label htmlFor="search">Search agents
         <input id="search" type="search" placeholder="Name or category" value={query}
@@ -223,6 +224,7 @@ mount('marketplace-root', <Marketplace />);
 mount('agent-tower-root', <AgentTower />);
 mount('agent-builder-root', <AgentBuilder />);
 mount('my-agents-root', <MyAgents />);
+mount('demo-agents-root', <DemoAgents />);
 mount('orchestration-root', <Orchestration />);
 mount('dashboard-root', <Dashboard />);
 mount('monitor-root', <Monitor />);

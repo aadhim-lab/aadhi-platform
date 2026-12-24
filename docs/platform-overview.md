@@ -17,29 +17,30 @@ catalogue call `/api/...` on their own origin.
 
 ## Workspace map
 
-The left navigation is grouped so a newcomer can find things: Home, Work, Build, Agents, Settings.
+The left menu shows what people use every day. Everything else is under **More**, which stays closed until it is needed.
 
 | Group | Page | Path | Purpose |
 |---|---|---|---|
-| Home | Dashboard | `/app` | Get-started steps, approvals waiting, counts, connected systems, recent activity, your agents |
-| Work | Give an agent work | `/actions` | Try the sample company or connect your own ERP/CRM/portal, then have any agent read lists and prepare records for approval. Add many records from Excel, CSV or a shared Google link |
-| Work | Tasks & schedules | `/tasks` | Describe a job, approve the plan, run now or on a schedule |
-| Work | Orchestration | `/orchestration` | Give a goal; see and change what every agent does now and next |
+| | Home | `/app` | One box for what you want done, the first steps, then approvals, counts and recent activity |
+| Work | Give an agent work | `/actions` | Connect your system, say what you need, check it, see the result. Also from Excel, CSV or a shared Google link |
+| Work | Orchestration | `/orchestration` | Give a goal, or draw the plan yourself; see and change what every agent does now and next |
 | Work | Approvals | `/control-tower` | Approvals from every agent, organization-wide runs and schedules (Control Tower), and work allowed from now on |
 | Work | Activity | `/runs` | Every run from every agent: steps or technical log, filters, stop all agents and turn them back on |
-| Build | App Builder | `/builder` | Describe, build, preview, refine and publish business apps |
-| Build | My apps | `/factory` | Apps you have built, templates, and source bundles for developers |
 | Build | Agent Builder | `/agent-builder` | Start from a ready-made use case for your business, or describe your own agent |
 | Build | My agents | `/my-agents` | Agents the organization built: last result, run now, pause, open, remove |
-| Agents | ERP Agent | `/erp` | Work in your own ERP, or review ERP data (read-only) |
-| Agents | Agent library | `/agents` | The agent catalogue and what each can run today |
-| Agents | Marketplace | `/marketplace` | Install packages for the organization |
-| Agents | Agent Tower | `/agent-tower` | Agents in use: status, approvals, runs and errors |
-| Settings | Connect your systems | `/integrations` | API connectors (SAP, Dynamics, Salesforce, REST, MCP) and links for AI apps (MCP) |
-| Settings | Team | `/settings` | Members, roles and invitations |
-| Settings | Plan & billing | `/billing` | Trial, plans, payments and invoices |
-| Settings | AI models | `/ai-hub` | Which AI models your package includes, usage today |
-| Settings | Workspace settings | `/security` | Environment label, roles and permissions, policies |
+| Build | App Builder | `/builder` | Describe, build, preview, refine and publish business apps |
+| Build | My apps | `/factory` | Apps you have built, templates, and source bundles for developers |
+| Set up | Connect your systems | `/integrations` | API connectors (SAP, Dynamics, Salesforce, REST, MCP) and links for AI apps (MCP) |
+| More | Demo agents | `/demo-agents` | Try agents on real public data, without any setup |
+| More | Tasks & schedules | `/tasks` | Describe a job, approve the plan, run now or on a schedule |
+| More | ERP Agent | `/erp` | Work in your own ERP, or review ERP data (read-only) |
+| More | Agent library | `/agents` | The agent catalogue and what each can run today |
+| More | Marketplace | `/marketplace` | Install packages for the organization |
+| More | Agent Tower | `/agent-tower` | Agents in use: status, approvals, runs and errors |
+| More | Team | `/settings` | Members, roles and invitations |
+| More | Plan & billing | `/billing` | Trial, plans, payments and invoices |
+| More | AI models | `/ai-hub` | Which AI models your package includes, usage today |
+| More | Workspace settings | `/security` | Environment label, roles and permissions, policies |
 
 The environment label (Sandbox, Development, Test, Production) is shown to the team. It does not restrict which connected systems agents can reach.
 

@@ -1612,6 +1612,17 @@ body[data-signed-in=true] .layout>main{padding-bottom:96px}
 .uc-card:hover{border-color:var(--accent)}.uc-card span{font-size:14px}.uc-card small{color:var(--muted)}
 .uc>.erp-link-button{justify-self:start}
 .agb-list{grid-column:1/-1}.agb-list summary{cursor:pointer;font-weight:600}
+/* Demo agents: Aadhi's own agents on real public data */
+.da-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px}
+.da-card{align-content:start}.da-card[data-open=true]{grid-column:1/-1}
+.da-head{display:grid;gap:8px;justify-items:start}.da-head h2{margin:0;font-size:1.15rem}.da-head p{margin:0}
+.da-origin{color:var(--muted);font-size:14px}.da-origin small{display:block;overflow-wrap:anywhere}
+.da-options{display:flex;flex-wrap:wrap;gap:12px}.da-options label{flex:1 1 180px;max-width:360px;min-width:0}
+.da-actions{align-self:end}.da-result{min-width:0;border-top:1px solid var(--line);padding-top:14px}
+.da-result .at-table,.agb-result .at-table{min-width:min(100%,520px)}
+.da-sources{list-style:none;margin:12px 0 0;padding:12px 14px;border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:12px;font-size:14px;overflow-wrap:anywhere}
+.erp-table.agb-items td:nth-child(2){white-space:normal;min-width:220px;overflow-wrap:anywhere}
+.da-next{margin:14px 0 0}.da-next a{margin-left:6px}.da-invite{margin:0 0 12px}
 /* Orchestration */
 .or-board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start}
 .or-column{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-top:3px solid var(--line);border-radius:14px;background:var(--panel);min-width:0}

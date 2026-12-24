@@ -101,13 +101,11 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         connect.get_by_label("User name or email").fill("admin@acme.test")
         connect.get_by_label("Password").fill("pw")
         connect.get_by_role("button", name="Connect", exact=True).click()
-        expect(actions.get_by_label("Where, and what kind of work")).to_be_visible(timeout=30000)
-        enable = actions.get_by_role("button", name=re.compile("^Allow"))
-        if enable.count():
-            enable.first.click()
+        expect(actions.get_by_label("The agent will do this")).to_be_visible(timeout=30000)
         instruction = "Create 3 sample customers in Chennai to try the ERP"
-        actions.get_by_label(re.compile("What should the")).fill(instruction)
-        actions.get_by_role("button", name="Prepare records").click()
+        actions.get_by_label("What do you need done?").fill(instruction)
+        # One button allows the form (the first time) and prepares the records.
+        actions.get_by_role("button", name=re.compile("prepare records$", re.I)).click()
         expect(actions.get_by_role("button", name="Approve and save 3 records")).to_be_visible(timeout=60000)
         self.assertTrue(page.evaluate(NO_OVERFLOW))
         page.screenshot(path=f"test-reports/agent-records-{width}.png", full_page=True)
