@@ -10,6 +10,7 @@ Governance:
 import base64
 import hashlib
 import json
+import logging
 import os
 import re
 import time
@@ -20,6 +21,7 @@ from urllib.parse import quote, urlencode
 from . import connector_catalogue as catalogue
 from . import connector_http, identity, sample_erp, storage, webapp_connector, smtp_mail
 
+_log = logging.getLogger(__name__)
 WEBAPP = "webapp_forms"
 SMTP = "smtp_email"
 
@@ -705,6 +707,32 @@ def test(uid, tenant, cid):
             db.execute("UPDATE connectors SET " + ",".join(f"{k}=?" for k in fields) + " WHERE tenant_id=? AND id=?", (*fields.values(), tenant, cid))
         _audit(db, tenant, uid, "workspace", "connector.test", status, connector=row, detail=message, duration_ms=duration)
     return get(uid, tenant, cid)
+
+
+def refresh_form(uid, tenant, cid, tool_name):
+    """Read one form of an application without an API again before it is filled, so that records fit it as it is today.
+    Returns whether anything changed. The known form is kept when the application does not answer."""
+    with storage.connection() as db:
+        _role(db, uid, tenant)
+        row = _row(db, tenant, cid)
+    tool = next((t for t in _tools(row) if t["name"] == tool_name), None)
+    if row["template"] != WEBAPP or not tool or not tool.get("form"):
+        return False
+    secret = _decrypt(row["secret"])
+    username, _, password = secret.partition(":") if row["auth_type"] == "basic" else ("", "", "")
+    try:
+        fresh = webapp_connector.read_form(row["base_url"], username, password, tool, (storage_key(), cid, row["version"], hashlib.sha256(secret.encode()).hexdigest()))
+    except (webapp_connector.WebAppError, connector_http.EgressError, ConnectionError):
+        _log.info("The form %s could not be read again", tool_name, exc_info=True)
+        return False
+    if fresh == tool:
+        return False
+    with storage.connection() as db:
+        current = _row(db, tenant, cid)
+        if current["version"] != row["version"]:
+            return False
+        db.execute("UPDATE connectors SET tools=? WHERE tenant_id=? AND id=?", (json.dumps([fresh if t["name"] == tool_name else t for t in _tools(current)]), tenant, cid))
+    return True
 
 
 def available_tools(uid, tenant):

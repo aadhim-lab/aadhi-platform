@@ -25,7 +25,7 @@ export function MyAgents() {
   const retire = agent => window.confirm(`Remove ${agent.name}? It stops running. Its history stays in the audit log.`)
     && act(agent, 'retire', () => api(tenant, `/custom-agents/${agent.id}`, 'DELETE'));
   return <div className="ax-page">
-    <PageHeader eyebrow="Build" title="My agents" actions={<a className="ax-primary ax-button" data-page href="/agent-builder">Build an agent</a>}>
+    <PageHeader title="My agents" actions={<a className="ax-primary ax-button" data-page href="/agent-builder">Build an agent</a>}>
       The agents your organization built. Run one now, pause it, or open it to see its results and change its settings.
     </PageHeader>
     {error && <p className="erp-error" role="alert">{error}</p>}

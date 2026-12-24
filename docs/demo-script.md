@@ -9,9 +9,9 @@ Have the address, user and password of a test ERP ready (for example the bdtask 
 2. **Download**: the Aadhi AI Browser for Windows (installer and portable) and Android; iPhone on request.
 3. **Pricing**: start free on the Aadhi model, premium models (Claude, GPT) with Pro.
 
-## 2. Dashboard (2 min), `aadhi.online/app`
-The get-started checklist, approvals waiting, running/completed/failed, connected systems,
-recent activity and *Your agents*. Point out the bell (notifications) and the four menu groups.
+## 2. Home (2 min), `aadhi.online/app`
+The box *What do you want to get done?*, the first steps, then approvals waiting, recent activity and
+*Your agents*. Point out the bell (notifications), the short menu and *More*.
 
 ## 3. ERP Agent in the customer's own ERP (8 min), `/erp` → *Work in your own ERP*
 1. **Connect your ERP**: name, address, sign-in user, password → *Connect and find forms*.

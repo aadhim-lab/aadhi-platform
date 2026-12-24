@@ -144,7 +144,7 @@ export function Billing() {
   const tone = {trial: 'info', active: 'good', expired: 'bad', complimentary: 'good', pending_verification: 'warn'}[sub?.status];
 
   return <div className="ax-page">
-    <PageHeader eyebrow="Account" title="Plan & billing">
+    <PageHeader title="Plan & billing">
       See your plan, choose a new one, and find your invoices. {data && (data.gateway || data.upi)
         ? `Pay ${data.gateway ? 'online by UPI, card or net banking' : 'by UPI'}, or ask for a GST invoice to pay by bank transfer.`
         : data ? 'To buy a plan, request an invoice and pay by bank transfer or UPI.' : ''}
@@ -330,7 +330,7 @@ export function WorkspaceSettings() {
     try { await session().api('terms/accept', 'POST'); reload(); } catch (e) { setMessage(e.message); }
   }
   return <div className="ax-page">
-    <PageHeader eyebrow="Settings" title="Workspace settings">
+    <PageHeader title="Workspace settings">
       Label the systems you work with, see what each role can do, and review the policies your organization works under.
     </PageHeader>
     {message && <p role="status" className="acct-notice">{message}</p>}
@@ -403,7 +403,7 @@ export function OperatorAdmin() {
   async function act(fn) { setMessage(''); try { const r = await fn(); setMessage(r?.invoice_no ? 'Marked paid. Invoice ' + r.invoice_no : 'Saved.'); await load(); } catch (e) { setMessage(e.message); } }
   const pending = orders?.filter(o => ['verifying', 'invoice_requested', 'pending'].includes(o.status)).length || 0;
   return <div className="ax-page">
-    <PageHeader eyebrow="Aadhi operators" title="Operator admin" actions={<button type="button" onClick={() => act(() => session().api('admin/lifecycle/run', 'POST'))}>Run trial checks now</button>}>
+    <PageHeader title="Operator admin" actions={<button type="button" onClick={() => act(() => session().api('admin/lifecycle/run', 'POST'))}>Run trial checks now</button>}>
       Support back office: look up any customer, reset passwords, confirm emails, review an organization's usage and activity, confirm payments and extend trials.
     </PageHeader>
     {message && <p role="status" className="acct-notice">{message}</p>}

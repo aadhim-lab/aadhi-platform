@@ -110,9 +110,9 @@ export function toMs(value) {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-export function PageHeader({eyebrow, title, children, actions}) {
+export function PageHeader({title, children, actions}) {
   return <div className="ax-header">
-    <div>{eyebrow && <p className="ax-eyebrow">{eyebrow}</p>}<h1>{title}</h1>{children && <p className="ax-lede">{children}</p>}</div>
+    <div><h1>{title}</h1>{children && <p className="ax-lede">{children}</p>}</div>
     {actions && <div className="ax-header-actions">{actions}</div>}
   </div>;
 }

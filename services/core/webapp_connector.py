@@ -14,8 +14,10 @@ policy (HTTPS, public addresses only, response caps) applies.
 import json
 import re
 import secrets
+import struct
 import threading
 import time
+import zlib
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
@@ -103,15 +105,15 @@ class _FormParser(HTMLParser):
         a = {k: (v or "") for k, v in attrs}
         if tag == "form":
             self._form = {"action": a.get("action", ""), "method": (a.get("method") or "get").lower(), "enctype": a.get("enctype", "").lower(),
-                          "id": a.get("id", ""), "fields": [], "files": [], "buttons": [], "has_password": False}
+                          "id": a.get("id", ""), "classes": a.get("class", "").split(), "fields": [], "files": [], "buttons": [], "has_password": False}
             self._near = ""
         elif "disabled" in a and tag in ("input", "select", "textarea", "button"):
             return  # a browser does not send these
         elif tag == "input" and self._form is not None and (a.get("type") or "text").lower() in ("submit", "image"):
-            self._form["buttons"].append({"name": a.get("name", ""), "value": a.get("value", "Submit"), "text": a.get("value", "")})
+            self._form["buttons"].append({"name": a.get("name", ""), "value": a.get("value", "Submit"), "text": a.get("value", ""), "id": a.get("id", "")})
         elif tag == "button" and self._form is not None:
             if (a.get("type") or "submit").lower() == "submit":
-                self._button = {"name": a.get("name", ""), "value": a.get("value", ""), "text": ""}
+                self._button = {"name": a.get("name", ""), "value": a.get("value", ""), "text": "", "id": a.get("id", "")}
         elif tag == "input" and self._form is not None and a.get("name"):
             kind = (a.get("type") or "text").lower()
             if kind == "password":
@@ -119,7 +121,7 @@ class _FormParser(HTMLParser):
             if kind in ("button", "reset"):
                 return
             if kind == "file":
-                self._form["files"].append({"name": a["name"], "id": a.get("id", ""), "required": "required" in a, "near": self._take_near()})
+                self._form["files"].append({"name": a["name"], "id": a.get("id", ""), "required": "required" in a, "accept": a.get("accept", ""), "near": self._take_near()})
                 return
             if kind == "radio":
                 self._radio(a)
@@ -133,6 +135,7 @@ class _FormParser(HTMLParser):
         elif tag == "select" and self._form is not None and a.get("name"):
             self._select = {"name": a["name"], "type": "select", "value": "", "id": a.get("id", ""), "required": "required" in a, "options": [], "near": self._take_near()}
         elif tag == "option" and self._select is not None:
+            self._end_option()  # "</option>" may be left out
             self._option = {"value": a.get("value"), "label": "", "selected": "selected" in a}
         elif tag == "textarea" and self._form is not None and a.get("name"):
             self._textarea = {"name": a["name"], "type": "textarea", "value": "", "id": a.get("id", ""), "required": "required" in a, "placeholder": a.get("placeholder", ""), "near": self._take_near()}
@@ -146,6 +149,12 @@ class _FormParser(HTMLParser):
     def _take_near(self):
         near, self._near = self._near, ""
         return near
+
+    def _end_option(self):
+        if self._option is not None and self._select is not None:
+            value = self._option["value"] if self._option["value"] is not None else self._option["label"].strip()
+            self._select["options"].append({"value": value, "label": self._option["label"].strip()[:80], "selected": self._option["selected"]})
+        self._option = None
 
     def _radio(self, a):
         """Radio buttons of one name are one choice, like a select."""
@@ -166,16 +175,15 @@ class _FormParser(HTMLParser):
             self.forms.append(self._form)
             self._form = None
         elif tag == "select" and self._select is not None:
+            self._end_option()
             chosen = next((o for o in self._select["options"] if o["selected"]), None)
             first = next((o for o in self._select["options"] if o["value"]), None)
             self._select["value"] = (chosen or first or {"value": ""})["value"] or ""
             if self._form is not None:
                 self._form["fields"].append(self._select)
             self._select = None
-        elif tag == "option" and self._option is not None and self._select is not None:
-            value = self._option["value"] if self._option["value"] is not None else self._option["label"].strip()
-            self._select["options"].append({"value": value, "label": self._option["label"].strip()[:80], "selected": self._option["selected"]})
-            self._option = None
+        elif tag == "option":
+            self._end_option()
         elif tag == "textarea" and self._textarea is not None:
             if self._form is not None:
                 self._form["fields"].append(self._textarea)
@@ -391,7 +399,7 @@ class Session:
     def __init__(self, base_url, request=None, patience=10):
         self.base = base_url.rstrip("/") + "/"
         self.host = urlsplit(self.base).hostname
-        self.cookies = {}
+        self.cookies, self.scripts = {}, {}
         self.user_field = None
         self.patience = patience  # seconds this session may still spend waiting for a busy application
         self._request = request or connector_http.request
@@ -402,6 +410,19 @@ class Session:
         if parsed.hostname != self.host or parsed.scheme not in ("https", "http"):
             raise WebAppError("The application tried to leave its own address")
         return target.split("#")[0]
+
+    def same_site(self, url, page_url):
+        return urlsplit(urljoin(page_url, url)).hostname == self.host
+
+    def script(self, url):
+        """A script file of the application, read once for each sign-in."""
+        if url not in self.scripts:
+            try:
+                status, _, _, text = self.send("GET", url)
+            except WebAppError:
+                status, text = 0, ""
+            self.scripts[url] = text[:400_000] if 200 <= status < 300 else ""
+        return self.scripts[url]
 
     def send(self, method, url, data=None, *, ajax=False, follow=True, referer=None, files=None):
         url = self._absolute(url)
@@ -465,14 +486,32 @@ def _pressed(form):
     return {button["name"]: button["value"]} if button and button["name"] else {}
 
 
+PICTURE = re.compile(r"image|photo|picture|cover|thumb|logo|avatar|banner", re.I)
+
+
+def _is_picture(field):
+    return "image" in field["accept"] or bool(PICTURE.search(field["name"] + " " + field["label"]))
+
+
+def _placeholder_picture(width=400, height=600):
+    """A plain grey PNG, for sample records in applications that insist on a picture."""
+    chunk = lambda kind, body: struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))  # noqa: E731
+    rows = (b"\x00" + b"\xd8\xdd\xe6" * width) * height
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 def _multipart(data, files):
-    """A form with a file box, as a browser sends it when no file is chosen."""
+    """A form with file boxes, as a browser sends it. `files` has the content of each box, or None when no file is chosen."""
     boundary = "----AadhiForm" + secrets.token_hex(12)
     clean = lambda name: str(name).replace('"', "%22").replace("\r", "%0D").replace("\n", "%0A")  # noqa: E731
     parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{clean(name)}"\r\n\r\n{one}\r\n'
              for name, value in data.items() for one in (value if isinstance(value, list) else [value])]
-    parts += [f'--{boundary}\r\nContent-Disposition: form-data; name="{clean(name)}"; filename=""\r\nContent-Type: application/octet-stream\r\n\r\n\r\n' for name in files]
-    return ("".join(parts) + f"--{boundary}--\r\n").encode(), "multipart/form-data; boundary=" + boundary
+    body = "".join(parts).encode()
+    for name, content in files.items():
+        kind = "image/png" if content else "application/octet-stream"
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="{clean(name)}"; filename="{"placeholder.png" if content else ""}"\r\n'
+                 f"Content-Type: {kind}\r\n\r\n").encode() + (content or b"") + b"\r\n"
+    return body + f"--{boundary}--\r\n".encode(), "multipart/form-data; boundary=" + boundary
 
 
 def login(session, username, password, login_path=""):
@@ -498,7 +537,7 @@ def login(session, username, password, login_path=""):
         raise WebAppError("Could not identify the user name and password boxes on the sign-in form")
     data[user_field], data[pass_field] = username, password
     data.update({k: v for k, v in _pressed(form).items() if k not in data})
-    status, final_url, _, after = session.send(form["method"].upper() if form["method"] == "post" else "POST", form["action"] or url, data, referer=url)
+    status, final_url, _, after = session.send(form["method"].upper() if form["method"] == "post" else "POST", urljoin(url, form["action"] or url), data, referer=url)
     if status >= 400:
         raise WebAppError(f"Sign-in failed (HTTP {status})")
     if any(f["has_password"] and any(x["name"] == user_field for x in f["fields"]) for f in parse(after).forms):
@@ -566,7 +605,8 @@ def _plain(chunk):
 
 
 def _messages(html):
-    found = []
+    found = [f"{title}: {text}" if title.lower().strip("!. ") not in ("error", "oops", "success", "warning") else text
+             for _, title, _, text in re.findall(r"""(?is)\b(?:swal|Swal\.fire)\(\s*(["'`])(.{2,120}?)\1\s*,\s*(["'`])(.{3,300}?)\3""", html)]
     for pattern in MESSAGE_BOX + MESSAGE_JS:
         for _, chunk in re.findall(pattern, html):
             text = _plain(chunk)
@@ -602,6 +642,10 @@ def _tool_for(form, page_url, title):
         props[f["name"]] = prop
         if f.get("required") or f.get("starred"):
             required.append(f["name"])
+    for f in form["files"]:
+        if _is_picture(f) and f["name"] not in props:
+            props[f["name"]] = {"type": "string", "title": f["label"][:80], "enum": ["placeholder"], "x-labels": ["A plain placeholder picture"],
+                                "description": f["label"][:80] + ": a picture. Leave it out, or choose a plain placeholder picture for sample records"}
     schema = {"type": "object", "properties": props, "additionalProperties": False}
     if required:
         schema["required"] = required
@@ -624,7 +668,7 @@ def discover(base_url, username, password, request=None):
         if not href or href.startswith(("#", "javascript:", "mailto:", "tel:")):
             continue
         try:
-            url = session._absolute(href)
+            url = session._absolute(urljoin(signed_in["url"], href))
         except WebAppError:
             continue
         path = urlsplit(url).path
@@ -739,7 +783,57 @@ def _field_errors(html, before=""):
     return "; ".join(found[:3])
 
 
-def _outcome(session, spec, page_url, status, final, headers, html, before="", hints=""):
+ASKS = re.compile(r"\b(required?|must|invalid|already|please|select|choose|cannot|can't|not|missing|empty|failed?|error|wrong|allowed|exists?|unique|mandatory|denied|permission|limit)\b", re.I)
+
+
+def _news(html, before, sent):
+    """What the page says now and did not say before the form was sent, wherever it says it: applications have endless ways to show a reason."""
+    def said(page):
+        scripts = " ".join(re.findall(r"(?is)<script[^>]*>(.*?)</script>", page))
+        shown = re.split(r"(?s)<[^>]+>", re.sub(r"(?is)<(script|style|noscript|textarea|option)[^>]*>.*?</\1>", "<br>", page))
+        quoted = [m.group(2) for m in re.finditer(r"""(["'`])((?:\\.|(?!\1)[^\\\n<>{}]){6,300})\1""", scripts) if " " in m.group(2).strip()]
+        return [t for t in (" ".join(unescape(x).split()) for x in shown + quoted) if 6 <= len(t) <= 300 and re.search(r"[^\W\d_]{3}", t)]
+    old, values, new = set(said(before)), {v.strip() for v in sent if v.strip()}, []
+    for text in said(html):
+        if text not in old and text not in values and text not in new:
+            new.append(text)
+    asking = [t for t in new if ASKS.search(t)]
+    return "; ".join((asking or new[:2])[:3])
+
+
+# A form that a script sends: $('#book').on('submit', function(e){ e.preventDefault(); $.ajax({url: '/books/store', type: 'POST', ...
+SENDS = re.compile(r"\$\.(?:ajax|post)\b|\bfetch\(|\baxios\b|ajaxSubmit|ajaxForm|XMLHttpRequest")
+SEND_URL = re.compile(r"""(?:\burl\s*:|\$\.post\(|\bfetch\(|\baxios\.post\(|\baxios\()\s*(?:\w+\s*\+\s*)?(["'`])([^"'`\s$]+)\1""")
+SAVES = re.compile(r"store|save|add|creat|insert|submit|new|post", re.I)
+
+
+def _script_target(session, html, form, page_url):
+    """(sent by a script, address). A browser sends a form to its action, unless a script of the page sends it somewhere else."""
+    action = urljoin(page_url, form["action"] or page_url)  # relative to the page, not to the start page
+    names = ["#" + form["id"]] * bool(form["id"]) + ["#" + b["id"] for b in form["buttons"] if b["id"]] + ["." + c for c in form["classes"] if not re.match(r"form|row|col|needs", c)]
+    if not names:
+        return False, action
+    scripts = re.findall(r"(?is)<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html)
+    for src in re.findall(r"""(?is)<script[^>]*\bsrc=["']([^"']+)["']""", html):
+        if len(scripts) > 40 or not session.same_site(src, page_url) or re.search(r"jquery|bootstrap|vendor|plugin|popper|select2|datatable|chart|editor|\.min\.js", src, re.I):
+            continue
+        scripts.append(session.script(urljoin(page_url, src)))
+    for script in scripts:
+        for name in names:
+            for found in re.finditer(r"""["'`][^"'`]*""" + re.escape(name) + r"""(?![\w-])[^"'`]*["'`]""", script):
+                handler = re.split(r"""\n\s*(?:\$|jQuery)\(\s*["'`]""", script[found.end():found.end() + 4000])[0]
+                start = re.search(r"submit|click|ajaxForm", script[max(0, found.start() - 40):found.start()] + handler[:200])  # also $(document).on('submit', '#book', ...
+                sends = SENDS.search(handler) if start else None
+                if not sends:
+                    continue
+                url = SEND_URL.search(handler, max(0, sends.start() - 5))
+                if url and SAVES.search(url.group(2)) and session.same_site(url.group(2), page_url):
+                    return True, urljoin(page_url, url.group(2))
+                return True, action
+    return False, action
+
+
+def _outcome(session, spec, page_url, status, final, headers, html, before="", hints="", sent=()):
     """(saved, confirmed, message, payload). A page without an error is not proof that anything was saved: the
     application has to say so, or move on from the form. Otherwise the record counts as not confirmed."""
     ok, message, payload = _interpret(status, html, headers, before)
@@ -757,6 +851,9 @@ def _outcome(session, spec, page_url, status, final, headers, html, before="", h
         technical = PROBLEM_TEXT.search(visible_text(html, 20000))
         if technical and technical.group(1) not in visible_text(before, 20000):
             return False, False, f"The application had an error while saving: {technical.group(1).strip()[:200]}", None
+        news = _news(html, before, sent) if message == "Submitted" else ""
+        if news:
+            message = news
         if message != "Submitted":
             return True, False, f"The application showed the form again and answered: “{message[:250]}”." + hints, None
         return True, False, "The application showed the form again and did not say that it saved the record." + hints, None
@@ -792,6 +889,11 @@ def call(base_url, username, password, tool, arguments, request=None, session_ke
     raise WebAppError("The application signed Aadhi out again. Test the connection, then try once more.")
 
 
+def read_form(base_url, username, password, tool, session_key=None):
+    """The same form tool as the application shows it now: new fields, new choices in its lists, changed rules."""
+    return call(base_url, username, password, tool, None, session_key=session_key)[0]
+
+
 def _and(names):
     names = [n[:60] for n in names[:6]]
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
@@ -816,7 +918,7 @@ def _more_pages(session, html, url, result, search, limit):
     here, found = urlsplit(url), {}
     for link in parse(html).links:
         try:
-            target = urlsplit(session._absolute(link["href"]))
+            target = urlsplit(session._absolute(urljoin(url, link["href"])))
         except WebAppError:
             continue
         if target.path.rstrip("/") != here.path.rstrip("/"):
@@ -884,6 +986,8 @@ def _call(session, tool, arguments, can_sign_in_again=False):
                  urljoin(page_url, f["action"] or page_url) == urljoin(spec["page"], spec["action"] or spec["page"])), None)
     if form is None:
         raise WebAppError("The form was not found any more; test the connection to refresh it")
+    if arguments is None:
+        return {**(_tool_for(form, spec["page"], tool["title"]) or tool), "name": tool["name"]}, False
     data = {}
     for field in form["fields"]:
         if field.get("unchecked") or field["type"] == "radio" and not field["value"]:
@@ -893,7 +997,10 @@ def _call(session, tool, arguments, can_sign_in_again=False):
         else:
             data[field["name"]] = field["value"]
     known = {f["name"]: f for f in form["fields"]}
+    pictures = {f["name"] for f in form["files"] if _is_picture(f) and arguments.get(f["name"]) == "placeholder"}
     for name, value in arguments.items():
+        if any(f["name"] == name for f in form["files"]):
+            continue
         if name not in known:
             raise ValueError(f"Unknown field {name}")
         data[name] = "" if value is None else str(value)
@@ -906,14 +1013,17 @@ def _call(session, tool, arguments, can_sign_in_again=False):
         raise WebAppError(f"Not sent, because the application needs {_and(needed)}. Fill it in and try again." + (
             " Aadhi found no choices for it; add one in the application first." if any(f["type"] == "select" and not any(o["value"] for o in f["options"]) for f in empty if f.get("required")) else ""))
     data.update({k: v for k, v in _pressed(form).items() if k not in data})
-    files = [f["name"] for f in form["files"]] if "multipart" in form["enctype"] else None
-    missing = [f["label"] for f in empty if f.get("starred")] + [f["label"] + " (a file)" for f in form["files"] if f.get("required") or f.get("starred")]
-    hints = f" It marks these as needed, and they were empty: {_and(missing)}." if missing else ""
+    files = {f["name"]: _placeholder_picture() if f["name"] in pictures else None for f in form["files"]} if "multipart" in form["enctype"] or pictures else None
+    unfilled = [f for f in form["files"] if f["name"] not in pictures]
+    missing = [f["label"] for f in empty if f.get("starred")] + [f["label"] + " (a file)" for f in unfilled if f.get("required") or f.get("starred")]
+    others = [f["label"] for f in empty] + [f["label"] + " (a file)" for f in unfilled]
+    hints = f" It marks these as needed, and they were empty: {_and(missing)}." if missing else f" These were empty, and one of them may be needed: {_and(others)}." if others else ""
+    by_script, target = _script_target(session, html, form, page_url)
     try:
-        status, final, headers, response = session.send("POST", form["action"] or page_url, data, ajax=True, referer=page_url, files=files)
+        status, final, headers, response = session.send("POST", target, data, ajax=by_script, referer=page_url, files=files)
     except Unreachable:
         raise Uncertain("The connection broke while saving. Check in the application whether this record was added before trying it again.")
-    ok, confirmed, message, payload = _outcome(session, spec, page_url, status, final, headers, response, html, hints)
+    ok, confirmed, message, payload = _outcome(session, spec, page_url, status, final, headers, response, html, hints, [v for v in data.values() if isinstance(v, str)])
     result = {"submitted": ok, "confirmed": confirmed, "message": message[:500], "status": status}
     if payload is not None:
         result["response"] = {k: v for k, v in payload.items() if isinstance(v, (str, int, float, bool))}

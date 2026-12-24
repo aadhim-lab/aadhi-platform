@@ -16,12 +16,12 @@ import {Tasks} from './tasks.jsx';
 import {AgentActions} from './actions.jsx';
 import {ControlTowerApprovals} from './approvals.jsx';
 import {NotificationBell} from './bell.jsx';
-import {Icon, navigationGroups} from './nav.jsx';
+import {Icon, moreNavigation, navigationGroups} from './nav.jsx';
 import {MobileShell} from './mobile.jsx';
 import {AgentHostBanner} from './agenthost.jsx';
 import {AccountBanner, Billing, WorkspaceSettings, OperatorAdmin} from './account-center.jsx';
 import {AssistantPanel} from './assistant.jsx';
-import {ErrorBoundary} from './ui.jsx';
+import {ErrorBoundary, PageHeader} from './ui.jsx';
 
 function Navigation() {
   const [route, setRoute] = useState({path: location.pathname, signedIn: false});
@@ -37,24 +37,26 @@ function Navigation() {
     const current = nav?.querySelector('a[aria-current=page]');
     if (nav && current) nav.scrollLeft = current.offsetLeft - 12;
   }, [route.path]);
+  const [more, setMore] = useState(false);
+  const isCurrent = ([path, , , routePath = path]) => routePath === route.path || (routePath === '/agents' && route.path.startsWith('/agents/'));
+  const groups = all => all.map(([group, links]) => [group, links.filter(link => (!link[4] || route.signedIn) && !(link[5] && route.signedIn) &&
+    (!link[6] || document.body.dataset.platformAdmin === 'true'))]).filter(([, links]) => links.length).map(([group, links]) => (
+    <div className="nav-group" key={group || 'home'} role="group" aria-label={group || 'Home'}>
+      {group && <span className="nav-group-title" aria-hidden="true">{group}</span>}
+      {links.map(link => <a key={link[0]} data-page href={link[0]} aria-current={isCurrent(link) ? 'page' : undefined}>
+        <Icon name={link[2]} className="nav-icon" /><span>{link[1]}</span></a>)}
+    </div>));
+  const inMore = moreNavigation.some(([, links]) => links.some(isCurrent));
+  const open = more || inMore;
   return <><div className="drawer-head">
     <img src="/public/aadhi-mark-96.png" alt="Aadhi" width="32" height="32" />
     <button type="button" className="icon-button" aria-label="Close menu"
       onClick={() => document.dispatchEvent(new Event('aadhi-close-panels'))}><Icon name="close" /></button>
   </div><nav aria-label="Workspace">
-    {navigationGroups.map(([group, links]) => [group, links.filter(link => (!link[4] || route.signedIn) && !(link[5] && route.signedIn) &&
-      (!link[6] || document.body.dataset.platformAdmin === 'true'))]).filter(([, links]) => links.length).map(([group, links]) => (
-      <div className="nav-group" key={group} role="group" aria-label={group}>
-        <span className="nav-group-title" aria-hidden="true">{group}</span>
-        {links.map(([path, name, icon, routePath = path]) => {
-          const active = routePath === route.path ||
-            (routePath === '/agents' && route.path.startsWith('/agents/'));
-          return <a key={path} data-page href={path} aria-current={active ? 'page' : undefined}>
-            <Icon name={icon} className="nav-icon" /><span>{name}</span>
-          </a>;
-        })}
-      </div>
-    ))}
+    {groups(navigationGroups)}
+    {!route.signedIn ? groups(moreNavigation) : <>
+      <button type="button" className="nav-more" aria-expanded={open} disabled={inMore} onClick={() => setMore(!more)}><Icon name="menu" className="nav-icon" /><span>More</span></button>
+      {open && groups(moreNavigation)}</>}
   </nav></>;
 }
 
@@ -89,8 +91,7 @@ function Studio() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [availability, setAvailability] = useState('ready');
-  const [sort, setSort] = useState('catalogue');
-  const [view, setView] = useState('grid');
+  const [all, setAll] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
 
@@ -122,7 +123,7 @@ function Studio() {
       (availability === 'ready' && availabilityOf(agent) === 'sample')) &&
     [agent.name, agent.category, agentDescriptions[agent.id]].join(' ').toLowerCase()
       .includes(query.trim().toLowerCase())) ?? [];
-  if (sort === 'name') matches.sort((a, b) => a.name.localeCompare(b.name));
+  const shown = all ? matches : matches.slice(0, 24);
 
   function tryAgent(agent) {
     const id = String(agent.id);
@@ -159,21 +160,7 @@ function Studio() {
   }
 
   return <>
-    <div className="studio-reference-header">
-      <span className="studio-agent-icon"><Icon name="agent" /></span>
-      <div><h1>Agent library</h1><p>Find a specialist and give it a task. Not sure which one? Describe the task and Aadhi picks for you.</p></div>
-      <a className="cta" href="/tasks" data-page>Describe a task</a>
-    </div>
-    <nav className="studio-sections" aria-label="Agent library sections">
-      <a data-page href="/agents" aria-current="page"><Icon name="agents" />Agents</a>
-      <a data-page href="/tasks"><Icon name="schedule" />Tasks &amp; schedules</a>
-      <a data-page href="/runs"><Icon name="runs" />Activity</a>
-    </nav>
-    {catalogue && <dl className="studio-counts">
-      <div><dt>Agents</dt><dd>{catalogue.agents.length}</dd></div>
-      <div><dt>Ready to use</dt><dd>{catalogue.supported.size}</dd></div>
-      <div><dt>Categories</dt><dd>{categories.length}</dd></div>
-    </dl>}
+    <PageHeader title="Agent library">Pick a specialist and give it a task. Not sure which one? Say what you need on <a data-page href="/app">Home</a>, and Aadhi picks for you. You can also <a data-page href="/demo-agents">try a demo agent</a>.</PageHeader>
     <div className="studio-toolbar">
       <label htmlFor="search">Search agents
         <input id="search" type="search" placeholder="Name or category" value={query}
@@ -193,19 +180,6 @@ function Studio() {
           <option value="planned">Coming later</option>
         </select>
       </label>
-      <div className="studio-view-switch" role="group" aria-label="Agent library layout">
-        <button type="button" aria-pressed={view === 'grid'} onClick={() => setView('grid')}>Grid view</button>
-        <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>List view</button>
-      </div>
-    </div>
-    <div className="studio-library-heading">
-      <h2>All agents</h2>
-      <label>Sort agents
-        <select value={sort} onChange={event => setSort(event.target.value)}>
-          <option value="catalogue">Suggested</option>
-          <option value="name">Name A–Z</option>
-        </select>
-      </label>
     </div>
     <p id="status" role="status">{failed ? 'The agent list could not be loaded.' :
       catalogue ? matches.length + ' of ' + catalogue.agents.length + ' agents' : 'Loading agents…'}</p>
@@ -215,8 +189,8 @@ function Studio() {
       setCategory('');
       setAvailability('');
     }}>Clear filters</button>}
-    <div id="agents" className="cards" data-view={view}>
-      {matches.map(agent => {
+    <div id="agents" className="cards">
+      {shown.map(agent => {
         const available = catalogue.supported.has(String(agent.id));
         return <article className="agent studio-card" key={agent.id} data-available={available}>
           <div className="studio-card-heading">
@@ -234,6 +208,7 @@ function Studio() {
         </article>;
       })}
     </div>
+    {matches.length > shown.length && <button type="button" className="studio-more" onClick={() => setAll(true)}>Show all {matches.length} agents</button>}
   </>;
 }
 

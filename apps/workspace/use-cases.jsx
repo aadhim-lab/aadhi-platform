@@ -21,7 +21,7 @@ export function UseCases({connectors, app, onApp, onPick, busy}) {
   const shown = all ? fitting : fitting.slice(0, 6);
   const apps = appsOf(connectors);
   return <section className="uc" aria-labelledby="uc-title">
-    <h3 id="uc-title">Start from a ready-made use case</h3>
+    <h3 id="uc-title">Or start from a ready-made agent</h3>
     <div className="uc-choices">
       <label>Your business<select value={business} onChange={e => { setBusiness(e.target.value); setAll(false); }}>
         {data.businesses.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>

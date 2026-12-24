@@ -366,15 +366,9 @@ export function ErpAgent() {
   return <div className="erp">
     <div className="erp-hero">
       <div>
-        <p className="erp-eyebrow">Agent · Finance & Operations</p>
         <h1>ERP Operations Agent</h1>
-        <p>Review purchasing, payables and inventory, or let the agent create customers, suppliers, products and orders directly in your own ERP. Every run waits for approval and is logged.</p>
+        <p>Check purchasing, payables and stock, or let the agent add customers, suppliers, products and orders in your own ERP. It asks you first.</p>
       </div>
-      <ul className="erp-trust">
-        <li><Badge tone="good">Your ERP</Badge>Works with any web ERP, API or not</li>
-        <li><Badge tone="info">You approve</Badge>Owner or admin approves each run</li>
-        <li><Badge tone="info">History</Badge>Every run is kept</li>
-      </ul>
     </div>
     <div className="erp-tabs erp-mode" role="tablist" aria-label="What the ERP Agent does">
       <button type="button" role="tab" aria-selected={mode === 'review'} onClick={() => setMode('review')}>Review ERP data<span>only looks</span></button>

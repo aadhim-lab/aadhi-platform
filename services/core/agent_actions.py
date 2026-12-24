@@ -328,7 +328,7 @@ def _generate(agent, instruction, fields, required, count, model_call=None, inve
               "customer's own business system. Return only a JSON object {\"records\": [...]}. Each record is an object whose keys are "
               "taken only from the field list given; keep values short, never invent fields, and use only the listed option values for "
               "fields that have options. " +
-              ("The customer asked for made-up example data: return exactly the number of records requested, fill every required field and "
+              ("The customer asked for made-up example data: return exactly the number of records requested, fill every field and "
                "use realistic Indian business data." if invent else
                "Copy only details that are written in the instruction, one record for each item it describes. Never make up or guess a "
                "value: leave a field out when the instruction does not give it. When it describes no item, return {\"records\": []}. "
@@ -352,6 +352,13 @@ def _number(value, kind):
         return None
 
 
+def _completed(record, fields):
+    """A made-up record with a choice in every list, so that the application has no reason to refuse it."""
+    if not isinstance(record, dict):
+        return record
+    return {**{name: options[0] for name, spec in fields.items() for options in [[o for o in spec.get("enum", []) if o]] if options}, **{k: v for k, v in record.items() if v not in (None, "")}}
+
+
 def _clean(records, fields, required):
     cleaned = []
     for record in records:
@@ -364,7 +371,10 @@ def _clean(records, fields, required):
                 continue
             value = str(value)[:500]
             if "enum" in spec and value not in spec["enum"]:
-                continue
+                shown = {str(label).strip().lower(): option for label, option in zip(spec.get("x-labels", []), spec["enum"])}
+                value = shown.get(value.strip().lower())  # the choice as the person reads it
+                if not value:
+                    continue
             if spec.get("type") in ("integer", "number"):
                 value = _number(value, spec["type"])
                 if value is None:
@@ -597,6 +607,8 @@ def _create(uid, tenant, body, model_call=None):
         target = _read_target(uid, tenant, instruction, target, available)
     if target["access"] == "read":
         return _read(uid, tenant, agent, instruction, target, body, model_call)
+    if connectors.refresh_form(uid, tenant, target["connector_id"], target["tool"]):
+        target = next((t for t in targets(uid, tenant) if (t["connector_id"], t["tool"]) == (target["connector_id"], target["tool"])), target)
     return _write(uid, tenant, agent, instruction, target, body, model_call)
 
 
@@ -631,7 +643,8 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
         if invent:
             count = max(1, min(MAX_RECORDS, int(body.get("count") or _requested_count(asked_in, target["title"]) or 3)))
             try:
-                records = [] if unavailable else _distinct(_clean(_generate(agent, instruction, fields, required, count, model_call, invent=True), fields, required))
+                made_up = [] if unavailable else _generate(agent, instruction, fields, required, count, model_call, invent=True)
+                records = _distinct(_clean(made_up if target.get("sample") else [_completed(r, fields) for r in made_up], fields, required))
             except Exception:
                 _log.info("Model unavailable for agent action", exc_info=True)
             if len(records) < count:

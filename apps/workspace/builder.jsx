@@ -309,15 +309,9 @@ export function AppBuilder() {
   return <div className="erp builder">
     <div className="erp-hero builder-hero">
       <div>
-        <p className="erp-eyebrow">Agent · Application development</p>
         <h1>App Builder</h1>
-        <p>Describe the application you need. The agent designs it, writes the code, checks it, and shows you a working preview. Ask for changes in plain language, then publish it to a live address in one click.</p>
+        <p>Say what app you need. You see a working preview, ask for changes in your own words, and publish it when you like it.</p>
       </div>
-      <ul className="erp-trust">
-        <li><Badge tone="info">You approve</Badge>An owner or admin approves each build</li>
-        <li><Badge tone="good">Nothing lost</Badge>Go back to any earlier version</li>
-        <li><Badge tone="good">Private</Badge>Only you see the app until you publish it</li>
-      </ul>
     </div>
     {error && <p role="alert" className="erp-error">{error}</p>}
 

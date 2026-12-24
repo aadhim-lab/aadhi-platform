@@ -22,7 +22,7 @@ export function ModelPlans() {
   const usage = data?.usage;
   const pct = usage ? Math.min(100, Math.round(100 * usage.used / Math.max(1, usage.limit))) : 0;
   return <div className="ax-page">
-    <PageHeader eyebrow="Settings" title="AI models">
+    <PageHeader title="AI models">
       Choose the AI that answers your questions and runs your agents. Not sure? Keep Auto; it picks a good one for each job.
     </PageHeader>
     {overview.error && <p role="alert" className="ax-error">{overview.error}</p>}

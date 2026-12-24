@@ -517,26 +517,15 @@ export function AgentBuilder() {
   return <div className="erp agb">
     <div className="erp-hero">
       <div>
-        <p className="erp-eyebrow">Build · Your own agents</p>
         <h1>Agent Builder</h1>
-        <p>Describe the agent you need in your own words. Aadhi designs it, shows you exactly what it will do, and deploys it to your workspace, desktop, phone, API and AI assistants. It prepares the work; you approve it.</p>
+        <p>Say what the agent should do. Aadhi builds it, and it asks you before it changes anything.</p>
       </div>
-      <ul className="erp-trust">
-        <li><Badge tone="info">Approval gate</Badge>Nothing happens until you approve the items</li>
-        <li><Badge tone="good">Sandbox or live</Badge>Try on sample data, then connect your own systems</li>
-        <li><Badge tone="good">Governed</Badge>Every agent is in the Agent Tower and audit log</li>
-      </ul>
     </div>
     {error && <p role="alert" className="erp-error">{error}</p>}
 
     <ol className="erp-steps">
       <Step number="1" title="Describe the agent you need" done={Boolean(blueprint || agent)}>
         <p className="da-invite">New to agents? <a data-page href="/demo-agents">Try a demo agent on real data first</a>.</p>
-        <UseCases connectors={connectors} app={app} onApp={setApp} onPick={pickUseCase} busy={Boolean(busy)} />
-        <h3>Or describe your own</h3>
-        <div className="erp-chips" role="group" aria-label="Start from an example">
-          {examples.map(e => <button type="button" key={e.title} aria-pressed={purpose === e.text} onClick={() => { setPurpose(e.text); setSample(null); setBlueprint(null); }}>{e.title}</button>)}
-        </div>
         <form className="erp-ask" onSubmit={designAgent}>
           {sampled && <p className="ax-note">Started from the demo “{sample.title}”. It reads <a href={sample.source.url} target="_blank" rel="noopener noreferrer">{sample.source.name}</a>. <button type="button" className="ax-link" onClick={() => { setSample(null); setBlueprint(null); }}>Use my own data instead</button></p>}
           <label htmlFor="agb-purpose">What should the agent do?</label>
@@ -544,6 +533,12 @@ export function AgentBuilder() {
             placeholder="e.g. Pay all our bills before they are due and hold anything over ₹2 lakh for me" />
           <button type="submit" className="erp-primary" disabled={busy === 'design'}>{busy === 'design' ? 'Designing…' : 'Design my agent'}</button>
         </form>
+        <details className="agb-details"><summary>More examples</summary>
+        <div className="erp-chips" role="group" aria-label="Start from an example">
+          {examples.map(e => <button type="button" key={e.title} aria-pressed={purpose === e.text} onClick={() => { setPurpose(e.text); setSample(null); setBlueprint(null); }}>{e.title}</button>)}
+        </div>
+        </details>
+        <UseCases connectors={connectors} app={app} onApp={setApp} onPick={pickUseCase} busy={Boolean(busy)} />
       </Step>
 
       {blueprint && <Step id="agb-review" number="2" title="Review and deploy" badge={<Badge tone={blueprint.preview ? 'ai' : 'info'}>{TEMPLATE_LABEL[blueprint.template]}</Badge>}>

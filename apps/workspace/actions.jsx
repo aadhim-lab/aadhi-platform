@@ -127,9 +127,9 @@ export function fittingSuggestions(suggestions, targets) {
   };
   const own = suggestions.filter(fits);
   if (own.length) return own;
-  const lists = targets.filter(t => t.access === 'read' && /^list\s/i.test(t.title)).map(t => t.title.replace(/^list\s+/i, '').toLowerCase());
-  const adds = targets.filter(t => t.access === 'write' && t.enabled && /^(create|add)\s/i.test(t.title)).map(t => t.title.replace(/^(create|add)\s+/i, '').toLowerCase());
-  const ideas = [...lists.slice(0, 3).map(name => `Show our ${name} and tell me what needs attention`), ...adds.slice(0, 1).map(name => `Create 2 sample ${name.replace(/s$/, '')}s`)];
+  const lists = targets.filter(t => t.access === 'read').map(t => t.title.replace(/^list\s+/i, '').toLowerCase());
+  const adds = targets.filter(t => t.access === 'write' && /^(create|add|new)\s/i.test(t.title)).map(t => t.title.replace(/^(create|add|new)\s+/i, '').toLowerCase());
+  const ideas = [...adds.slice(0, 1).map(name => `Create 2 sample ${name.replace(/s$/, '')}s`), ...lists.slice(0, 2).map(name => `Show our ${name} and tell me what needs attention`)];
   return ideas.length ? ideas : suggestions;
 }
 const toCsv = rows => { const cols = [...new Set(rows.flatMap(r => Object.keys(r)))]; const q = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? ''); return [cols.join(','), ...rows.map(r => cols.map(c => q(r[c])).join(','))].join('\n'); };
@@ -236,18 +236,24 @@ export function AgentActions({fixedAgent, embedded}) {
   function suggestionsOf(id) { return fittingSuggestions(agents.find(a => a.id === id)?.suggestions || [], list); }
   const suggestions = suggestionsOf(agent);
 
+  async function allow() {
+    await api(tenant, `/connectors/${chosen.connector_id}/tools/${encodeURIComponent(chosen.tool)}`, 'PUT', {enabled: true});
+    await targets.reload();
+  }
   async function enable() {
     setBusy('enable'); setError('');
-    try { await api(tenant, `/connectors/${chosen.connector_id}/tools/${encodeURIComponent(chosen.tool)}`, 'PUT', {enabled: true}); await targets.reload(); }
-    catch (e) { setError(e.message); } finally { setBusy(''); }
+    try { await allow(); } catch (e) { setError(e.message); } finally { setBusy(''); }
   }
   async function prepare(event) {
     event.preventDefault(); setBusy('prepare'); setError(''); setCurrent(null);
     try {
+      if (!chosen.enabled) await allow();
       show(await api(tenant, '/agent-actions', 'POST', {agent, instruction: instruction.trim(), connector_id: chosen.connector_id, tool: chosen.tool, background: true}));
       history.reload();
     } catch (e) { setError(e.message); } finally { setBusy(''); }
   }
+  /** Closes the open work and goes back to the empty box. */
+  function startNew(text = '') { setCurrent(null); setError(''); setInstruction(text); setPicked(false); }
   async function approve(yes) {
     setBusy('decide'); setError('');
     try {
@@ -266,56 +272,53 @@ export function AgentActions({fixedAgent, embedded}) {
   const currentFields = current ? list.find(t => t.connector_id === current.connector_id && t.tool === current.tool)?.fields || {} : {};
   const importing = fromList && chosen?.access === 'write';
   const preparing = busy === 'prepare' || current?.status === 'preparing';
-  const agentName = agents.find(a => a.id === agent)?.name || 'Agent';
+  const opened = Boolean(current && !(current.status === 'failed' && !current.total));
+  const step = !list.length ? 1 : !opened || current.status === 'preparing' ? 2 : current.status === 'awaiting_approval' ? 3 : 4;
+  const readLabel = /[\w.%+-]+@[\w-]+\.[a-z]{2,}/i.test(instruction) ? (canDecide ? 'Read and send the email' : 'Read and prepare the email')
+    : EMAIL_INTENT.test(instruction) ? 'Read the list and draft emails' : 'Read and answer';
+  const goLabel = chosen?.access === 'read' ? readLabel : 'Prepare records';
 
   return <div className={embedded ? 'ax-embedded' : 'ax-page'}>
-    {!embedded && <PageHeader eyebrow="Work" title="Give an agent work">
-      Say what you need in your own words. The agent prepares it in the ERP, CRM or portal you already use, and you check it before anything is saved.
-    </PageHeader>}
-    <ol className="ax-howto" aria-label="How it works">
-      <li><strong>Connect</strong><span>Your system, once</span></li>
-      <li><strong>Describe</strong><span>What the agent should do</span></li>
-      <li><strong>Approve</strong><span>Check every record first</span></li>
-      <li><strong>Done</strong><span>Saved in your system, and you are told</span></li>
-    </ol>
+    {!embedded && <PageHeader title="Give an agent work">Say what you need. The agent does it in your own system, and you check it before anything is saved.</PageHeader>}
+    {targets.data && <ol className="ax-path" aria-label="How it works">
+      {['Connect your system', 'Say what you need', 'Check it', 'See the result'].map((name, n) => <li key={name} data-state={n + 1 < step ? 'done' : n + 1 === step ? 'now' : 'next'} aria-current={n + 1 === step ? 'step' : undefined}>{name}</li>)}
+    </ol>}
     {!targets.data && <p className={targets.error ? 'erp-error' : 'erp-muted'} role="status">{targets.error || 'Checking your connected systems…'}</p>}
     {targets.data && !list.length && (canDecide ? <>
       <TrySample tenant={tenant} onConnected={targets.reload} />
       <QuickConnect tenant={tenant} onConnected={targets.reload} />
       <p className="ax-note">No system to connect? <a href="/tasks" data-page>Give an agent a task</a> such as writing, research or analysis. That needs no connection.</p>
     </> : <Empty title="No system is connected yet" action={<a className="ax-link" href="/tasks" data-page>Give an agent a task that needs no connection</a>}>Ask an owner or admin of your organization to connect one.</Empty>)}
-    {list.length > 0 && <form className="ax-panel" onSubmit={prepare} method="post">
-      <div className="ax-panel-head"><h2>{embedded ? 'Work in your connected system' : 'What do you need done?'}</h2></div>
-      <div className="ax-grid-2">
-        {!fixedAgent && <label>Agent<select value={agent} onChange={e => changeAgent(e.target.value)}>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
-        <label>Where, and what kind of work<select value={target} onChange={e => { setTarget(e.target.value); setPicked(true); }} required>
-          {Object.entries(grouped).map(([name, tools]) => <optgroup key={name} label={name}>
-            {tools.map(t => <option key={t.tool} value={t.connector_id + '|' + t.tool}>{t.access === 'read' ? 'Read: ' : 'Add: '}{t.title}{t.enabled ? '' : ' (turned off)'}</option>)}
-          </optgroup>)}
-        </select></label>
-      </div>
-      {chosen && !chosen.enabled && <p className="ax-note">Agents are not allowed to do this yet. {canDecide
-        ? <button type="button" className="ax-link" onClick={enable} disabled={busy === 'enable'}>Allow “{chosen.title}”</button> : 'Ask an owner or admin to allow it.'}</p>}
-      {chosen && chosen.access === 'write' && <p className="erp-muted ax-fields">Fields the agent fills: {Object.entries(chosen.fields).slice(0, 14).map(([k, f]) => (f.title || readable(k)) + (chosen.required?.includes(k) ? ' (needed)' : '')).join(', ')}{Object.keys(chosen.fields).length > 14 ? '…' : ''}</p>}
-      {chosen && chosen.access === 'read' && <p className="erp-muted ax-fields">The agent reads this list now (nothing changes in your system){chosen.columns?.length ? ': ' + chosen.columns.slice(0, 10).map(readable).join(', ') : ''}. Ask a question about it, or ask it to email the people in it; emails wait for your approval.</p>}
-      {chosen?.access === 'write' && <div className="mk-chips" role="group" aria-label="How do you want to give the details?">
-        <button type="button" aria-pressed={!fromList} onClick={() => setFromList(false)}>Write it</button>
-        <button type="button" aria-pressed={fromList} onClick={() => setFromList(true)}>From Excel, CSV or Google Drive</button></div>}
-      {importing ? <ImportList key={target} tenant={tenant} target={chosen} agent={agent} canPrepare={chosen.enabled} onCreated={item => { show(item); history.reload(); }} /> : <>
-        <label>What should the {agentName} do?<textarea rows={3} value={instruction} onChange={e => setInstruction(e.target.value)} required minLength={3} maxLength={2000}
+    {list.length > 0 && !opened && <form className="ax-panel ax-ask" onSubmit={prepare} method="post">
+      {importing ? <div className="ax-panel-head"><h2>Add many records from a list</h2></div> : <>
+        <label className="ax-ask-box"><span>What do you need done?</span><textarea rows={3} value={instruction} onChange={e => setInstruction(e.target.value)} required minLength={3} maxLength={2000}
           placeholder={suggestions[0] || 'Describe the records to create'} /></label>
-        {suggestions.length > 0 && <div className="mk-chips" role="group" aria-label="Examples">{suggestions.map(s => <button key={s} type="button" onClick={() => setInstruction(s)}>{s}</button>)}</div>}
-        <div className="ax-row">
-          <span className="erp-muted">{chosen?.access === 'write' && !chosen.sample ? 'Write the details of each record. The agent uses only what you write and never makes up records, unless you ask for sample ones.' : ''}</span>
-          <button className="ax-primary" disabled={!chosen?.enabled || Boolean(busy) || preparing}>{preparing ? (chosen?.access === 'read' ? 'Reading your system…' : 'The agent is preparing records…')
-            : chosen?.access === 'read' ? (/[\w.%+-]+@[\w-]+\.[a-z]{2,}/i.test(instruction) ? (canDecide ? 'Read and send the email' : 'Read and prepare the email') : EMAIL_INTENT.test(instruction) ? 'Read the list and draft emails' : 'Read and answer') : 'Prepare records'}</button>
-        </div></>}
+        {suggestions.length > 0 && !instruction && <div className="mk-chips" role="group" aria-label="Examples">{suggestions.slice(0, 3).map(s => <button key={s} type="button" onClick={() => setInstruction(s)}>{s}</button>)}</div>}
+      </>}
+      <label>The agent will do this<select value={target} onChange={e => { setTarget(e.target.value); setPicked(true); }} required>
+        {Object.entries(grouped).map(([name, tools]) => <optgroup key={name} label={name}>
+          {tools.map(t => <option key={t.tool} value={t.connector_id + '|' + t.tool}>{t.access === 'read' ? 'Read' : 'Fill'} “{t.title}” in {name}</option>)}
+        </optgroup>)}
+      </select></label>
+      {importing && <ImportList key={target} tenant={tenant} target={chosen} agent={agent} canPrepare={chosen.enabled} onCreated={item => { show(item); history.reload(); }} />}
+      {chosen && !chosen.enabled && (canDecide ? importing && <p className="ax-note">Agents may not use this form yet. <button type="button" className="ax-link" onClick={enable} disabled={busy === 'enable'}>Allow “{chosen.title}”</button></p>
+        : <p className="ax-note">Agents may not use this yet. Ask an owner or admin to allow it.</p>)}
+      {!importing && <div className="ax-row ax-start">
+        <button className="ax-primary" disabled={!chosen || (!chosen.enabled && !canDecide) || Boolean(busy) || preparing}>{preparing ? 'Starting…' : chosen && !chosen.enabled ? `Allow “${chosen.title}” and ${goLabel.toLowerCase()}` : goLabel}</button>
+        <span className="erp-muted">{chosen?.access === 'read' ? 'Only reads. Nothing changes in your system.' : 'Nothing is saved until you approve it.'}</span>
+      </div>}
+      {chosen?.access === 'write' && <button type="button" className="ax-link ax-switch" onClick={() => setFromList(!fromList)}>{fromList ? 'Write it in words instead' : 'Have a list? Use Excel, CSV or Google Drive'}</button>}
+      {chosen && !importing && <details className="ax-more"><summary>More options</summary>
+        {!fixedAgent && <label>Agent<select value={agent} onChange={e => changeAgent(e.target.value)}>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
+        {chosen.access === 'write' ? <p className="erp-muted ax-fields">Fields the agent fills: {Object.entries(chosen.fields).slice(0, 14).map(([k, f]) => (f.title || readable(k)) + (chosen.required?.includes(k) ? ' (needed)' : '')).join(', ')}{Object.keys(chosen.fields).length > 14 ? '…' : ''}. It uses only what you write, and makes up details only if you ask for sample records.</p>
+          : <p className="erp-muted ax-fields">{chosen.columns?.length ? 'The agent sees: ' + chosen.columns.slice(0, 10).map(readable).join(', ') + '. ' : ''}You can also ask it to email the people in this list. Emails wait for your approval.</p>}
+      </details>}
       {error && <p className="erp-error" role="alert">{error}</p>}
     </form>}
-    {current && !(current.status === 'failed' && !current.total) && <section className="ax-panel" id="ax-current" aria-live="polite">
-      <div className="ax-panel-head ax-row"><h2>{current.agent_name}: {current.tool_title} in {current.connector_name}</h2><Status value={current.status} /></div>
+    {opened && <section className="ax-panel" id="ax-current" aria-live="polite">
+      <div className="ax-panel-head ax-row"><h2>{current.status === 'awaiting_approval' ? 'Check this before it is ' + (current.kind === 'email' ? 'sent' : 'saved') : `${current.tool_title} in ${current.connector_name}`}</h2><Status value={current.status} /></div>
       {current.status === 'preparing' ? <p className="ax-note"><span className="erp-spinner" aria-hidden="true" /> The agent is working on “{workTitle(current.instruction, current.agent_name)}”. You can leave this page. You get a notification when it needs you or is done.</p> : <>
-        <p className="erp-muted">{workTitle(current.instruction, current.agent_name)} · {current.kind === 'read' ? `read ${current.total} records just now` : 'prepared by ' + (current.generated_by === 'model' ? 'AI' : current.generated_by === 'rules' ? 'Aadhi’s built-in rules, because the AI was busy' : 'you')}
+        <p className="erp-muted">{current.status === 'awaiting_approval' ? `${current.tool_title} in ${current.connector_name} · ` : ''}{workTitle(current.instruction, current.agent_name)} · {current.kind === 'read' ? `read ${current.total} records just now` : 'prepared by ' + (current.generated_by === 'model' ? 'AI' : current.generated_by === 'rules' ? 'Aadhi’s built-in rules, because the AI was busy' : 'you')}
           {current.kind === 'email' && ` · ${current.total} emails${current.source_total ? ` from ${current.source_total} records` : ''} · sending through ${current.channel?.connector || 'email'}`}</p>
         {current.kind === 'email' && current.channel?.tool === 'outbox' && <p className="ax-note">No email provider is connected and Aadhi mail is not set up, so emails are not sent. <a href="/integrations" data-page>Connect Gmail, Zoho or any mailbox</a> to send for real.</p>}
         {current.invented && current.status === 'awaiting_approval' && <p className="ax-warning" role="note"><strong>These are made-up examples.</strong> The agent invented the details because you asked for sample records. Approve only if you want them in {current.connector_name}.</p>}
@@ -324,7 +327,7 @@ export function AgentActions({fixedAgent, embedded}) {
           <span role="status">{current.kind === 'email' ? 'Sending email' : 'Saving record'} {Math.min(current.attempted + 1, current.total)} of {current.total}. It runs in the background, so you can leave this page.</span></div>}
         {current.always_allowed && WORKING.includes(current.status) && <p className="erp-muted">Started without asking, because you always allow this. <a href="/control-tower" data-page>Change it in Approvals</a></p>}
         {current.kind !== 'read' && FINISHED.includes(current.status) && <p className={current.status === 'succeeded' ? 'ax-note' : 'ax-warning'} role="status">
-          <strong>{current.posted} of {current.total} {current.kind === 'email' ? 'emails sent' : `saved in ${current.connector_name}`}.</strong> {current.error && current.status !== 'succeeded' ? current.error + ' ' : ''}<a href="/runs" data-page>See it in Activity</a></p>}
+          <strong>{current.posted} of {current.total} {current.kind === 'email' ? 'emails sent' : `saved in ${current.connector_name}`}.</strong> {current.error && current.status !== 'succeeded' && !current.results?.some(r => !r.ok && r.message === current.error) ? current.error + ' ' : ''}<a href="/runs" data-page>See it in Activity</a></p>}
         {current.kind !== 'read' && current.results?.length > 0 && <Results item={current} />}
         {canDecide && (current.can_retry || current.unsure > 0) && FINISHED.includes(current.status) && <div className="ax-row ax-start">
           {current.can_retry && <button type="button" className="ax-primary" disabled={Boolean(busy)} onClick={() => retry(false)}>Try the rest again</button>}
@@ -333,7 +336,7 @@ export function AgentActions({fixedAgent, embedded}) {
         {current.kind === 'email' ? <EmailDrafts drafts={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />
           : <RecordsTable key={current.id} fields={currentFields} records={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />}
         {current.kind === 'read' && current.records.length > 0 && <div className="ax-row"><button type="button" onClick={() => download('records.csv', toCsv(current.records), 'text/csv')}>Download CSV</button>
-          <button type="button" onClick={() => setInstruction('Email each of these about ')}>Email these people…</button></div>}
+          <button type="button" onClick={() => { startNew('Email each of these about '); setPicked(true); }}>Email these people…</button></div>}
         {current.status === 'awaiting_approval' && (canDecide ? <>
           {current.can_always_allow && <label className="ax-check"><input type="checkbox" checked={always} onChange={e => setAlways(e.target.checked)} />
             <span>From now on, do “{current.tool_title}” in {current.connector_name} without asking me <small>Up to 200 records at a time from your lists, and 10 that an agent works out itself. You can stop this in Approvals.</small></span></label>}
@@ -343,9 +346,11 @@ export function AgentActions({fixedAgent, embedded}) {
             <span className="erp-muted">You can also approve it later in Approvals.</span></div></>
           : <p className="ax-note">Sent for approval. An owner or admin approves it in Approvals; you'll get a notification when it's done.</p>)}
       </>}
+      {error && <p className="erp-error" role="alert">{error}</p>}
+      {current.status !== 'awaiting_approval' && <div className="ax-row ax-start"><button type="button" onClick={() => startNew()}>Give more work</button></div>}
     </section>}
     {(history.data || []).length > 0 && <section className="ax-panel">
-      <div className="ax-panel-head"><h2>Recent agent work in your systems</h2></div>
+      <div className="ax-panel-head"><h2>Recent work</h2></div>
       <ul className="ax-list">{history.data.filter(a => !fixedAgent || a.agent === fixedAgent).slice(0, 10).map(a => <li key={a.id} className="ax-history">
         <span><span className="ax-kind">{a.agent_name} · {a.connector_name} · {a.tool_title}</span><strong>{workTitle(a.instruction, a.agent_name)}</strong>
           <small>{when(a.created_at)} · {a.kind === 'read' ? `${a.total} records read` : a.status === 'preparing' ? 'getting it ready' : `${a.posted} of ${a.total} ${a.kind === 'email' ? 'emails sent' : 'saved'}`}{a.error ? ' · ' + a.error : ''}</small></span>

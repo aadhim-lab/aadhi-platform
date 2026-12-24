@@ -215,7 +215,7 @@ export function Tasks() {
   if (!ready) return null;
   const counts = (tasks.data || []).reduce((acc, t) => { acc[t.status] = (acc[t.status] || 0) + 1; return acc; }, {});
   return <div className="ax-page">
-    <PageHeader eyebrow="Work" title="Tasks & schedules">
+    <PageHeader title="Tasks & schedules">
       Describe a job in your own words. Aadhi shows you its plan, and once you approve, it does the work now or on a schedule. The result appears on this page.
     </PageHeader>
 

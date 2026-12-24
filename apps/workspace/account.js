@@ -1058,12 +1058,12 @@ function readable(text){
 }
 
 function controlPanel(tenant,g){
- const panel=document.createElement('section');panel.className='agent control-panel';
- const heading=document.createElement('h3');heading.textContent='Overview';
+ const panel=document.createElement('details');panel.className='agent control-panel';
+ const heading=document.createElement('summary');heading.textContent='Numbers for all agents, schedules and AI use';panel.append(heading);
  const masthead=document.createElement('div');masthead.className='tower-header';
  const intro=document.createElement('div');
  const description=document.createElement('p');description.textContent='How your agents, schedules and AI use are doing.';
- intro.append(heading,description);
+ intro.append(description);
  const output=document.createElement('div');output.className='tower-overview';
  const live=document.createElement('p');live.className='tower-live';live.setAttribute('role','status');
  const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.className='control-refresh';refreshButton.textContent='Refresh overview';
