@@ -24,6 +24,7 @@ The left navigation is grouped so a newcomer can find things: Home, Work, Build,
 | Home | Dashboard | `/app` | Get-started steps, approvals waiting, counts, connected systems, recent activity, your agents |
 | Work | Give an agent work | `/actions` | Try the sample company or connect your own ERP/CRM/portal, then have any agent read lists and prepare records for approval. Add many records from Excel, CSV or a shared Google link |
 | Work | Tasks & schedules | `/tasks` | Describe a job, approve the plan, run now or on a schedule |
+| Work | Orchestration | `/orchestration` | Give a goal; see and change what every agent does now and next |
 | Work | Approvals | `/control-tower` | Approvals from every agent, organization-wide runs and schedules (Control Tower), and work allowed from now on |
 | Work | Activity | `/runs` | Every run from every agent: steps or technical log, filters, stop all agents and turn them back on |
 | Build | App Builder | `/builder` | Describe, build, preview, refine and publish business apps |

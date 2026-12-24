@@ -11,7 +11,7 @@ from typing import Any
 import os
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat, support, followups, app_agent
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat, support, followups, app_agent, orchestration
 from .ai_providers import ProviderError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +35,7 @@ async def lifespan(app):
     agent_actions.initialize()
     followups.initialize()
     app_agent.initialize()
+    orchestration.initialize()
     agent_hosts.initialize()
     mailer.initialize()
     from . import email_delivery; email_delivery.initialize()
@@ -1178,6 +1179,73 @@ def agent_use_cases():
     return use_cases.catalogue()
 
 
+@app.get("/api/tenants/{tenant_id}/orchestration")
+def orchestration_board(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(orchestration.board, uid, tenant_id, _agent_names())
+
+
+@app.get("/api/tenants/{tenant_id}/orchestration/team")
+def orchestration_team(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(orchestration.team, uid, tenant_id)
+
+
+class GoalRequest(BaseModel):
+    goal: str = Field(min_length=8, max_length=4000)
+    cadence: dict | None = None
+
+
+@app.post("/api/tenants/{tenant_id}/goals", status_code=201)
+def create_goal(tenant_id: str, body: GoalRequest, uid=Depends(current_user)):
+    return _views_call(orchestration.create, uid, tenant_id, body.goal, body.cadence)
+
+
+@app.get("/api/tenants/{tenant_id}/goals/{goal_id}")
+def get_goal(tenant_id: str, goal_id: str, uid=Depends(current_user)):
+    return _views_call(orchestration.get, uid, tenant_id, goal_id)
+
+
+class GoalStep(BaseModel):
+    id: str | None = Field(default=None, max_length=64)
+    title: str = Field(default="", max_length=200)
+    instruction: str = Field(min_length=3, max_length=1800)
+    uses: str = Field(min_length=3, max_length=300)
+    together: bool = False
+
+
+class GoalSteps(BaseModel):
+    steps: list[GoalStep] = Field(max_length=orchestration.MAX_STEPS)
+
+
+@app.put("/api/tenants/{tenant_id}/goals/{goal_id}/steps")
+def change_goal_steps(tenant_id: str, goal_id: str, body: GoalSteps, uid=Depends(current_user)):
+    return _views_call(orchestration.change_steps, uid, tenant_id, goal_id, [s.model_dump() for s in body.steps])
+
+
+class GoalMessage(BaseModel):
+    text: str = Field(min_length=3, max_length=2000)
+
+
+@app.post("/api/tenants/{tenant_id}/goals/{goal_id}/messages")
+def tell_coordinator(tenant_id: str, goal_id: str, body: GoalMessage, uid=Depends(current_user)):
+    return _views_call(orchestration.instruct, uid, tenant_id, goal_id, body.text)
+
+
+class GoalStepDecision(BaseModel):
+    action: Literal["approve", "reject", "answer", "retry", "skip", "done"]
+    text: str | None = Field(default=None, max_length=2000)
+    always: bool = False
+
+
+@app.post("/api/tenants/{tenant_id}/goals/{goal_id}/steps/{step_id}")
+def decide_goal_step(tenant_id: str, goal_id: str, step_id: str, body: GoalStepDecision, uid=Depends(current_user)):
+    return _views_call(orchestration.answer_step, uid, tenant_id, goal_id, step_id, body.action, body.text, body.always)
+
+
+@app.post("/api/tenants/{tenant_id}/goals/{goal_id}/{action}")
+def control_goal(tenant_id: str, goal_id: str, action: Literal["pause", "resume", "cancel", "again", "stop_repeating"], uid=Depends(current_user)):
+    return _views_call(orchestration.control, uid, tenant_id, goal_id, action)
+
+
 @app.get("/api/agent-actions/agents")
 def action_agents():
     return agent_actions.catalogue()
@@ -1818,6 +1886,7 @@ def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
 @app.get("/builder",include_in_schema=False)
 @app.get("/agent-builder",include_in_schema=False)
 @app.get("/my-agents",include_in_schema=False)
+@app.get("/orchestration",include_in_schema=False)
 @app.get("/erp",include_in_schema=False)
 @app.get("/ai-hub",include_in_schema=False)
 @app.get("/app",include_in_schema=False)

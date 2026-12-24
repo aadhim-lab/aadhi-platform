@@ -589,10 +589,13 @@ def _rest_request(row, secret, op, args):
     if op.get("body_arg") and args.get(op["body_arg"]) is not None:
         body = json.dumps(args[op["body_arg"]]).encode()
         headers["Content-Type"] = "application/json"
+    if op.get("chat_model"):
+        body = json.dumps({"model": op["chat_model"], "stream": False, "messages": [{"role": "user", "content": args["task"]}]}).encode()
+        headers["Content-Type"] = "application/json"
     attempts = 3 if op["access"] == "read" else 1
     for attempt in range(attempts):
         try:
-            status, response_headers, data = connector_http.request(method, url, headers=headers, body=body)
+            status, response_headers, data = connector_http.request(method, url, headers=headers, body=body, timeout=op.get("timeout", connector_http.DEFAULT_TIMEOUT))
         except connector_http.EgressError as exc:
             raise ConnectorError(str(exc))
         except ConnectionError:
@@ -620,6 +623,11 @@ def _rest_request(row, secret, op, args):
             payload = json.loads(text)
         except ValueError:
             pass
+    if op.get("chat_model") and status < 400:
+        try:
+            payload = {"answer": str(payload["choices"][0]["message"]["content"] or "").strip()}
+        except (KeyError, IndexError, TypeError):
+            raise ConnectorError("The agent sent an answer Aadhi could not read")
     return _json_result({"status": status, "data": payload} if not isinstance(payload, dict) else payload, is_error=status >= 400, status=status)
 
 
@@ -665,9 +673,12 @@ def test(uid, tenant, cid):
             status, message = "ok", f"Connected. {len(tools)} tools discovered."
         else:
             headers = {"Accept": "application/json", **_auth_headers(row, secret)}
-            code, _, _ = connector_http.request("GET", row["base_url"], headers={k: _check_header_value(v) for k, v in headers.items()})
+            template = catalogue.BY_ID[row["template"]]
+            code, _, _ = connector_http.request(template.get("test_method", "GET"), row["base_url"].rstrip("/") + template["test_path"] if template.get("test_path") else row["base_url"], headers={k: _check_header_value(v) for k, v in headers.items()})
             if code in (401, 403):
                 status, message = "auth_failed", f"Reachable, but the credentials were rejected (HTTP {code})"
+            elif code == 404 and template.get("test_path"):
+                status, message = "error", "Reachable, but its agent API is not there. Turn it on, and check that the address ends in /v1"
             elif code >= 500:
                 status, message = "error", f"Reachable, but the service returned HTTP {code}"
             else:

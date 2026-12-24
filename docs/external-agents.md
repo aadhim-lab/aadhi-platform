@@ -12,6 +12,17 @@ A request runs as the token's user in the token's organization, with that
 organization's model policy, plan, daily quota and rate limit. Plans that
 agents create still wait for approval in the workspace.
 
+## The other direction: Aadhi hands work to them
+
+In **Integrations**, an organization connects its own n8n workflow (`rest_n8n`, the
+Production URL of a POST Webhook node), all n8n workflows made available over MCP
+(`mcp_n8n`), a Hermes gateway (`rest_hermes`) or an OpenClaw gateway
+(`rest_openclaw`). The coordinator in **Orchestration** can then give them a step.
+Their tools are write tools: off until an admin allows them, and each task waits
+for approval unless allowed from now on. The address must be public HTTPS. A
+Hermes or OpenClaw key gives full control of that agent's machine, so use one that
+is set apart for this work.
+
 ## Tokens
 
 Create one in **Integrations → AI clients** (or with

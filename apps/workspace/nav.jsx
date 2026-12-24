@@ -18,6 +18,7 @@ export const iconPaths = {
   "menu": "M4 7h16M4 12h16M4 17h16",
   "close": "M6 6l12 12M18 6L6 18",
   "user": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6",
+  "flow": "M4 4h6v5H4zM14 15h6v5h-6zM4 15h6v5H4zM7 9v6M10 17.5h4M10 6.5h7V15",
   "check": "M5 12l4 4 10-10",
   "spark": "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"
 };
@@ -37,6 +38,7 @@ export const navigationGroups = [
   ]],
   ['Work', [
     ['/actions', 'Give an agent work', 'spark', '/actions', true],
+    ['/orchestration', 'Orchestration', 'flow', '/orchestration', true],
     ['/tasks', 'Tasks & schedules', 'schedule', '/tasks', true],
     ['/control-tower', 'Approvals', 'check', '/workspace', true],
     ['/runs', 'Activity', 'runs', '/runs', true],

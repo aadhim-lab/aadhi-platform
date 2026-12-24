@@ -2,7 +2,7 @@ import os
 import time
 import logging
 import threading
-from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing, support, followups, app_agent
+from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing, support, followups, app_agent, orchestration
 
 def keep_model_warm():
     """Reload the Aadhi-hosted model if Ollama dropped it (restart, memory pressure), every few minutes,
@@ -26,6 +26,16 @@ def keep_model_warm():
             logging.warning("Model warm-up failed: %s", exc)
         time.sleep(interval)
 
+def orchestrate():
+    """Goals move on in their own thread, so that a long task or build does not hold them up."""
+    while True:
+        try:
+            busy = orchestration.tick()
+        except Exception:
+            logging.exception("Orchestration tick failed")
+            busy = 0
+        time.sleep(0.5 if busy else 2)
+
 def main():
     logging.basicConfig(level=logging.INFO)
     storage.initialize()
@@ -45,8 +55,10 @@ def main():
     support.initialize()
     followups.initialize()
     app_agent.initialize()
+    orchestration.initialize()
     if os.environ.get("AADHI_OLLAMA_WARM_SECONDS") != "0":
         threading.Thread(target=keep_model_warm, name="model-warmup", daemon=True).start()
+    threading.Thread(target=orchestrate, name="orchestration", daemon=True).start()
     next_sweep = 0
     while True:
         try:
