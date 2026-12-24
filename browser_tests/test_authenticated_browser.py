@@ -135,6 +135,18 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertTrue(page.evaluate(NO_OVERFLOW))
         page.screenshot(path=f"test-reports/execution-monitoring-{width}.png", full_page=True)
 
+        # Orchestration: give a goal, see the plan, and stop it.
+        self.open_page(page, nav, "Orchestration")
+        page.get_by_label("Your goal").fill("Write a short welcome note for our new customers")
+        page.get_by_role("button", name="Start", exact=True).click()
+        goal = page.locator("#or-goal")
+        expect(goal.get_by_role("button", name="Stop this goal")).to_be_visible(timeout=15000)
+        self.assertTrue(page.evaluate(NO_OVERFLOW))
+        page.screenshot(path=f"test-reports/orchestration-{width}.png", full_page=True)
+        page.once("dialog", lambda dialog: dialog.accept())
+        goal.get_by_role("button", name="Stop this goal").click()
+        expect(goal.get_by_text("Stopped", exact=True).first).to_be_visible()
+
         # Notifications.
         bell = page.locator(".ax-bell > button")
         bell.click()

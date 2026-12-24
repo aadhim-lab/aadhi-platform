@@ -24,6 +24,7 @@ import time
 import uuid
 
 from . import connectors, notifications
+from .connector_catalogue import OUTSIDE
 from .identity import require_membership
 from .storage import connection
 
@@ -150,7 +151,7 @@ def targets(uid, tenant, enabled_only=True):
     """Connected systems with write tools an agent can post through."""
     result = []
     for connector in connectors.list_connectors(uid, tenant):
-        if connector["status"] != "active":
+        if connector["status"] != "active" or connector["template"] in OUTSIDE:
             continue
         detail = connectors.get(uid, tenant, connector["id"])
         for tool in detail["tools"]:
@@ -542,14 +543,14 @@ def _create(uid, tenant, body, model_call=None):
         raise ValueError("Describe what the agent should do")
     available = targets(uid, tenant)
     target = next((t for t in available if t["connector_id"] == body.get("connector_id") and t["tool"] == body.get("tool")), None)
-    if target is None and wants_read(instruction):
+    if target is None and wants_read(instruction) and not body.get("_exact"):
         # A form that is not enabled yet still tells us which system the person means.
         target = next((t for t in targets(uid, tenant, enabled_only=False) if t["connector_id"] == body.get("connector_id") and t["tool"] == body.get("tool")), None)
     if target is None and not body.get("connector_id") and available:
         target = available[0]  # "auto": the agent picks the action below
     if target is None:
         raise LookupError("Choose a connected system and an enabled action")
-    if wants_read(instruction) and target["access"] == "write":
+    if wants_read(instruction) and target["access"] == "write" and not body.get("_exact"):
         # "Fetch products and email them to ..." is a read, whichever form was selected.
         target = _read_target(uid, tenant, instruction, target, available)
     if target["access"] == "read":
@@ -569,7 +570,7 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
             note = f"{len(supplied) - len(records)} of {len(supplied)} rows were left out because required details are missing."
     else:
         generated_by, records = "model", []
-        invent = bool(target.get("sample") or INVENT.search(instruction))
+        invent = bool(target.get("sample") or INVENT.search(body.get("_said") or instruction))
         asked = _requested_count_or_none(instruction)
         count = max(1, min(MAX_RECORDS, int(body.get("count") or asked or 3))) if invent else MAX_RECORDS
         unavailable = False
@@ -622,6 +623,16 @@ def standing_for(tenant, connector_id, tool, title):
             except (PermissionError, LookupError):
                 continue
     return None
+
+
+def grant_standing(db, uid, tenant, connector_id, connector_name, tool, title):
+    """From now on this work no longer asks. The caller has checked that `uid` is an owner or admin."""
+    if sensitive(tool, title):
+        raise ValueError("Payments and deletions always ask for approval")
+    if not db.execute("SELECT 1 FROM standing_approvals WHERE tenant_id=? AND connector_id=? AND tool=? AND granted_by=? AND ended_at IS NULL",
+                      (tenant, connector_id, tool, uid)).fetchone():
+        db.execute("""INSERT INTO standing_approvals(id,tenant_id,connector_id,connector_name,tool,tool_title,granted_by,granted_at)
+                      VALUES (?,?,?,?,?,?,?,?)""", (str(uuid.uuid4()), tenant, connector_id, connector_name, tool, title, uid, _now()))
 
 
 def list_standing(uid, tenant):
@@ -878,11 +889,7 @@ def decide(uid, tenant, aid, approve, always=False):
         if approve and always:
             if not _view(row)["can_always_allow"]:
                 raise ValueError("Payments, deletions, emails and example data always ask for approval")
-            if not db.execute("SELECT 1 FROM standing_approvals WHERE tenant_id=? AND connector_id=? AND tool=? AND granted_by=? AND ended_at IS NULL",
-                              (tenant, row["connector_id"], row["tool"], uid)).fetchone():
-                db.execute("""INSERT INTO standing_approvals(id,tenant_id,connector_id,connector_name,tool,tool_title,granted_by,granted_at)
-                              VALUES (?,?,?,?,?,?,?,?)""",
-                           (str(uuid.uuid4()), tenant, row["connector_id"], row["connector_name"], row["tool"], row["tool_title"], uid, _now()))
+            grant_standing(db, uid, tenant, row["connector_id"], row["connector_name"], row["tool"], row["tool_title"])
         db.execute("UPDATE agent_actions SET status=?,decided_by=?,decided_at=? WHERE tenant_id=? AND id=?",
                    ("queued" if approve else "rejected", uid, _now(), tenant, aid))
     return get(uid, tenant, aid)

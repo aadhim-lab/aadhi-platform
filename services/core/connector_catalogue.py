@@ -42,6 +42,15 @@ def _generic_operations():
     ]
 
 
+def _ask_agent(name, model):
+    return {"name": "give_task", "title": f"Give {name} a task", "access": "write", "method": "POST", "path": "/chat/completions", "chat_model": model,
+            "timeout": 600, "description": f"{name} does the task with its own tools and answers when it is done.",
+            "params": {"task": _p("The task, complete with every detail it needs", True, maxLength=20000)}}
+
+
+# Not applications to read lists from or add records to.
+OUTSIDE = ("rest_n8n", "mcp_n8n", "rest_hermes", "rest_openclaw", "rest_webhook")
+
 TEMPLATES = [
     # Built-in
     {"id": "sample_erp", "kind": "builtin", "category": "ERP", "name": "AADHI Sample ERP",
@@ -289,6 +298,30 @@ TEMPLATES = [
          {"name": "send_event", "title": "Send event", "access": "write", "method": "POST", "path": "", "body_arg": "event",
           "description": "POST a JSON event to the webhook URL.", "params": {"event": _p("Event payload", True, kind="object")}},
      ]},
+    # Other agents and workflow tools the organization runs. They do work on their own, so their tools are
+    # "write": off until an admin allows them, and each task waits for approval unless allowed from now on.
+    {"id": "rest_n8n", "kind": "rest", "category": "Agents & automation", "name": "n8n workflow",
+     "description": "Let agents start one of your n8n workflows and use its answer. In n8n, open the workflow's Webhook node, choose POST, and copy its Production URL. Connect one per workflow and name it after what it does.",
+     "base_url": "https://your-n8n/webhook/…", "base_url_editable": True, "auth": ["none", "api_key", "bearer", "basic"], "auth_header": "X-API-Key", "test_method": "OPTIONS",
+     "auth_hint": "The header authentication you set on the Webhook node.", "docs_url": "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/",
+     "operations": [
+         {"name": "run_workflow", "title": "Run the workflow", "access": "write", "method": "POST", "path": "", "body_arg": "input", "timeout": 120,
+          "description": "Start the workflow with a JSON input and return its answer.", "params": {"input": _p("What the workflow receives", True, kind="object")}},
+     ]},
+    {"id": "mcp_n8n", "kind": "mcp", "category": "Agents & automation", "name": "n8n (all workflows, MCP)",
+     "description": "Let agents find and run the n8n workflows you made available. In n8n: Settings, Instance-level MCP, Enable, then copy the Server URL and an API key.",
+     "base_url": "https://your-n8n/mcp-server/http", "base_url_editable": True, "auth": ["bearer"],
+     "docs_url": "https://docs.n8n.io/connect/connect-to-n8n-mcp-server"},
+    {"id": "rest_hermes", "kind": "rest", "category": "Agents & automation", "name": "Hermes Agent",
+     "description": "Hand a task to your own Hermes Agent and use its answer. It works with its own tools on its own machine.",
+     "base_url": "https://your-hermes-host/v1", "base_url_editable": True, "auth": ["bearer"], "test_path": "/models",
+     "auth_hint": "The API_SERVER_KEY of your Hermes gateway (API_SERVER_ENABLED=true).", "docs_url": "https://hermesagent.com/docs/user-guide/features/api-server",
+     "operations": [_ask_agent("Hermes", "hermes-agent")]},
+    {"id": "rest_openclaw", "kind": "rest", "category": "Agents & automation", "name": "OpenClaw",
+     "description": "Hand a task to your own OpenClaw agent and use its answer. Its token is an owner key to that machine: use a gateway made only for this work, behind HTTPS.",
+     "base_url": "https://your-openclaw-host/v1", "base_url_editable": True, "auth": ["bearer"], "test_path": "/models",
+     "auth_hint": "The gateway token. Turn on gateway.http.endpoints.chatCompletions first.", "docs_url": "https://docs.openclaw.ai/gateway/openai-http-api",
+     "operations": [_ask_agent("OpenClaw", "openclaw/default")]},
     {"id": "webapp_forms", "kind": "rest", "category": "ERP / CRM", "name": "Your web application (no API needed)",
      "description": "Connect any ERP, CRM or portal you sign in to in a browser. AADHI signs in, finds its data-entry forms (add customer, new lead, create order...) and lets agents fill them, with your approval.",
      "base_url": "", "base_url_editable": True, "auth": ["basic", "none"], "featured": True, "operations": [],

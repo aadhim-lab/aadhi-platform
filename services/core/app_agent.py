@@ -52,9 +52,10 @@ manage management view records record data details sample company solution""".sp
 # ---------------------------------------------------------------- choosing the application
 
 def apps(connectors):
-    """The connections that are applications to work in (not mailboxes, payment accounts or chat channels)."""
+    """The connections that are applications to work in (not mailboxes, payment accounts, chat channels or other agents)."""
     from . import agent_live
-    other = set(agent_live.EMAIL + agent_live.PAYMENTS + agent_live.CHAT)
+    from .connector_catalogue import OUTSIDE
+    other = {*agent_live.EMAIL, *agent_live.PAYMENTS, *agent_live.CHAT, *OUTSIDE}
     return [c for c in connectors if c.get("status") == "active" and c.get("template") not in other]
 
 
