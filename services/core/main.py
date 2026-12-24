@@ -1189,27 +1189,29 @@ def orchestration_team(tenant_id: str, uid=Depends(current_user)):
     return _views_call(orchestration.team, uid, tenant_id)
 
 
-class GoalRequest(BaseModel):
-    goal: str = Field(min_length=8, max_length=4000)
-    cadence: dict | None = None
-
-
-@app.post("/api/tenants/{tenant_id}/goals", status_code=201)
-def create_goal(tenant_id: str, body: GoalRequest, uid=Depends(current_user)):
-    return _views_call(orchestration.create, uid, tenant_id, body.goal, body.cadence)
-
-
-@app.get("/api/tenants/{tenant_id}/goals/{goal_id}")
-def get_goal(tenant_id: str, goal_id: str, uid=Depends(current_user)):
-    return _views_call(orchestration.get, uid, tenant_id, goal_id)
-
-
 class GoalStep(BaseModel):
     id: str | None = Field(default=None, max_length=64)
     title: str = Field(default="", max_length=200)
     instruction: str = Field(min_length=3, max_length=1800)
     uses: str = Field(min_length=3, max_length=300)
     together: bool = False
+
+
+class GoalRequest(BaseModel):
+    goal: str = Field(default="", max_length=4000)
+    cadence: dict | None = None
+    hold: bool = False  # plan it, and wait until the person starts it
+    steps: list[GoalStep] = Field(default=[], max_length=orchestration.MAX_STEPS)
+
+
+@app.post("/api/tenants/{tenant_id}/goals", status_code=201)
+def create_goal(tenant_id: str, body: GoalRequest, uid=Depends(current_user)):
+    return _views_call(lambda: orchestration.create(uid, tenant_id, body.goal, body.cadence, hold=body.hold, steps=[s.model_dump() for s in body.steps]))
+
+
+@app.get("/api/tenants/{tenant_id}/goals/{goal_id}")
+def get_goal(tenant_id: str, goal_id: str, uid=Depends(current_user)):
+    return _views_call(orchestration.get, uid, tenant_id, goal_id)
 
 
 class GoalSteps(BaseModel):

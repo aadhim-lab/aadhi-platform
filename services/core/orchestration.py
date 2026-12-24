@@ -32,6 +32,9 @@ LEASE_MS = 15 * 60_000
 RESULT_CHARS, CONTEXT_CHARS = 6000, 9000
 OPEN = ("planning", "active", "waiting", "paused", "scheduled")
 SETTLED = ("done", "skipped", "failed")
+# missions.round counts how often a goal was done. While it is negative, the plan is still being written for a
+# person who wants to look at it first: the goal then waits, paused, instead of starting.
+READY = "status=CASE WHEN round<0 THEN 'paused' ELSE 'active' END,round=ABS(round),lease=NULL"
 EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+")
 # The experts offered for every goal; others join when the goal mentions their field.
 USUAL_EXPERTS = ("3", "5", "28", "29", "30", "31", "32", "33", "34", "35", "36", "38", "39", "56")
@@ -612,7 +615,7 @@ def _new_round(db, mid):
     db.execute("DELETE FROM mission_steps WHERE mission_id=? AND origin='recovery'", (mid,))
     db.execute("""UPDATE mission_steps SET status='waiting',arguments=NULL,need=NULL,result=NULL,error=NULL,ref=NULL,tries=0,approved_by=NULL,available_at=NULL,
                   lease=NULL,started_at=NULL,finished_at=NULL WHERE mission_id=?""", (mid,))
-    db.execute("UPDATE missions SET status='planning',round=round+1,replans=0,summary=NULL,finished_at=NULL,next_at=NULL,lease=NULL WHERE id=?", (mid,))
+    db.execute("UPDATE missions SET status='planning',round=ABS(round)+1,replans=0,summary=NULL,finished_at=NULL,next_at=NULL,lease=NULL WHERE id=?", (mid,))
 
 
 def _claim_mission(mission, now):
@@ -669,13 +672,13 @@ def _make_plan(mission, steps):
         return _replan(mission, steps, (json.loads(mission["guidance"]) or [mission["goal"]])[-1])
     scope = ai_plans.use_tenant(mission["tenant_id"])
     try:
-        title, new, how = (mission["title"], None, f"Round {mission['round']} started") if steps else _plan(mission["created_by"], mission["tenant_id"], mission)
+        title, new, how = (mission["title"], None, f"Round {abs(mission['round'])} started") if steps else _plan(mission["created_by"], mission["tenant_id"], mission)
         with connection() as db:
             if not _still_mine(db, mission):
                 return None
             if new is not None:
                 _insert(db, mission, new, 1)
-            db.execute("UPDATE missions SET title=?,status='active',lease=NULL WHERE id=?", (title, mission["id"]))
+            db.execute(f"UPDATE missions SET title=?,{READY} WHERE id=?", (title, mission["id"]))
             count = len(steps if new is None else new)
             _note(db, mission["id"], how[:1].upper() + how[1:] + f": {count} step{'s' if count != 1 else ''}.")
     finally:
@@ -700,8 +703,25 @@ def _mine(db, uid, tenant, mid):
     return mission, role
 
 
-def create(uid, tenant, goal, cadence=None):
+def _wanted_step(w, names):
+    """A step as a person wrote it, checked."""
+    title, instruction, uses = (w.get("title") or "").strip(), (w.get("instruction") or "").strip(), w.get("uses")
+    if uses not in names:
+        raise ValueError(f"Choose who does “{title or 'the new step'}”")
+    if len(instruction) < 3:
+        raise ValueError("Say what has to be done in each step")
+    return {"title": _short(title or instruction, 120), "uses": uses, "instruction": _short(instruction, 1800), "together": bool(w.get("together")), "arguments": None}
+
+
+def create(uid, tenant, goal, cadence=None, *, hold=False, steps=None):
+    """A goal in plain words. With `steps`, the person has already made the plan; with `hold`, they look at it before it starts."""
     goal = (goal or "").strip()
+    if steps:
+        names = {o["ref"]: o for o in options(uid, tenant)}
+        if len(steps) > MAX_STEPS:
+            raise ValueError(f"A plan can have up to {MAX_STEPS} steps to do")
+        steps = [_wanted_step(w, names) for w in steps]
+        goal = goal or ", then ".join(s["title"].rstrip(".") for s in steps)[:4000]
     if not 8 <= len(goal) <= 4000:
         raise ValueError("Describe the goal in a sentence or two")
     cadence = scheduling.normalize_cadence(cadence) if cadence else None
@@ -710,9 +730,12 @@ def create(uid, tenant, goal, cadence=None):
         _member(db, uid, tenant)
         if db.execute("SELECT COUNT(*) AS n FROM missions WHERE tenant_id=? AND status IN ('planning','active','waiting')", (tenant,)).fetchone()["n"] >= MAX_OPEN:
             raise OverflowError(f"{MAX_OPEN} goals are already being worked on. Finish or stop one first.")
-        db.execute("INSERT INTO missions(id,tenant_id,goal,title,status,cadence,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                   (mid, tenant, goal, _short(goal.splitlines()[0], 90), "planning", json.dumps(cadence) if cadence else None, uid, now, now))
+        status = "planning" if not steps else "paused" if hold else "active"
+        db.execute("INSERT INTO missions(id,tenant_id,goal,title,status,round,cadence,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                   (mid, tenant, goal, _short(goal.splitlines()[0], 90), status, -1 if hold and not steps else 1, json.dumps(cadence) if cadence else None, uid, now, now))
         _note(db, mid, _short(goal, 400), "You")
+        if steps:
+            _insert(db, {"id": mid, "tenant_id": tenant}, steps, 1, origin="you")
     return get(uid, tenant, mid)
 
 
@@ -735,8 +758,8 @@ def _mission_view(mission, steps, names, full=True):
     views = [_step_view(s, names) for s in steps]
     status = "needs_you" if mission["status"] == "active" and any(s["status"] == "needs_you" for s in steps) else mission["status"]
     cadence = json.loads(mission["cadence"]) if mission["cadence"] else None
-    view = {k: mission[k] for k in ("id", "goal", "title", "summary", "round", "next_at", "created_by", "created_at", "updated_at", "finished_at")}
-    view.update(status=status, steps=views, done=sum(s["status"] == "done" for s in steps), total=len(steps), repeats=scheduling.describe(cadence) if cadence else None,
+    view = {k: mission[k] for k in ("id", "goal", "title", "summary", "next_at", "created_by", "created_at", "updated_at", "finished_at")}
+    view.update(status=status, round=abs(mission["round"]), steps=views, done=sum(s["status"] == "done" for s in steps), total=len(steps), repeats=scheduling.describe(cadence) if cadence else None,
                 thinking=bool(mission["lease"] and mission["lease"] > _now()))
     if full:
         view["log"] = json.loads(mission["log"])[::-1]
@@ -797,15 +820,10 @@ def change_steps(uid, tenant, mid, wanted):
                 if (w["instruction"].strip(), w["uses"]) != (begun[w["id"]]["instruction"], begun[w["id"]]["uses"]):
                     raise ValueError(f"“{begun[w['id']]['title']}” has started in the meantime. Close the plan, open it again and change the rest.")
                 continue
-            title, instruction, uses = (w.get("title") or "").strip(), (w.get("instruction") or "").strip(), w.get("uses")
-            if uses not in names:
-                raise ValueError(f"Choose who does “{title or 'the new step'}”")
-            if len(instruction) < 3:
-                raise ValueError("Say what has to be done in each step")
-            old = waiting.get(w.get("id"))
-            same = old and old["uses"] == uses and old["instruction"] == instruction
-            clean.append({"title": _short(title or instruction, 120), "uses": uses, "instruction": _short(instruction, 1800), "together": bool(w.get("together")),
-                          "arguments": json.loads(old["arguments"]) if same and old["arguments"] else None})
+            step, old = _wanted_step(w, names), waiting.get(w.get("id"))
+            if old and old["arguments"] and (old["uses"], old["instruction"]) == (step["uses"], step["instruction"]):
+                step["arguments"] = json.loads(old["arguments"])
+            clean.append(step)
         # Only while none of them has started: the worker may have taken one since the page was loaded.
         marks = ",".join("?" * len(waiting)) or "''"
         if db.execute(f"DELETE FROM mission_steps WHERE id IN ({marks})" + ("" if mission["status"] == "scheduled" else " AND status='waiting'"), tuple(waiting)).rowcount != len(waiting):
@@ -832,7 +850,8 @@ def instruct(uid, tenant, mid, text):
         _note(db, mid, text, "You")
         # Questions and failed steps are answered by this; what is done stays done.
         db.execute("UPDATE mission_steps SET status='skipped',need=NULL,finished_at=? WHERE mission_id=? AND status IN ('needs_you','failed')", (_now(), mid))
-        db.execute("UPDATE missions SET guidance=?,status='planning',replans=0,summary=NULL,finished_at=NULL,lease=? WHERE id=?", (json.dumps(guidance), _now() + LEASE_MS, mid))
+        db.execute("UPDATE missions SET guidance=?,status='planning',round=?,replans=0,summary=NULL,finished_at=NULL,lease=? WHERE id=?",
+                   (json.dumps(guidance), -mission["round"] if mission["status"] == "paused" else mission["round"], _now() + LEASE_MS, mid))
         mission = _load(db, tenant, mid)
         steps = _steps(db, mid)
     threading.Thread(target=_guard, args=(_replan, mission, steps, text), name="orchestration-change", daemon=True).start()
@@ -864,7 +883,7 @@ def _replan(mission, steps, text):
                 return
             db.execute("DELETE FROM mission_steps WHERE mission_id=? AND status='waiting'", (mid,))
             _insert(db, mission, new, max([s["position"] for s in kept], default=0) + 1, origin="you")
-            db.execute("UPDATE missions SET status='active',lease=NULL WHERE id=?", (mid,))
+            db.execute(f"UPDATE missions SET {READY} WHERE id=?", (mid,))
             _note(db, mid, how + ".")
     finally:
         ai_plans._tenant.reset(scope)
@@ -966,4 +985,6 @@ def board(uid, tenant, names):
 
 
 def team(uid, tenant):
-    return _public_options(options(uid, tenant))
+    """Who can be given a step: the organization's own applications, helpers and agents first, then the experts most goals need."""
+    order = {"app": 0, "outside": 1, "agent": 2, "ask": 3, "expert": 4}
+    return _public_options(sorted(options(uid, tenant), key=lambda o: (order[o["kind"]], o["kind"] == "expert" and o["ref"][7:] not in USUAL_EXPERTS)))

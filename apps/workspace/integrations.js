@@ -261,7 +261,7 @@ function renderConnected(container, connectors) {
  container.replaceChildren(head, h('div', {class: 'int-grid'}, connectors.map(connector => {
   const template = directory.find(t => t.id === connector.template) || {name: connector.name, auth: [connector.auth_type], kind: connector.kind};
   const panel = h('div', {class: 'int-tool-panel', hidden: true});
-  const toolsButton = h('button', {type: 'button', class: 'int-secondary', 'aria-expanded': 'false'}, 'What agents can do (' + connector.enabled_tool_count + ' of ' + connector.tool_count + ' on)');
+  const toolsButton = h('button', {type: 'button', class: 'int-secondary', 'aria-expanded': 'false'}, 'What agents may do (' + connector.enabled_tool_count + ' of ' + connector.tool_count + ')');
   toolsButton.addEventListener('click', () => guard(async () => {
    const open = panel.hidden;
    panel.hidden = !open; toolsButton.setAttribute('aria-expanded', String(open));
@@ -290,10 +290,11 @@ function renderConnected(container, connectors) {
    h('div', {class: 'int-card-head'}, monogram(connector.name), h('div', {}, h('h3', {}, connector.name), h('span', {class: 'int-kind', 'data-kind': connector.kind}, kindLabel[connector.kind]), ' ', statusPill(connector))),
    h('dl', {class: 'int-facts'},
     h('div', {}, h('dt', {}, 'Address'), h('dd', {}, connector.base_url)),
-    connector.server_info?.name ? h('div', {}, h('dt', {}, 'Server'), h('dd', {}, connector.server_info.name + ' ' + (connector.server_info.version || '') + ' · MCP ' + connector.server_info.protocol)) : null,
     h('div', {}, h('dt', {}, 'Sign-in'), h('dd', {}, (AUTH_CHOICE[connector.auth_type] || connector.auth_type) + (connector.has_secret ? ' · stored encrypted' : ''))),
     h('div', {}, h('dt', {}, 'Last check'), h('dd', {}, connector.last_test.message ? connector.last_test.message + ' · ' + when(connector.last_test.at) : 'Not checked yet'))),
-   h('div', {class: 'int-actions'}, toolsButton, isAdmin() ? [test, h('button', {type: 'button', class: 'int-secondary', onclick: () => openConfigure(template, connector)}, 'Edit'), toggle, remove] : null),
+   h('div', {class: 'int-actions'}, connector.status === 'active' ? h('a', {class: 'ax-button int-give', href: '/actions', 'data-page': ''}, 'Give it work') : null, toolsButton),
+   isAdmin() ? h('details', {class: 'int-manage'}, h('summary', {}, 'Manage this connection'), h('div', {class: 'int-actions'}, test,
+    h('button', {type: 'button', class: 'int-secondary', onclick: () => openConfigure(template, connector)}, 'Edit'), toggle, remove)) : null,
    panel);
  })));
 }
@@ -401,13 +402,6 @@ async function render() {
  ]);
  if (mine !== ctx) return;
  directory = dir; serverInfo = info; connectedList = connectors;
- const today = Math.floor(Date.now() / 86400000);
- const callsToday = (audit || []).filter(a => a.action === 'tool.call' && Math.floor(a.occurred_at / 86400) === today).length;
- $('int-metrics').replaceChildren(
-  ...[['Connected systems', connectors.filter(c => c.status === 'active').length],
-      ['Things agents can do', connectors.reduce((n, c) => n + (c.status === 'active' ? c.enabled_tool_count : 0), 0)],
-      ['Linked AI apps', tokens.filter(t => t.active).length],
-      ['Times used today', audit ? callsToday : '—']].map(([label, value]) => h('article', {}, h('strong', {}, String(value)), h('p', {}, label))));
  for (const tab of document.querySelectorAll('[data-int-view]')) tab.setAttribute('aria-selected', String(tab.dataset.intView === view));
  const body = $('int-body');
  if (view === 'directory') renderDirectory(body);
@@ -430,7 +424,6 @@ function mount() {
  root.dataset.mounted = 'true';
  const tabs = [['connected', 'Connected'], ['directory', 'Add a system'], ['clients', 'Link AI apps (MCP)'], ['activity', 'History']];
  root.append(
-  h('div', {class: 'control-metrics int-metrics', id: 'int-metrics'}),
   h('div', {class: 'int-tabs', role: 'tablist', 'aria-label': 'Integrations sections'},
    tabs.map(([id, label]) => h('button', {type: 'button', role: 'tab', 'data-int-view': id, onclick: () => { view = id; say(''); guard(render); }}, label))),
   h('p', {id: 'int-status', role: 'status', class: 'int-status'}),
@@ -442,7 +435,7 @@ document.addEventListener('aadhi-tenant', ({detail}) => {
  ctx = detail?.tenant ? detail : null;
  lastToken = null; dirty = true;
  mount();
- if (!ctx) { $('int-body')?.replaceChildren(); $('int-metrics')?.replaceChildren(); return; }
+ if (!ctx) { $('int-body')?.replaceChildren(); return; }
  if (document.body.dataset.page === '/integrations') guard(render);
 });
 document.addEventListener('aadhi-route', ({detail}) => {

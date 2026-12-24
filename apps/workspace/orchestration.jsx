@@ -1,43 +1,53 @@
-import React, {useEffect, useMemo, useState} from 'react';
-import {Empty, PageHeader, Status, api, useRoute, useTenantData, when} from './ui.jsx';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {PageHeader, Status, api, useRoute, useTenantData, when} from './ui.jsx';
+import {Icon} from './nav.jsx';
 import {Markdown} from './results.jsx';
 
-const IDEAS = ['Every morning, check what is overdue in our application, prepare a reminder for each person and give me a short summary',
-  'Read our open orders and stock, tell me what we will run out of this week and write a message to the suppliers',
-  'Look at our customers and open leads, and write a follow-up plan for this week'];
+const IDEAS = [['Overdue reminders, every morning', 'Every morning, check what is overdue in our application, prepare a reminder for each person and give me a short summary', 'day'],
+  ['What will run out this week', 'Read our open orders and stock, tell me what we will run out of this week and write a message to the suppliers', ''],
+  ['Follow up with customers', 'Look at our customers and open leads, and write a follow-up plan for this week', '']];
 const GOAL = {planning: ['Planning', 'info'], active: ['Working', 'info'], needs_you: ['Needs you', 'warn'], paused: ['Paused', 'muted'], scheduled: ['Waiting for its next time', 'info'],
-  done: ['Finished', 'good'], cancelled: ['Stopped', 'muted']};
+  done: ['Finished', 'good'], cancelled: ['Stopped', 'muted'], draft: ['Not started', 'muted']};
 const STEP = {waiting: ['Up next', 'muted'], running: ['Working', 'info'], needs_you: ['Needs you', 'warn'], done: ['Done', 'good'], failed: ['Did not work', 'bad'], skipped: ['Skipped', 'muted']};
 const KINDS = {app: 'Your application', outside: 'Outside helper', agent: 'Your agent', expert: 'Aadhi expert', ask: 'You'};
+const ICONS = {app: 'plug', outside: 'flow', agent: 'agent', expert: 'spark', ask: 'user'};
+const MAX_STEPS = 12;
 const Pill = ({of, value}) => <span className="at-status" data-tone={(of[value] || [])[1] || 'muted'}>{(of[value] || [value])[0]}</span>;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const soon = ms => new Date(ms).toLocaleString('en-IN', {weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
+const memberName = o => (o.kind === 'app' ? (o.access === 'read' ? 'Read: ' : 'Add: ') : '') + o.name;
 
-function NewGoal({tenant, onCreated}) {
+/* The plan as columns: steps in one column run at the same time. */
+const toStages = steps => steps.reduce((all, s, i) => { if (i && s.together) all[all.length - 1].push(s); else all.push([s]); return all; }, []);
+const toSteps = stages => stages.filter(g => g.length).flatMap(g => g.map((s, i) => ({...s, together: i > 0})));
+
+/** One box for everything: say what you want, and Aadhi does it or shows its plan first. */
+export function NewGoal({tenant, onCreated, onBuild, heading: Heading = 'h2'}) {
   const [goal, setGoal] = useState('');
   const [every, setEvery] = useState('');
   const [at, setAt] = useState('09:00');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   async function submit(event) {
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault();
+    const hold = event.nativeEvent.submitter?.value === 'plan';
+    setBusy(hold ? 'plan' : 'start'); setError('');
     try {
       const cadence = every ? {every, at, ...(every === 'week' ? {weekday: 0} : {})} : null;
-      const made = await api(tenant, '/goals', 'POST', {goal: goal.trim(), cadence});
-      setGoal(''); setEvery(''); onCreated(made);
-    } catch (e) { setError(e.message); } finally { setBusy(false); }
+      onCreated(await api(tenant, '/goals', 'POST', {goal: goal.trim(), cadence, hold}));
+    } catch (e) { setError(e.message); } finally { setBusy(''); }
   }
-  return <form className="ax-panel" onSubmit={submit} method="post">
-    <div className="ax-panel-head"><h2>What do you want to get done?</h2>
-      <p>Give the goal, not the steps. The coordinator plans it, gives each step to the agent that fits, and finds another way when something does not work. It asks you before anything is added, sent or changed.</p></div>
-    <label><span className="visually-hidden">Your goal</span><textarea rows={3} value={goal} onChange={e => setGoal(e.target.value)} required minLength={8} maxLength={4000} placeholder={IDEAS[0]} /></label>
-    <div className="mk-chips" role="group" aria-label="Examples">{IDEAS.map(i => <button key={i} type="button" onClick={() => setGoal(i)}>{i}</button>)}</div>
+  return <form className="ax-panel st-start" onSubmit={submit} method="post">
+    <Heading>What do you want to get done?</Heading>
+    <textarea aria-label="Your goal" rows={3} value={goal} onChange={e => setGoal(e.target.value)} required minLength={8} maxLength={4000} placeholder="Say it in your own words, as you would tell a colleague" />
+    <div className="mk-chips" role="group" aria-label="Examples">{IDEAS.map(([name, text, when_]) => <button key={name} type="button" onClick={() => { setGoal(text); setEvery(when_); }}>{name}</button>)}</div>
     <div className="or-when">
       <label>How often<select value={every} onChange={e => setEvery(e.target.value)}><option value="">Once, now</option><option value="day">Every day</option><option value="weekdays">Every weekday</option><option value="week">Every Monday</option></select></label>
       {every && <label>At (India time)<input type="time" value={at} onChange={e => setAt(e.target.value)} required /></label>}
-      <button className="ax-primary" disabled={busy}>{busy ? 'Starting…' : 'Start'}</button>
+      <button className="ax-primary" value="start" disabled={Boolean(busy)}>{busy === 'start' ? 'Starting…' : 'Start'}</button>
+      <button value="plan" disabled={Boolean(busy)}>{busy === 'plan' ? 'Planning…' : 'Show me the plan first'}</button>
     </div>
-    {every && <p className="erp-muted">It runs once now, so that you can check it, and then {every === 'day' ? 'every day' : every === 'week' ? 'every Monday' : 'every weekday'}.</p>}
+    <p className="erp-muted">Aadhi asks you before anything is added, sent or changed. Do you know the steps already? <button type="button" className="ax-link" onClick={onBuild}>Build it myself</button></p>
     {error && <p className="erp-error" role="alert">{error}</p>}
   </form>;
 }
@@ -68,36 +78,6 @@ function WhoSelect({team, value, onChange}) {
     {!team.some(o => o.ref === value) && <option value={value}>Choose who does it</option>}
     {groups.map(([name, members]) => <optgroup key={name} label={name}>{members.map(o => <option key={o.ref} value={o.ref}>{o.kind === 'app' ? (o.access === 'read' ? 'Read: ' : 'Add: ') : ''}{o.name}{o.enabled ? '' : ' (turned off)'}</option>)}</optgroup>)}
   </select>;
-}
-
-/** The steps still to do, as the person wants them. */
-function EditPlan({tenant, goal, steps, onSaved, onClose}) {
-  const {data: team, error: teamError} = useTenantData('/orchestration/team');
-  const [rows, setRows] = useState(() => steps.map(s => ({key: s.id, id: s.id, title: s.title, instruction: s.instruction, uses: s.uses, together: s.together})));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const set = (i, change) => setRows(rows.map((r, j) => j === i ? {...r, ...change} : r));
-  const move = (i, by) => { const next = [...rows]; const [row] = next.splice(i, 1); next.splice(i + by, 0, row); setRows(next); };
-  async function save(event) {
-    event.preventDefault(); setBusy(true); setError('');
-    try { onSaved(await api(tenant, `/goals/${goal.id}/steps`, 'PUT', {steps: rows.map(({key, ...r}) => r)})); } catch (e) { setError(e.message); } finally { setBusy(false); }
-  }
-  if (!team) return <p className={teamError ? 'erp-error' : 'erp-muted'} role="status">{teamError || 'Loading your agents…'}</p>;
-  return <form className="or-edit" onSubmit={save}>
-    <h3>Change what is still to do</h3>
-    {rows.map((r, i) => <fieldset key={r.key}><legend>Step {i + 1} to do</legend>
-      <label>What should be done<textarea rows={2} required minLength={3} maxLength={1800} value={r.instruction} onChange={e => set(i, {instruction: e.target.value, title: r.id && r.title !== r.instruction ? r.title : e.target.value.slice(0, 120)})} /></label>
-      <label>Who does it<WhoSelect team={team} value={r.uses} onChange={uses => set(i, {uses})} /></label>
-      {i > 0 && <label className="ax-check"><input type="checkbox" checked={r.together} onChange={e => set(i, {together: e.target.checked})} /><span>At the same time as the step before it</span></label>}
-      <div className="ax-row ax-start">
-        <button type="button" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move step ${i + 1} up`}>↑ Earlier</button>
-        <button type="button" disabled={i === rows.length - 1} onClick={() => move(i, 1)} aria-label={`Move step ${i + 1} down`}>↓ Later</button>
-        <button type="button" className="ax-link" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button></div>
-    </fieldset>)}
-    <div className="ax-row ax-start"><button type="button" onClick={() => setRows([...rows, {key: 'new' + Date.now(), id: null, title: '', instruction: '', uses: '', together: false}])} disabled={rows.length >= 12}>Add a step</button></div>
-    {error && <p className="erp-error" role="alert">{error}</p>}
-    <div className="ax-row ax-start"><button className="ax-primary" disabled={busy}>{busy ? 'Saving…' : 'Save the plan'}</button><button type="button" onClick={onClose}>Leave it as it was</button></div>
-  </form>;
 }
 
 /** What the person decides when a step stops for them. */
@@ -142,69 +122,230 @@ function Need({tenant, goal, step, canManage, onChanged}) {
   </div>;
 }
 
-function Goal({id, tenant, canManage, version, onChanged, onClose}) {
-  const [goal, setGoal] = useState(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState('');
-  const [editing, setEditing] = useState(false);
+/** Everyone who can do a step: drag onto the plan, or tap to add. */
+function Team({team, error, at, onAdd, onClose, canAdd, onDrag}) {
+  const [find, setFind] = useState('');
+  const [open, setOpen] = useState('');
+  const groups = useMemo(() => {
+    const found = new Map();
+    const words = find.trim().toLowerCase();
+    for (const o of team || []) if (!words || (o.group + ' ' + o.name).toLowerCase().includes(words)) found.set(o.group, [...(found.get(o.group) || []), o]);
+    return [...found];
+  }, [team, find]);
+  const outside = (team || []).some(o => o.kind === 'outside');
+  return <aside className="st-side" id="st-team" aria-label="Team">
+    <div className="ax-row st-side-head"><h3>{at === null ? 'Team' : 'Who does this step?'}</h3>{at !== null && <button type="button" className="ax-link" onClick={onClose}>Cancel</button>}</div>
+    <p className="erp-muted">{canAdd ? 'Drag onto the plan, or tap to add.' : 'These can work for you.'}</p>
+    <input type="search" aria-label="Find a member" placeholder="Find…" value={find} onChange={e => setFind(e.target.value)} />
+    {!team && <p className={error ? 'erp-error' : 'erp-muted'} role="status">{error || 'Loading your team…'}</p>}
+    {groups.map(([name, members], i) => {
+      const all = open === name || Boolean(find);
+      return <section key={name}><h4>{name}</h4><ul>{(all ? members : members.slice(0, i > 2 ? 3 : 5)).map(o => <li key={o.ref}>
+        <button type="button" className="st-member" data-kind={o.kind} disabled={!canAdd} draggable={canAdd} onDragStart={e => { e.dataTransfer.setData('text/plain', o.name); e.dataTransfer.effectAllowed = 'copyMove'; onDrag({member: o}); }}
+          onDragEnd={() => onDrag(null)} onClick={() => onAdd(o)}><Icon name={ICONS[o.kind]} /><span>{memberName(o)}</span></button></li>)}</ul>
+        {!all && members.length > (i > 2 ? 3 : 5) && <button type="button" className="ax-link" onClick={() => setOpen(name)}>Show all {members.length}</button>}</section>;
+    })}
+    {team && !outside && <section><h4>Helpers outside Aadhi</h4><p className="erp-muted">Use your own workflows and agents as members of the team.</p>
+      <ul>{[['rest_n8n', 'n8n'], ['rest_hermes', 'Hermes'], ['rest_openclaw', 'OpenClaw']].map(([id, name]) => <li key={id}><a className="ax-link" data-page href={'/integrations?connect=' + id}>Connect {name}</a></li>)}</ul></section>}
+  </aside>;
+}
+
+/** One card of the plan, opened. */
+function StepPanel({step, team, editable, place, onSave, onMove, onRemove, onClose}) {
+  const [instruction, setInstruction] = useState(step.instruction);
+  const field = useRef(null);
+  useEffect(() => { setInstruction(step.instruction); if (editable && !step.instruction) field.current?.focus(); }, [step.key]);
+  return <aside className="st-side" id="st-step" aria-label="This step">
+    <div className="ax-row st-side-head"><h3>{step.title || 'New step'}</h3><button type="button" className="ax-link" onClick={onClose}>Close</button></div>
+    <div className="ax-row"><small>{KINDS[step.kind] || 'Agent'} · {step.who}</small>{step.status && step.status !== 'draft' && <Pill of={STEP} value={step.status} />}</div>
+    {step.error && <p className="ax-warning">{step.error}</p>}
+    {step.waiting_until && <p className="erp-muted">Tries again at {soon(step.waiting_until)}</p>}
+    {editable ? <form onSubmit={e => { e.preventDefault(); onSave({instruction: instruction.trim(), title: step.title && step.instruction ? step.title : instruction.trim().slice(0, 120)}); }}>
+      <label>What should be done<textarea ref={field} rows={4} required minLength={3} maxLength={1800} value={instruction} onChange={e => setInstruction(e.target.value)} placeholder={step.kind === 'ask' ? 'The question for you' : 'e.g. Write a short report of what is overdue'} /></label>
+      {(instruction.trim() !== step.instruction || !step.instruction) && <button className="ax-primary">Save</button>}
+      <label>Who does it<WhoSelect team={team || []} value={step.uses} onChange={uses => onSave({uses})} /></label>
+      <div className="ax-row ax-start">
+        <button type="button" disabled={!place.earlier} onClick={() => onMove('earlier')}>← Earlier</button>
+        <button type="button" disabled={!place.later} onClick={() => onMove('later')}>Later →</button>
+        {place.alone ? place.earlier && <button type="button" onClick={() => onMove('join')}>Same time as the step before</button> : <button type="button" onClick={() => onMove('split')}>On its own</button>}
+        <button type="button" className="ax-link" onClick={onRemove}>Remove</button></div>
+    </form> : step.instruction !== step.title && <p>{step.instruction}</p>}
+    {step.result && <><h4>Result</h4><div className="rx-result st-result"><Markdown text={step.result} /></div></>}
+    {step.link && <a className="ax-link" data-page href={step.link}>Follow every record</a>}
+  </aside>;
+}
+
+function Node({step, n, selected, editable, onOpen, onDrag}) {
+  return <button type="button" className="st-node" data-kind={step.kind} data-state={step.instruction ? step.status : 'open'} aria-pressed={selected} draggable={editable}
+    onDragStart={e => { e.dataTransfer.setData('text/plain', step.title); e.dataTransfer.effectAllowed = 'copyMove'; onDrag({key: step.key}); }} onDragEnd={() => onDrag(null)} onClick={onOpen}>
+    <span className="st-node-who"><Icon name={ICONS[step.kind] || 'agent'} /><small>{step.who}</small></span>
+    <strong>{step.title || 'Say what to do'}</strong>
+    {step.status && step.status !== 'draft' && <Pill of={STEP} value={step.status} />}<span className="visually-hidden">Step {n}</span></button>;
+}
+
+function Gap({open, live, onAdd, onDrop, dragging, label}) {
+  const [over, setOver] = useState(false);
+  return <li className="st-gap" data-live={live} data-drop={Boolean(dragging) && open} data-over={over && open} onDragOver={e => { if (open && dragging) { e.preventDefault(); setOver(true); } }}
+    onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); if (open) onDrop(); }}>
+    {open && <button type="button" aria-label={label} title="Add a step here" onClick={onAdd}>+</button>}</li>;
+}
+
+/** The plan as a picture. `goal` is null while the person builds a new one. */
+function Studio({goal, start, team, teamError, tenant, canManage, onChanged, onClose, onCopy}) {
+  const [rows, setRows] = useState(goal ? null : start.steps);
+  const [text, setText] = useState(goal ? '' : start.goal);
+  const [picked, setPicked] = useState(null);
+  const [at, setAt] = useState(null); // the place that "+" was pressed at
+  const [dragging, setDragging] = useState(null);
   const [message, setMessage] = useState('');
-  const load = () => api(tenant, '/goals/' + encodeURIComponent(id)).then(g => { setGoal(g); setError(''); }).catch(e => setError(e.message));
-  useEffect(() => { load(); }, [id, version]);
-  if (!goal) return <section className="ax-panel" id="or-goal"><p className={error ? 'erp-error' : 'erp-muted'} role="status">{error || 'Opening the goal…'}</p></section>;
-  const changed = next => { if (next) setGoal(next); else load(); onChanged(); };
-  async function control(action) {
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const counter = useRef(0);
+  const canvas = useRef(null);
+  const status = goal?.status || 'draft';
+  const names = useMemo(() => new Map((team || []).map(o => [o.ref, o])), [team]);
+  const server = (goal?.steps || []).map(s => ({...s, key: s.id}));
+  const known = new Map(server.map(s => [s.id, s]));
+  const steps = rows ? rows.map(r => {
+    const o = names.get(r.uses);
+    return {status: goal ? 'waiting' : 'draft', ...(known.get(r.id) || {}), ...r, ...(o ? {kind: o.kind, who: o.kind === 'app' || o.kind === 'outside' ? `${o.group}: ${o.name}` : o.name} : {})};
+  }) : server;
+  const mayEdit = ['draft', 'active', 'needs_you', 'paused', 'scheduled'].includes(status);
+  const editable = s => mayEdit && (status === 'scheduled' ? !s.added : !s.status || s.status === 'waiting' || s.status === 'draft');
+  const stages = toStages(steps);
+  const firstOpen = status === 'scheduled' ? 0 : stages.reduce((last, g, i) => g.some(s => !editable(s)) ? i + 1 : last, 0);
+  const canAdd = mayEdit && steps.filter(editable).length < MAX_STEPS;
+  const chosen = steps.find(s => s.key === picked);
+  const stageOf = key => stages.findIndex(g => g.some(s => s.key === key));
+  const needs = status === 'needs_you' ? steps.filter(s => s.status === 'needs_you') : [];
+  const now = stages.findIndex(g => g.some(s => ['running', 'needs_you'].includes(s.status)));
+  useEffect(() => { // keep the step that is worked on in view
+    const box = canvas.current, node = now >= 0 && box?.querySelectorAll('.st-stage')[now + 1];
+    if (node && box.scrollWidth > box.clientWidth) box.scrollTo({left: node.offsetLeft - box.clientWidth / 3, behavior: 'smooth'});
+  }, [now]);
+  const show = id => { if (matchMedia('(max-width: 960px)').matches) setTimeout(() => document.getElementById(id)?.scrollIntoView({block: 'nearest', behavior: 'smooth'}), 60); };
+
+  async function run(name, call) {
+    setBusy(name); setError('');
+    try { return await call(); } catch (e) { setError(e.message); return null; } finally { setBusy(''); }
+  }
+  /** Shows the new plan at once and keeps it, as soon as every step says what to do. */
+  async function change(next, pick = picked) {
+    setRows(next); setPicked(pick); setAt(null);
+    if (!goal || next.some(s => s.instruction.length < 3)) return;
+    const kept = next.filter(editable), index = kept.findIndex(s => s.key === pick);
+    const saved = await run('save', () => api(tenant, `/goals/${goal.id}/steps`, 'PUT', {steps: kept.map(({id, title, instruction, uses, together}) => ({id: id || null, title: title.slice(0, 200), instruction, uses, together: Boolean(together)}))}));
+    if (saved) { onChanged(saved); if (index >= 0) setPicked(saved.steps[saved.steps.length - kept.length + index]?.id || null); }
+    setRows(null);
+  }
+  function place(step, stage, join) {
+    const without = stages.map(g => g.filter(s => s.key !== step.key));
+    if (join) without[stage].push(step); else without.splice(stage, 0, [step]);
+    change(toSteps(without), step.key);
+  }
+  function add(o, stage = at ?? stages.length, join = false) {
+    const ready = o.kind === 'app' && o.access === 'read' ? `Read “${o.name}”` : o.kind === 'agent' ? `Do your usual work: ${o.name}` : '';
+    place({key: 'new' + (counter.current += 1), id: null, title: ready, instruction: ready, uses: o.ref, kind: o.kind}, stage, join);
+    show('st-step');
+  }
+  function drop(stage, join = false) {
+    const moving = dragging; setDragging(null);
+    if (!moving) return;
+    if (moving.member) add(moving.member, stage, join);
+    else { const step = steps.find(s => s.key === moving.key); if (step && !(join && stageOf(step.key) === stage)) place(step, stage, join); }
+  }
+  function move(how) {
+    const i = stageOf(chosen.key), alone = stages[i].length === 1;
+    if (how === 'join') place(chosen, i - 1, true);
+    else if (how === 'split') place(chosen, i + 1);
+    else if (how === 'earlier') place(chosen, alone ? i - 1 : i);
+    else place(chosen, alone ? i + 2 : i + 1);
+  }
+  const control = action => {
     if (action === 'cancel' && !confirm('Stop this goal? Steps that are not done are left out. What was already saved or sent is not undone.')) return;
-    setBusy(action); setError('');
-    try { changed(await api(tenant, `/goals/${goal.id}/${action}`, 'POST')); } catch (e) { setError(e.message); } finally { setBusy(''); }
+    run(action, async () => onChanged(await api(tenant, `/goals/${goal.id}/${action}`, 'POST')));
+  };
+  const button = (action, label, main) => <button type="button" className={main ? 'ax-primary' : undefined} disabled={Boolean(busy)} onClick={() => control(action)}>{label}</button>;
+  async function begin() {
+    if (!steps.length || steps.some(s => s.instruction.length < 3)) { setError(steps.length ? 'Say what to do in every step. The open ones have a dashed border.' : 'Add at least one step.'); return; }
+    const made = await run('start', () => api(tenant, '/goals', 'POST', {goal: text.trim(), steps: steps.map(({title, instruction, uses, together}) => ({title, instruction, uses, together: Boolean(together)}))}));
+    if (made) onChanged(made);
   }
   async function tell(event) {
-    event.preventDefault(); setBusy('tell'); setError('');
-    try { changed(await api(tenant, `/goals/${goal.id}/messages`, 'POST', {text: message.trim()})); setMessage(''); setEditing(false); } catch (e) { setError(e.message); } finally { setBusy(''); }
+    event.preventDefault();
+    const next = await run('tell', () => api(tenant, `/goals/${goal.id}/messages`, 'POST', {text: message.trim()}));
+    if (next) { setMessage(''); setPicked(null); onChanged(next); }
   }
-  const editable = ['active', 'needs_you', 'paused', 'scheduled'].includes(goal.status);
-  const todo = goal.status === 'scheduled' ? goal.steps.filter(s => !s.added) : goal.steps.filter(s => s.status === 'waiting');
-  const button = (action, label) => <button type="button" disabled={Boolean(busy)} onClick={() => control(action)}>{label}</button>;
+  let n = 0;
   return <section className="ax-panel or-goal" id="or-goal" aria-labelledby="or-goal-title">
-    <div className="ax-panel-head ax-row"><h2 id="or-goal-title">{goal.title}</h2><Pill of={GOAL} value={goal.status} /></div>
-    <p className="erp-muted">{goal.goal !== goal.title && <>{goal.goal}<br /></>}{goal.repeats ? `${goal.repeats}${goal.next_at && goal.status === 'scheduled' ? ', next ' + soon(goal.next_at) : ''} · ` : ''}started {when(goal.created_at)}</p>
+    <div className="ax-row"><button type="button" className="ax-link" onClick={onClose}>← All goals</button></div>
+    <div className="ax-panel-head ax-row"><h2 id="or-goal-title">{goal ? goal.title : 'Build your own plan'}</h2><Pill of={GOAL} value={status} /></div>
     <div className="ax-row ax-start">
-      {['active', 'needs_you', 'scheduled'].includes(goal.status) && button('pause', 'Pause')}
-      {goal.status === 'paused' && <button type="button" className="ax-primary" disabled={Boolean(busy)} onClick={() => control('resume')}>Continue</button>}
-      {editable && !editing && <button type="button" onClick={() => setEditing(true)}>Change the plan</button>}
-      {['done', 'cancelled', 'scheduled'].includes(goal.status) && button('again', 'Run again now')}
-      {goal.repeats && button('stop_repeating', 'Stop repeating')}
-      {!['done', 'cancelled'].includes(goal.status) && button('cancel', 'Stop this goal')}
-      <button type="button" className="ax-link" onClick={onClose}>Close</button></div>
+      {!goal && <button type="button" className="ax-primary" disabled={Boolean(busy)} onClick={begin}>{busy === 'start' ? 'Starting…' : 'Start'}</button>}
+      {status === 'paused' && button('resume', steps.some(s => s.started_at) ? 'Continue' : 'Start', true)}
+      {['active', 'needs_you', 'scheduled'].includes(status) && button('pause', 'Pause')}
+      {['done', 'cancelled', 'scheduled'].includes(status) && button('again', 'Run again')}
+      {['done', 'cancelled'].includes(status) && <button type="button" onClick={() => onCopy(goal)}>Change it and run again</button>}
+      {goal?.repeats && button('stop_repeating', 'Stop repeating')}
+      {goal && !['done', 'cancelled'].includes(status) && button('cancel', 'Stop this goal')}
+      {goal?.repeats && <span className="erp-muted">{goal.repeats}{goal.next_at && status === 'scheduled' ? ', next ' + soon(goal.next_at) : ''}</span>}</div>
     {error && <p className="erp-error" role="alert">{error}</p>}
-    {goal.summary && <div className="or-summary rx-result"><Markdown text={goal.summary} /></div>}
-    {goal.status === 'planning' && <p className="ax-note" role="status"><span className="erp-spinner" aria-hidden="true" /> The coordinator is planning the steps. You can leave this page.</p>}
-    {goal.thinking && goal.status === 'active' && <p className="ax-note" role="status"><span className="erp-spinner" aria-hidden="true" /> The coordinator is checking the results.</p>}
-    <ol className="or-steps">{goal.steps.filter(s => !editing || !todo.includes(s)).map(s => <li key={s.id} data-state={s.status}>
-      <div className="ax-row or-step-head"><strong>{s.title}</strong><Pill of={STEP} value={s.status} /></div>
-      <small>{KINDS[s.kind] || 'Agent'} · {s.who}{s.together ? ' · at the same time as the step before' : ''}{s.added ? ' · added by the coordinator' : ''}</small>
-      {s.instruction !== s.title && s.status !== 'done' && s.need?.kind !== 'answer' && <p className="erp-muted">{s.instruction}</p>}
-      {s.waiting_until && <p className="erp-muted">Tries again at {soon(s.waiting_until)}</p>}
-      {s.error && s.status !== 'needs_you' && <p className="erp-muted">{s.error}</p>}
-      {s.status === 'needs_you' && <Need tenant={tenant} goal={goal} step={s} canManage={canManage} onChanged={changed} />}
-      {s.result && <details><summary>See the result</summary><div className="rx-result"><Markdown text={s.result} /></div></details>}
-      {s.link && <a className="ax-link" data-page href={s.link}>Follow every record</a>}
-    </li>)}</ol>
-    {editing && <EditPlan tenant={tenant} goal={goal} steps={todo} onClose={() => setEditing(false)} onSaved={g => { setEditing(false); changed(g); }} />}
-    <form className="or-tell" onSubmit={tell}>
-      <label>{['done', 'cancelled'].includes(goal.status) ? 'Something missing? Tell the coordinator' : 'Tell the coordinator what to change'}
+    {status === 'paused' && !steps.some(s => s.started_at) && <p className="ax-note">This is the plan. Change what you like, then press Start.</p>}
+    {needs.map(s => <div key={s.id} className="st-need"><strong>{s.title}</strong><Need tenant={tenant} goal={goal} step={s} canManage={canManage} onChanged={onChanged} /></div>)}
+    {goal?.summary && <div className="or-summary rx-result"><Markdown text={goal.summary} /></div>}
+    <div className="st-body">
+      <div className="st-canvas" ref={canvas}><ol className="st-flow" aria-label="The plan">
+        <li className="st-stage"><div className="st-node st-end" data-state="done"><small>Goal</small>{goal ? <strong>{goal.goal}</strong>
+          : <textarea aria-label="Name of this plan" rows={3} maxLength={4000} value={text} onChange={e => setText(e.target.value)} placeholder="What is this for? (you can leave this empty)" />}</div></li>
+        {status === 'planning' && <><li className="st-gap" data-live="true" /><li className="st-stage"><div className="st-node st-ghost" role="status"><span className="erp-spinner" aria-hidden="true" /> Choosing the agents and the steps. You can leave this page.</div></li></>}
+        {status !== 'planning' && stages.map((g, i) => <React.Fragment key={g[0].key}>
+          <Gap open={canAdd && i >= firstOpen} live={g.some(s => s.status === 'running')} dragging={dragging} label={`Add a step before step ${n + 1}`} onAdd={() => { setAt(i); setPicked(null); show('st-team'); }} onDrop={() => drop(i)} />
+          <li className="st-stage" data-together={g.length > 1} onDragOver={e => { if (dragging && canAdd && i >= firstOpen - 1) e.preventDefault(); }} onDrop={e => { e.preventDefault(); if (canAdd && i >= firstOpen - 1) drop(i, true); }}>
+            {g.length > 1 && <small className="st-same">At the same time</small>}
+            {g.map(s => { n += 1; return <Node key={s.key} step={s} n={n} selected={picked === s.key} editable={editable(s)} onDrag={setDragging} onOpen={() => { setAt(null); setPicked(s.key); show('st-step'); }} />; })}</li>
+        </React.Fragment>)}
+        {status !== 'planning' && <><Gap open={canAdd} live={Boolean(goal?.thinking)} dragging={dragging} label="Add a step at the end" onAdd={() => { setAt(stages.length); setPicked(null); show('st-team'); }} onDrop={() => drop(stages.length)} />
+          <li className="st-stage"><div className="st-node st-end" data-state={status === 'done' || status === 'scheduled' ? 'done' : 'waiting'}><small>Result</small><strong>{goal?.thinking && status === 'active' ? 'Checking the results' : status === 'done' || status === 'scheduled' ? 'Finished' : 'A short answer for you'}</strong></div></li></>}
+      </ol></div>
+      {chosen ? <StepPanel key={chosen.key} step={chosen} team={team} editable={editable(chosen)} onClose={() => { setPicked(null); if (rows && goal) setRows(null); }}
+        place={{earlier: stageOf(chosen.key) > firstOpen || stages[stageOf(chosen.key)].length > 1, later: stageOf(chosen.key) < stages.length - 1 || stages[stageOf(chosen.key)].length > 1, alone: stages[stageOf(chosen.key)].length === 1}}
+        onSave={values => change(steps.map(s => s.key === chosen.key ? {...s, ...values} : s))} onMove={move} onRemove={() => change(toSteps(stages.map(g => g.filter(s => s.key !== chosen.key))), null)} />
+        : mayEdit && <Team team={team} error={teamError} at={at} canAdd={canAdd} onAdd={add} onClose={() => setAt(null)} onDrag={setDragging} />}
+    </div>
+    {goal && <form className="or-tell" onSubmit={tell}>
+      <label>{['done', 'cancelled'].includes(status) ? 'Something missing? Say it in your own words' : 'Or say what to change in your own words'}
         <textarea rows={2} required minLength={3} maxLength={2000} value={message} onChange={e => setMessage(e.target.value)} placeholder="e.g. Leave out the supplier message, and add the totals per month" /></label>
-      <button className="ax-primary" disabled={Boolean(busy) || goal.status === 'planning'}>{busy === 'tell' ? 'Sending…' : 'Send'}</button></form>
-    <details><summary>Everything that happened</summary><ul className="or-log">{goal.log.map((l, i) => <li key={i}><small>{l.who} · {when(l.at)}</small><span>{l.text}</span></li>)}</ul></details>
+      <button className="ax-primary" disabled={Boolean(busy) || status === 'planning'}>{busy === 'tell' ? 'Sending…' : 'Send'}</button></form>}
+    {goal && <details><summary>Everything that happened</summary><ul className="or-log">{goal.log.map((l, i) => <li key={i}><small>{l.who} · {when(l.at)}</small><span>{l.text}</span></li>)}</ul></details>}
   </section>;
 }
+
+function Goal({id, tenant, version, onChanged, ...rest}) {
+  const [goal, setGoal] = useState(null);
+  const [error, setError] = useState('');
+  const load = () => api(tenant, '/goals/' + encodeURIComponent(id)).then(g => { setGoal(g); setError(''); }).catch(e => setError(e.message));
+  useEffect(() => { load(); }, [id, version]);
+  if (!goal) return <section className="ax-panel" id="or-goal"><p className={error ? 'erp-error' : 'erp-muted'} role="status">{error || 'Opening the goal…'}</p>
+    <button type="button" className="ax-link" onClick={rest.onClose}>← All goals</button></section>;
+  return <Studio goal={goal} tenant={tenant} {...rest} onChanged={next => { if (next) setGoal(next); else load(); onChanged(); }} />;
+}
+
+/** A goal in the list, with its steps as a small picture. */
+const GoalCard = ({m, onOpen}) => <li><button type="button" className="st-card" onClick={onOpen} aria-label={`Open ${m.title}`}>
+  <span className="ax-row"><strong>{m.title}</strong><Pill of={GOAL} value={m.status} /></span>
+  <span className="st-dots" aria-hidden="true">{m.steps.map(s => <i key={s.id} data-state={s.status} title={s.title} />)}</span>
+  <small>{m.total ? `${m.done} of ${plural(m.total, 'step')} done` : 'Planning'}{m.repeats ? ' · ' + m.repeats : ''} · {when(m.updated_at)}</small></button></li>;
 
 export function Orchestration() {
   const active = useRoute() === '/orchestration';
   const {data, error, reload, ready, tenant} = useTenantData('/orchestration', {active, every: active ? 4000 : 0});
+  const {data: team, error: teamError} = useTenantData('/orchestration/team', {active});
   const [open, setOpen] = useState('');
+  const [draft, setDraft] = useState(null);
+  const [view, setView] = useState('goals');
   const [note, setNote] = useState('');
   useEffect(() => {
-    const read = () => { if (location.pathname === '/orchestration') setOpen(new URLSearchParams(location.search).get('goal') || ''); };
+    const read = () => { if (location.pathname === '/orchestration') { const asked = new URLSearchParams(location.search); setOpen(asked.get('goal') || ''); setDraft(asked.get('build') ? {goal: '', steps: []} : null); } };
     read();
     document.addEventListener('aadhi-route', read);
     return () => document.removeEventListener('aadhi-route', read);
@@ -212,38 +353,39 @@ export function Orchestration() {
   useEffect(() => { setOpen(o => new URLSearchParams(location.search).get('goal') === o ? o : ''); }, [tenant]);
   if (!active || !ready) return null;
   function show(id) {
-    setOpen(id);
+    setOpen(id); setDraft(null);
     history.replaceState(null, '', '/orchestration' + (id ? '?goal=' + encodeURIComponent(id) : ''));
-    if (id) setTimeout(() => document.getElementById('or-goal')?.scrollIntoView({block: 'start', behavior: 'smooth'}), 60);
+    scrollTo({top: 0});
   }
+  const build = from => { show(''); setDraft({goal: from?.goal || '', steps: (from?.steps || []).filter(s => !s.added).map((s, i) => ({key: 'copy' + i, id: null, title: s.title, instruction: s.instruction, uses: s.uses, together: s.together}))}); };
   async function resumeAll() {
     try { await api(tenant, '/control/resume', 'POST'); setNote('Agents are on again.'); reload(); } catch (e) { setNote(e.message); }
   }
   const current = data?.missions.find(m => m.id === open);
+  const shared = {tenant, team, teamError, canManage: Boolean(data?.can_manage), onClose: () => show(''), onCopy: build};
+  const finished = data ? data.missions.filter(m => m.finished_at > Date.now() - 86400000 && ['done', 'scheduled'].includes(m.status))
+    .map(m => ({id: m.id, who: 'Goal', title: m.title, part_of: `${m.done} of ${plural(m.total, 'step')}`, link: '/orchestration?goal=' + m.id, at: m.finished_at})) : [];
   return <div className="ax-page">
-    <PageHeader eyebrow="Work" title="Orchestration">
-      Every agent at work in one place: what it does now, what comes next and what needs you. Give a goal, and change the plan whenever you want.
-    </PageHeader>
+    {!open && !draft && <PageHeader title="Orchestration">Say what you want done. Aadhi picks the agents and shows you every step, and you can change the plan at any time.</PageHeader>}
     {error && <p className="erp-error" role="alert">{error}</p>}
     {note && <p className="ax-note" role="status">{note}</p>}
     {data?.stopped && <p className="erp-error" role="alert">All agents are stopped for your organization. {data.can_manage ? <button type="button" className="ax-link" onClick={resumeAll}>Turn agents back on</button> : 'Ask an owner or admin to turn them back on.'}</p>}
-    {!data && !error && <p className="erp-muted" role="status">Looking at what your agents are doing…</p>}
-    {data && <div className="or-board">
-      <Column title="Needs you" tone="warn" items={data.needs_you} empty="Nothing is waiting for you." onOpen={show} />
-      <Column title="Doing now" tone="info" items={data.now} empty="No agent is working right now." onOpen={show} />
-      <Column title="Up next" items={data.next} empty="Nothing is planned." onOpen={show} />
-      <Column title="Done, last 24 hours" tone="good" onOpen={show} empty="Nothing yet." items={[...data.missions.filter(m => m.finished_at > Date.now() - 86400000 && ['done', 'scheduled'].includes(m.status))
-        .map(m => ({id: m.id, who: 'Goal', title: m.title, part_of: `${m.done} of ${plural(m.total, 'step')}`, link: '/orchestration?goal=' + m.id, at: m.finished_at})), ...data.done]} />
-    </div>}
-    {open && <Goal key={open} id={open} tenant={tenant} canManage={Boolean(data?.can_manage)} version={current ? current.updated_at + current.status + current.thinking + current.steps.map(s => s.status).join() : ''} onChanged={reload} onClose={() => show('')} />}
-    <NewGoal tenant={tenant} onCreated={g => { reload(); show(g.id); }} />
-    {data && <section className="ax-panel"><div className="ax-panel-head"><h2>Goals</h2></div>
-      {!data.missions.length && <Empty title="No goals yet">Give the first one above. You see each step here while the agents work.</Empty>}
-      <ul className="ax-list">{data.missions.map(m => <li key={m.id} className="ax-history">
-        <span><strong>{m.title}</strong><small>{m.total ? `${m.done} of ${plural(m.total, 'step')} done` : 'Planning'}{m.repeats ? ' · ' + m.repeats : ''} · {when(m.updated_at)}</small></span>
-        <span className="ax-row"><Pill of={GOAL} value={m.status} /><button type="button" className="ax-link" aria-label={`Open ${m.title}`} onClick={() => show(m.id)}>Open</button></span></li>)}</ul></section>}
-    {data && <section className="ax-panel"><div className="ax-panel-head"><h2>Helpers outside Aadhi</h2>
-      <p>{data.helpers.length ? `The coordinator can also use ${data.helpers.join(', ')}.` : 'The coordinator can also hand steps to your own workflows and agents, once you connect them.'} They wait for your approval, like every other change.</p></div>
-      <div className="ax-row ax-start"><a className="ax-button" data-page href="/integrations?connect=rest_n8n">Connect an n8n workflow</a><a className="ax-button" data-page href="/integrations?connect=rest_hermes">Connect Hermes</a><a className="ax-button" data-page href="/integrations?connect=rest_openclaw">Connect OpenClaw</a></div></section>}
+    {open && <Goal key={open} id={open} {...shared} version={current ? current.updated_at + current.status + current.thinking + current.steps.map(s => s.status).join() : ''} onChanged={reload} />}
+    {draft && <Studio key={draft.goal + draft.steps.length} goal={null} start={draft} {...shared} onChanged={g => { reload(); show(g.id); }} />}
+    {!open && !draft && <>
+      <NewGoal tenant={tenant} onCreated={g => { reload(); show(g.id); }} onBuild={() => build(null)} />
+      <div className="st-tabs" role="group" aria-label="Show">
+        <button type="button" aria-pressed={view === 'goals'} onClick={() => setView('goals')}>My goals</button>
+        <button type="button" aria-pressed={view === 'work'} onClick={() => setView('work')}>What every agent does{data?.needs_you.length ? ` (${data.needs_you.length} need you)` : ''}</button></div>
+      {!data && !error && <p className="erp-muted" role="status">Looking at what your agents are doing…</p>}
+      {data && view === 'goals' && (data.missions.length ? <ul className="st-cards">{data.missions.map(m => <GoalCard key={m.id} m={m} onOpen={() => show(m.id)} />)}</ul>
+        : <p className="erp-muted">Your goals appear here, each with its steps.</p>)}
+      {data && view === 'work' && <div className="or-board">
+        <Column title="Needs you" tone="warn" items={data.needs_you} empty="Nothing is waiting for you." onOpen={show} />
+        <Column title="Doing now" tone="info" items={data.now} empty="No agent is working right now." onOpen={show} />
+        <Column title="Up next" items={data.next} empty="Nothing is planned." onOpen={show} />
+        <Column title="Done, last 24 hours" tone="good" onOpen={show} empty="Nothing yet." items={[...finished, ...data.done]} />
+      </div>}
+    </>}
   </div>;
 }

@@ -1,5 +1,6 @@
 """Goals: planned by the coordinator, done by the right agents, changed when something fails, and never past the person."""
 import json
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -154,6 +155,31 @@ class GoalTests(WorkTests):
         done = self.go(goal, until=("done",))
         self.assertEqual([(s["title"], s["status"]) for s in done["steps"]], [("Which shelf?", "skipped"), ("Only this", "done")])
         self.assertIn("Forget the shelf", self.wrote[-1])
+
+    def test_the_plan_can_be_looked_at_before_it_starts(self):
+        self.brain.plan = [{"title": "Write", "use": "Reporting Agent", "instruction": "Write a report"}]
+        held = self.go(self.give(hold=True))
+        self.assertEqual((held["status"], held["round"], [s["status"] for s in held["steps"]], self.wrote), ("paused", 1, ["waiting"], []))
+        self.brain.replan = [{"title": "Write less", "use": "Reporting Agent", "instruction": "Write one line"}]
+        self.call("POST", f"/goals/{held['id']}/messages", {"text": "Only one line please"})
+        for _ in range(100):  # the change is planned in the background
+            held = self.call("GET", f"/goals/{held['id']}")
+            if held["status"] == "paused":
+                break
+            threading.Event().wait(0.02)
+        self.assertEqual((held["status"], [s["title"] for s in held["steps"]], self.wrote), ("paused", ["Write less"], []))
+        self.assertEqual(self.go(self.call("POST", f"/goals/{held['id']}/resume"))["status"], "done")
+
+    def test_a_plan_made_by_the_person_runs_as_it_is(self):
+        expert = next(o["ref"] for o in self.call("GET", "/orchestration/team") if o["name"] == "Reporting Agent")
+        steps = [{"instruction": "Write a report", "uses": expert}, {"title": "In short", "instruction": "Write one line", "uses": expert, "together": True}]
+        made = self.call("POST", "/goals", {"steps": steps})
+        self.assertEqual((made["title"], [s["together"] for s in made["steps"]]), ("Write a report, then In short", [False, True]))
+        self.assertEqual((self.go(made)["status"], len(self.wrote)), ("done", 2))
+        held = self.call("POST", "/goals", {"goal": "Our weekly report", "steps": steps, "hold": True})
+        self.assertEqual(self.go(held)["status"], "paused")
+        self.call("POST", "/goals", {"steps": [{"instruction": "Write", "uses": "expert:none"}]}, 422)
+        self.call("POST", "/goals", {"goal": "short"}, 422)
 
     def test_pause_resume_stop_and_repeat(self):
         self.brain.plan = [{"title": "Report", "use": "Reporting Agent", "instruction": "Write a report"}]

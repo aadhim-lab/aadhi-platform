@@ -66,7 +66,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
 
         # Registration signs in and opens the dashboard.
         expect(page).to_have_url(re.compile(r"/app$"))
-        expect(page.get_by_role("heading", name="Your agents at a glance")).to_be_visible()
+        expect(page.get_by_role("heading", name="What do you want to get done?")).to_be_visible()
         expect(page.get_by_role("heading", name="Get started")).to_be_visible()
         nav = page.get_by_role("navigation", name="Workspace", exact=True)
         expect(nav.get_by_role("link", name="AI Browser")).to_have_count(0)
@@ -181,7 +181,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         self.assertTrue(page.evaluate(NO_OVERFLOW))
 
         # The dashboard reflects the work.
-        self.open_page(page, nav, "Dashboard")
+        self.open_page(page, nav, "Home")
         expect(page.locator("#dashboard-page")).to_contain_text("Customer ERP")
 
         # Dark mode keeps the layout.
@@ -208,7 +208,11 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         # Phones show the full navigation in the slide-in menu.
         if page.locator("#menu-toggle").is_visible():
             page.locator("#menu-toggle").click()
-        nav.get_by_role("link", name=name, exact=True).click()
+        expect(nav.get_by_role("link", name="Home", exact=True)).to_be_visible()
+        link, more = nav.get_by_role("link", name=name, exact=True), nav.get_by_role("button", name="More")
+        if not link.is_visible() and more.is_visible():
+            more.click()
+        link.click()
 
     def verify_member_permissions(self, page, account, email, password):
         tenant, user = account["tenant_id"], account["user_id"]

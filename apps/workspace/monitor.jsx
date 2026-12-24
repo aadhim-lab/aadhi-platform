@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {Empty, JsonView, PageHeader, Status, StepTrack, Tile, api, session, toMs, useRoute, useSession, useTenantData, when, workTitle} from './ui.jsx';
 
-const FILTERS = [['', 'All'], ['running', 'Running'], ['queued', 'Queued'], ['needs_approval', 'Needs approval'], ['succeeded', 'Succeeded'], ['failed', 'Failed'], ['cancelled', 'Cancelled']];
+const FILTERS = [['', 'All'], ['running', 'Running'], ['needs_approval', 'Needs approval'], ['succeeded', 'Succeeded'], ['failed', 'Failed']];
 const KINDS = [['', 'All agents'], ['run', 'Tasks'], ['action', 'Connected systems'], ['build', 'App Builder'], ['agent_run', 'Agents you built']];
 
 function duration(item) {
@@ -76,7 +76,7 @@ export function Monitor() {
   }
 
   return <div className="ax-page">
-    <PageHeader eyebrow="Work" title="Activity" actions={<>
+    <PageHeader title="Activity" actions={<>
       <button type="button" onClick={reload}>Refresh</button>
       {canControl && data && (data.automation_stopped
         ? <button type="button" className="ax-primary" onClick={() => control('resume')}>Turn agents back on</button>
@@ -96,11 +96,11 @@ export function Monitor() {
       <div className="ax-filters">
         <label className="ax-search"><span className="visually-hidden">Find a run</span><input type="search" placeholder="Search by task, agent or system" value={query} onChange={e => setQuery(e.target.value)} /></label>
         <div className="mk-chips" role="group" aria-label="Status">{FILTERS.map(([k, l]) => <button key={k || 'all'} type="button" aria-pressed={status === k} onClick={() => setStatus(k)}>{l}</button>)}</div>
-        <div className="mk-chips" role="group" aria-label="Kind">{KINDS.map(([k, l]) => <button key={k || 'all'} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}</div>
+        <label className="ax-kind-filter"><span className="visually-hidden">Kind of work</span><select value={kind} onChange={e => setKind(e.target.value)}>{KINDS.map(([k, l]) => <option key={k || 'all'} value={k}>{l}</option>)}</select></label>
       </div>
       {!data && !error && <p className="erp-muted">Loading activity…</p>}
       {data && !items.length && (data.items.length ? <Empty title="Nothing matches" action={<button type="button" onClick={() => { setStatus(''); setKind(''); setQuery(''); }}>Show everything</button>}>Try another search or filter.</Empty>
-        : <Empty title="Nothing has run yet" action={<a className="ax-link" href="/tasks" data-page>Give an agent a task</a>}>When an agent works, you can follow each step here.</Empty>)}
+        : <Empty title="Nothing has run yet" action={<a className="ax-link" href="/actions" data-page>Give an agent work</a>}>When an agent works, you can follow each step here.</Empty>)}
       <ul className="ax-list ax-runs">
         {items.map(item => <li key={item.kind + item.id} data-open={open === item.kind + item.id}>
           <button type="button" className="ax-run-row" aria-expanded={open === item.kind + item.id} onClick={() => setOpen(open === item.kind + item.id ? '' : item.kind + item.id)}>

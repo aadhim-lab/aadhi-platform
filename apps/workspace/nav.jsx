@@ -30,33 +30,39 @@ export function Icon({name, className}) {
   </svg>;
 }
 
+// Path, name, icon, page, only when signed in, only when signed out, only for operators.
+// The groups on top are what people use every day. The rest waits under "More", which stays closed until it is needed.
 export const navigationGroups = [
-  ['Home', [
-    ['/app', 'Dashboard', 'home', '/app', true],
+  ['', [
+    ['/app', 'Home', 'home', '/app', true],
     ['/overview', 'Welcome', 'workspace', '/overview', false, true],
     ['/workspace', 'Sign in', 'user', '/workspace', false, true],
   ]],
   ['Work', [
     ['/actions', 'Give an agent work', 'spark', '/actions', true],
     ['/orchestration', 'Orchestration', 'flow', '/orchestration', true],
-    ['/tasks', 'Tasks & schedules', 'schedule', '/tasks', true],
     ['/control-tower', 'Approvals', 'check', '/workspace', true],
     ['/runs', 'Activity', 'runs', '/runs', true],
   ]],
   ['Build', [
-    ['/builder', 'App Builder', 'factory', '/builder', true],
-    ['/factory', 'My apps', 'workspace', '/applications', true],
     ['/agent-builder', 'Agent Builder', 'agent', '/agent-builder', true],
     ['/my-agents', 'My agents', 'agents', '/my-agents', true],
+    ['/builder', 'App Builder', 'factory', '/builder', true],
+    ['/factory', 'My apps', 'workspace', '/applications', true],
   ]],
-  ['Agents', [
-    ['/erp', 'ERP Agent', 'erp', '/erp', true],
+  ['Set up', [
+    ['/integrations', 'Connect your systems', 'plug', '/integrations', true],
+  ]],
+];
+export const moreNavigation = [
+  ['More agents', [
     ['/agents', 'Agent library', 'agents'],
     ['/marketplace', 'Marketplace', 'shop', '/marketplace', true],
+    ['/erp', 'ERP Agent', 'erp', '/erp', true],
     ['/agent-tower', 'Agent Tower', 'tower', '/agent-tower', true],
+    ['/tasks', 'Tasks & schedules', 'schedule', '/tasks', true],
   ]],
   ['Settings', [
-    ['/integrations', 'Connect your systems', 'plug', '/integrations', true],
     ['/settings', 'Team', 'team', '/team', true],
     ['/billing', 'Plan & billing', 'shop', '/billing', true],
     ['/ai-hub', 'AI models', 'hub', '/ai-hub', true],

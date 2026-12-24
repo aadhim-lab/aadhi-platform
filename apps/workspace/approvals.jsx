@@ -92,7 +92,7 @@ export function ControlTowerApprovals() {
   const [version, setVersion] = useState(0);
   if (!ready) return null;
   return <section className="ax-panel ax-ct-approvals" aria-labelledby="ct-approvals">
-    <div className="ax-panel-head"><p className="ax-eyebrow">Control Tower</p><h1 id="ct-approvals">Approvals</h1>
+    <div className="ax-panel-head"><h1 id="ct-approvals">Approvals</h1>
       <p>Everything your agents want to do that needs a yes from you. Open an item to check it, then approve or reject it. Nothing happens until you do.</p></div>
     <ApprovalsInbox onChange={() => setVersion(v => v + 1)} />
     <AlwaysAllowed version={version} />
