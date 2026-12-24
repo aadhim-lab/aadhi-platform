@@ -220,7 +220,7 @@ class WorkTests(unittest.TestCase):
         self.assertEqual(self.work(item)["posted"], 2)
 
     def test_a_form_that_saves_nothing_is_never_a_success(self):
-        for mode, expected in (("ignored", "not in the first"), ("invalid", "already been taken")):
+        for mode, expected in (("ignored", "shows no records either"), ("invalid", "already been taken")):
             FakeApp.mode = mode
             item = self.batch(8)
             self.approve(item)
