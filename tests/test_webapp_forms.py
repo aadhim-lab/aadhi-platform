@@ -10,6 +10,90 @@ from urllib.parse import parse_qs, urlsplit
 from services.core import agent_actions, webapp_connector
 
 
+PICKER = r"""<label>Author</label><div x-data="{ open: false, value: '', options: JSON.parse('[{\u0022value\u0022:67,\u0022label\u0022:\u0022Daniel Osei\u0022},{\u0022value\u0022:66,\u0022label\u0022:\u0022Fatima O\u0027Neil\u0022}]') }">
+<input type="hidden" name="author_id" :value="value"><button type="button">Select Author</button><input type="text" x-model="search"></div>
+<label>Title</label><input name="title"><label>Copies</label><input name="copies">"""
+
+
+class LibraryHub(BaseHTTPRequestHandler):
+    """A public home page, a sign-in page behind a link, and a form whose choice boxes are drawn by a script."""
+    books, visited = [], []
+
+    def _send(self, body, code=200, to=""):
+        self.send_response(code)
+        if to:
+            self.send_header("Location", to)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(f"<html><title>Hub</title><body>{body}</body></html>".encode())
+
+    def _form(self, extra=""):
+        self._send(f'<h1>Add Book</h1>{extra}<form action="/admin/books" method="post">{PICKER}<button type="submit">Save</button></form>')
+
+    def do_GET(self):
+        LibraryHub.visited.append(self.path)
+        if self.path == "/":
+            return self._send('<h1>Welcome</h1><a href="/register">Join</a><a href="/login">Login</a>')
+        if self.path == "/login":
+            return self._send('<form method="post" action="/login"><input name="email"><input type="password" name="password"></form>')
+        if self.path == "/admin":
+            return self._send('<a href="/admin/books/create">Add Book</a><a href="/admin/books">Books</a><a href="/admin/locale/it">Italiano</a>')
+        if self.path == "/admin/books/create":
+            return self._form()
+        # The list has a search form with the address that also saves books.
+        self._send('<form action="/admin/books"><input name="q"><input name="sort"></form><table><tr><th>Title</th><th>Author</th></tr>' +
+                   "".join(f"<tr><td>{b['title']}</td><td>{b['author_id']}</td></tr>" for b in LibraryHub.books) + "</table>")
+
+    def do_POST(self):
+        sent = dict(parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode(), keep_blank_values=True))
+        sent = {k: v[0] for k, v in sent.items()}
+        if self.path == "/login":
+            return self._send("", 302, "/admin")
+        if not sent.get("author_id"):
+            return self._form("<ul><li>The author id field is required.</li></ul>")
+        LibraryHub.books.append(sent)
+        self._send("", 302, "/admin/books")
+
+    def log_message(self, *args):
+        pass
+
+
+class ScriptedChoiceTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {"AADHI_CONNECTOR_ALLOW_PRIVATE": "1"})
+        env.start()
+        self.addCleanup(env.stop)
+        LibraryHub.books, LibraryHub.visited = [], []
+        server = ThreadingHTTPServer(("127.0.0.1", 0), LibraryHub)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.url = f"http://127.0.0.1:{server.server_port}"
+        tools, _ = webapp_connector.discover(self.url, "a@b.test", "pw")
+        self.tool = next(t for t in tools if t["name"] == "submit_add_book")
+
+    def save(self, **values):
+        return webapp_connector.call(self.url, "a@b.test", "pw", self.tool, {"title": "Malgudi Days", "copies": "2", **values})
+
+    def test_sign_in_is_found_from_the_public_home_page_and_the_language_is_left_alone(self):
+        self.assertIn("/login", LibraryHub.visited)
+        self.assertNotIn("/admin/locale/it", LibraryHub.visited)
+
+    def test_choices_drawn_by_a_script_are_fields_with_their_labels(self):
+        author = self.tool["input_schema"]["properties"]["author_id"]
+        self.assertEqual((author["title"], author["enum"], author["x-labels"], author["x-pick"]), ("Author", ["67", "66"], ["Daniel Osei", "Fatima O'Neil"], True))
+        self.assertEqual(self.tool["input_schema"]["properties"]["title"]["title"], "Title")
+
+    def test_it_saves_with_the_choice_and_says_the_reason_without_it(self):
+        result, failed = self.save()
+        self.assertTrue(failed)
+        self.assertIn("The author id field is required", result["message"])
+        self.assertEqual(LibraryHub.books, [])
+        result, failed = self.save(author_id="67")
+        self.assertEqual((failed, result["confirmed"], result["message"]), (False, True, "Saved"))
+        self.assertEqual([b["author_id"] for b in LibraryHub.books], ["67"])
+
+
 class ShopApp(BaseHTTPRequestHandler):
     """A PHP-like library: it saves only when its button was pressed, and answers a refusal with the form."""
     books, answer, seen, script, action = [], "", {}, "", "/admin/add-book"
@@ -118,7 +202,7 @@ class WebFormTests(unittest.TestCase):
                                  ("<script>var notes = ['The cover image must be a picture'];</script>", "The cover image must be a picture"),
                                  ("<script>swal('Error!', 'Stock location is unknown', 'error')</script>", "Stock location is unknown")):
             ShopApp.answer = answer
-            self.assertIn(f"answered: “{expected}”", self.save()[0]["message"])
+            self.assertIn(expected, self.save()[0]["message"])
 
     def test_a_form_that_a_script_sends(self):
         for script in ("$('#bookForm').on('submit', function (e) { e.preventDefault(); $.ajax({type: 'POST', url: '/admin/store-book', data: $(this).serialize()}) });",

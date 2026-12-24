@@ -258,13 +258,19 @@ def _required_default(name, spec, index):
     return key.replace("_", " ").strip().title() + f" {index + 1}"
 
 
-def _fallback(fields, count, seed, required=()):
+BUSINESS = re.compile(r"customer|supplier|vendor|lead|compan|client|account|dealer|distributor|partner", re.I)
+
+
+def _fallback(fields, count, seed, required=(), title=""):
+    noun = re.sub(r"^(?:add|create|new)\s+|s$", "", title.strip().lower())
     rnd = random.Random(seed)
     text = str(seed).lower()
     place = next((c for c in CITIES if c[0].lower() in text), None) or next((c for c in CITIES if c[1].lower() in text), None)
     rows = []
     for i in range(count):
         row = {name: _fallback_value(name, spec, i, rnd, place) for name, spec in fields.items()}
+        if noun and "name" in row and "enum" not in fields["name"] and not BUSINESS.search(title):
+            row["name"] = f"Sample {noun} {i + 1}"  # a book is not called like a company
         for name in required:
             if not row.get(name) and name in fields:
                 row[name] = _required_default(name, fields[name], i)
@@ -292,7 +298,7 @@ def _stated(value, name, spec, instruction):
     choices = [text]
     if "enum" in spec:
         from .bulk_import import labels
-        choices = [label for label, option in labels(spec).items() if option == text]
+        choices = [label for label, option in labels(spec).items() if option == text] or [text]
     return any(words and words <= said for words in (set(re.findall(r"\w+", c.lower())) for c in choices))
 
 
@@ -323,7 +329,8 @@ def _generate(agent, instruction, fields, required, count, model_call=None, inve
     from .ai_plans import model_for
     premium = model_for(None)
     call = model_call or (lambda messages: generate(messages, premium, timeout=240, json_output=True, max_tokens=8000))
-    described = {name: {k: v for k, v in spec.items() if k in ("title", "description", "enum")} for name, spec in fields.items()}
+    described = {name: {**{k: v for k, v in spec.items() if k in ("title", "description")}, **({"options": (spec.get("x-labels") or spec["enum"])[:200]} if "enum" in spec else {})}
+                 for name, spec in fields.items()}
     system = (f"You are {AGENTS.get(agent, {}).get('role', 'a business operations agent')} preparing records to be posted into the "
               "customer's own business system. Return only a JSON object {\"records\": [...]}. Each record is an object whose keys are "
               "taken only from the field list given; keep values short, never invent fields, and use only the listed option values for "
@@ -356,7 +363,13 @@ def _completed(record, fields):
     """A made-up record with a choice in every list, so that the application has no reason to refuse it."""
     if not isinstance(record, dict):
         return record
-    return {**{name: options[0] for name, spec in fields.items() for options in [[o for o in spec.get("enum", []) if o]] if options}, **{k: v for k, v in record.items() if v not in (None, "")}}
+    done = {k: v for k, v in record.items() if v not in (None, "")}
+    for name, spec in fields.items():
+        options = [o for o in spec.get("enum", []) if o]
+        known = {str(x).strip().lower() for x in [*options, *spec.get("x-labels", [])]}
+        if options and str(done.get(name, "")).strip().lower() not in known:
+            done[name] = options[0]
+    return done
 
 
 def _clean(records, fields, required):
@@ -619,11 +632,11 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
     supplied, note = body.get("records"), None
     invent = False
     if isinstance(supplied, list) and supplied:
-        records, generated_by = _clean(supplied[:MAX_IMPORT], fields, required), "provided"
+        records, generated_by, incomplete = _clean(supplied[:MAX_IMPORT], fields, required), "provided", False
         if len(records) < len(supplied):
             note = f"{len(supplied) - len(records)} of {len(supplied)} rows were left out because required details are missing."
     else:
-        generated_by, records, unavailable = "model", [], False
+        generated_by, records, unavailable, incomplete = "model", [], False, False
         asked_in = body.get("_said") or instruction  # in a goal, only the person's own words decide this, not what earlier steps found
         invent = _wants_examples(asked_in, target)
         if not invent:
@@ -631,7 +644,11 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
                 raw = _only_stated(_generate(agent, instruction, fields, required, MAX_RECORDS, model_call), fields, instruction)
                 clean = _clean(raw, fields, required)
                 records = _distinct(clean)
-                if records and len(clean) < len(raw):
+                started = [] if body.get("_exact") or target.get("sample") else _distinct([r for r in _clean(raw, fields, []) if any(re.search(r"[^\W\d_]{2}", str(v)) for v in r.values())])
+                if len(started) > len(records):
+                    # Keep what the person wrote and ask for the rest where they check it, instead of sending them back.
+                    records, incomplete = started, True
+                elif records and len(clean) < len(raw):
                     note = f"{len(raw) - len(clean)} left out because details are missing. Needed for each: {_needed(target)}."
                 elif len(records) < len(clean):
                     note = f"{len(clean) - len(records)} left out because they were the same as another record."
@@ -649,7 +666,7 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
                 _log.info("Model unavailable for agent action", exc_info=True)
             if len(records) < count:
                 generated_by = "rules" if not records else "model"
-                records += _clean(_fallback(fields, count - len(records), seed=instruction, required=required), fields, required)
+                records += _clean(_fallback(fields, count - len(records), seed=instruction, required=required, title=target["title"]), fields, required)
         if not records and not invent:
             raise ValueError(("The AI is busy, so your text could not be read just now. Try again in a minute, or" if unavailable else
                               f"Nothing was prepared, because the details are not in your request and Aadhi does not make them up. "
@@ -657,13 +674,13 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
     if not records:
         raise ValueError("The agent could not prepare records for this form")
     return store_write(uid, tenant, agent, instruction, target, records, generated_by, note=note,
-                       invented=invent and not target.get("sample"))
+                       invented=invent and not target.get("sample"), incomplete=incomplete)
 
 
-def store_write(uid, tenant, agent, instruction, target, records, generated_by, *, note=None, invented=False):
+def store_write(uid, tenant, agent, instruction, target, records, generated_by, *, note=None, invented=False, incomplete=False):
     """Keep a batch: it starts now when this work is always allowed here, otherwise it waits for approval."""
     limit = STANDING_LIMIT if generated_by == "provided" else STANDING_OWN  # what an agent worked out itself is checked sooner
-    allowed = None if invented or len(records) > limit else standing_for(tenant, target["connector_id"], target["tool"], target["title"])
+    allowed = None if invented or incomplete or len(records) > limit else standing_for(tenant, target["connector_id"], target["tool"], target["title"])
     name = AGENTS.get(agent, {}).get("name", "Agent")
     count = f"{len(records)} record{'s' if len(records) != 1 else ''}"
     return _store(uid, tenant, agent, instruction, target, records, "queued" if allowed else "awaiting_approval", generated_by, kind="write",
@@ -941,6 +958,13 @@ def update_records(uid, tenant, aid, records):
 
 def decide(uid, tenant, aid, approve, always=False):
     """Approve or reject a batch. With always, the same work in the same system no longer asks."""
+    if approve:
+        item = get(uid, tenant, aid)
+        target = next((t for t in targets(uid, tenant) if t["connector_id"] == item["connector_id"] and t["tool"] == item["tool"]), None) if item["kind"] == "write" else None
+        missing = [n for n in (target or {}).get("required") or [] if any(not str(r.get(n) or "").strip() for r in item["records"])]
+        if missing:
+            from .bulk_import import label_of
+            raise ValueError(f"Open this work and fill in {', '.join(label_of(n, target['fields'].get(n, {})) for n in missing)} first. The application needs it.")
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         if require_membership(db, uid, tenant) not in ("owner", "admin"):

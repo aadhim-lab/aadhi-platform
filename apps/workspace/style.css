@@ -1108,6 +1108,9 @@ button:hover:not(:disabled){border-color:var(--gold)}
 .ax-path li{counter-increment:how;display:flex;align-items:center;gap:8px}
 .ax-path li::before{content:counter(how);width:24px;height:24px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);font-size:12px;font-weight:800;flex:none}
 .ax-path li[data-state=done]::before{content:"✓"}.ax-path li[data-state=now]{color:var(--ink);font-weight:700}.ax-path li[data-state=now]::before{background:var(--gold);color:var(--gold-ink);border-color:transparent}
+.ax-pick-all{margin:0;font-size:13px;font-weight:700}
+.ax-records select{min-width:150px}.ax-record-cards{list-style:none;margin:0;padding:0;display:grid;gap:14px}.ax-record-cards>li{border:1px solid var(--line);border-radius:14px;padding:16px}.ax-record-cards .ax-row{justify-content:space-between;margin-bottom:12px}
+.ax-record-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:12px 16px}.ax-record-fields label{display:grid;gap:4px;margin:0;font-size:13px;font-weight:600;align-content:start}.ax-record-fields :is(input,select){width:100%;min-width:0}
 .int-give{background:var(--gold);color:var(--gold-ink)}.int-manage>summary{cursor:pointer;color:var(--muted);font-size:14px}.int-manage[open]>summary{margin-bottom:10px}.ax-kind-filter{margin:0}
 .ax-ask-box>span{font-size:20px;font-weight:700}.ax-switch{justify-self:start;text-align:left}.ax-more>summary{cursor:pointer;color:var(--muted);font-size:14px}.ax-more[open]>summary{margin-bottom:10px}.ax-more{display:block}
 .ax-records td input{min-width:120px;padding:6px 8px}

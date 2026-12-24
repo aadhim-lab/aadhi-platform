@@ -29,7 +29,7 @@ from . import connector_http
 MAX_PAGES = 30
 MAX_FORMS = 25
 MAX_FIELDS = 60
-SKIP_LINK = re.compile(r"logout|log-out|signout|sign-out|delete|remove|backup|restore|import|export|download|print|reset|password|language|setting|role|permission|user_?list|add_user|addon|module|\.(?:css|js|png|jpe?g|gif|svg|ico|pdf|zip)(?:$|\?)", re.I)
+SKIP_LINK = re.compile(r"logout|log-out|signout|sign-out|delete|remove|backup|restore|import|export|download|print|reset|password|language|locale|/lang(?:/|$)|setting|role|permission|user_?list|add_user|addon|module|\.(?:css|js|png|jpe?g|gif|svg|ico|pdf|zip)(?:$|\?)", re.I)
 LIST_LINK = re.compile(r"(?:^|[/_\-?=])(?:list|lists|manage|all|index|view|report|records|directory|ledger)(?:[/_\-?=]|$)|_list$|list_", re.I)
 LIST_TEXT = re.compile(r"\b(list|manage|all|view|report|directory|ledger)\b", re.I)
 MAX_LISTS = 15
@@ -82,6 +82,49 @@ def wait_text(seconds):
 
 # ---------------------------------------------------------------- HTML parsing
 
+# Choice boxes that a script draws (Alpine, Vue, Livewire and similar): the choices are data in an attribute around a hidden field.
+PICKER_ATTRIBUTES = ("x-data", "data-options", "data-items", "data-choices", ":options", "v-bind:options", "options")
+BOUND = (":value", "x-bind:value", "v-bind:value", "x-model", "v-model", "wire:model", "wire:model.live", "wire:model.defer", "x-ref")
+
+
+def _picker(text):
+    """{"options", "value"} of a scripted choice box, or None when the text holds no list of choices."""
+    sources = [text]
+    for quoted in re.findall(r"JSON\.parse\(\s*'((?:[^'\\]|\\.)*)'", text)[:10]:
+        try:
+            sources.insert(0, json.loads('"' + quoted.replace("\\'", "'").replace('"', '\\"') + '"'))
+        except ValueError:
+            continue
+    for source in sources:
+        for start in [m.start() for m in re.finditer(r"\[\s*\{|\{\s*\"", source)][:10]:
+            try:
+                found, _ = json.JSONDecoder().raw_decode(source[start:])
+            except ValueError:
+                continue
+            options = _choices(found)
+            if options:
+                chosen = re.search(r"\bvalue\s*:\s*[\"']([^\"']+)[\"']", text)
+                return {"options": options, "value": chosen.group(1) if chosen and any(o["value"] == chosen.group(1) for o in options) else ""}
+    return None
+
+
+def _choices(found):
+    if isinstance(found, dict):
+        pairs = [(k, v) for k, v in found.items() if isinstance(v, str)]
+        pairs = pairs if len(pairs) == len(found) else []
+    else:
+        pairs = []
+        for item in found if isinstance(found, list) else []:
+            if not isinstance(item, dict):
+                return []
+            value = next((item[k] for k in ("value", "id", "key", "code") if item.get(k) not in (None, "")), None)
+            label = next((item[k] for k in ("label", "text", "name", "title") if item.get(k)), None)
+            if value is None or isinstance(value, (dict, list)) or not isinstance(label, str):
+                continue
+            pairs.append((value, label))
+    return [{"value": str(v), "label": " ".join(label.split())[:80], "selected": False} for v, label in pairs[:500]]
+
+
 class _FormParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -94,6 +137,7 @@ class _FormParser(HTMLParser):
         self._label_for = None
         self._label_text = []
         self._label_box = None  # the radio button written inside its own label
+        self._picker = None  # a choice box drawn by a script: its choices, until its hidden field takes them
         self._near = ""  # a label without "for" belongs to the next field
         self.starred = set()  # labels that end with "*"
         self._button = None
@@ -103,10 +147,14 @@ class _FormParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = {k: (v or "") for k, v in attrs}
+        if self._form is not None:
+            for name in PICKER_ATTRIBUTES:
+                if a.get(name):
+                    self._picker = _picker(a[name]) or self._picker
         if tag == "form":
             self._form = {"action": a.get("action", ""), "method": (a.get("method") or "get").lower(), "enctype": a.get("enctype", "").lower(),
                           "id": a.get("id", ""), "classes": a.get("class", "").split(), "fields": [], "files": [], "buttons": [], "has_password": False}
-            self._near = ""
+            self._near, self._picker = "", None
         elif "disabled" in a and tag in ("input", "select", "textarea", "button"):
             return  # a browser does not send these
         elif tag == "input" and self._form is not None and (a.get("type") or "text").lower() in ("submit", "image"):
@@ -128,6 +176,12 @@ class _FormParser(HTMLParser):
                 return
             if kind == "checkbox" and "checked" not in a:
                 self._form["fields"].append({"name": a["name"], "type": kind, "value": a.get("value", "on"), "id": a.get("id", ""), "unchecked": True})
+                return
+            if kind == "hidden" and not a.get("value") and any(k in BOUND for k in a):
+                # The page's script writes the person's choice in this field.
+                picker, self._picker = self._picker or {"options": [], "value": ""}, None
+                self._form["fields"].append({"name": a["name"], "type": "select", "value": picker["value"], "id": a.get("id", ""), "required": False,
+                                             "options": picker["options"], "picker": True, "near": self._take_near()})
                 return
             self._form["fields"].append({"name": a["name"], "type": kind, "value": a.get("value", "on" if kind == "checkbox" else ""), "id": a.get("id", ""),
                                          "required": "required" in a, "placeholder": a.get("placeholder", ""),
@@ -427,6 +481,7 @@ class Session:
     def send(self, method, url, data=None, *, ajax=False, follow=True, referer=None, files=None):
         url = self._absolute(url)
         redirects = waits = 0
+        self.moved = False  # whether the application answered by sending the browser to another page
         while redirects < 6:
             headers = {"Accept": "text/html,application/json;q=0.9,*/*;q=0.8",
                        "User-Agent": "Mozilla/5.0 (compatible; AADHI-Agent/1.0; +https://aadhi.io)"}
@@ -468,6 +523,7 @@ class Session:
                 continue
             if follow and status in (301, 302, 303, 307, 308) and response_headers.get("location"):
                 redirects += 1
+                self.moved = True
                 url = self._absolute(response_headers["location"])
                 if status in (301, 302, 303):
                     method, data = "GET", None
@@ -514,14 +570,43 @@ def _multipart(data, files):
     return body + f"--{boundary}--\r\n".encode(), "multipart/form-data; boundary=" + boundary
 
 
+def _sign_in_links(session, page, page_url):
+    """Links on a public page that lead to its sign-in page, staff pages first, at most four."""
+    found = []
+    for link in page.links:
+        href = link["href"].strip()
+        if not (SIGN_IN_TEXT.search(link["text"]) or SIGN_IN_PATH.search(urlsplit(href).path)):
+            continue
+        try:
+            url = session._absolute(urljoin(page_url, href))
+        except WebAppError:
+            continue
+        if url not in found:
+            found.append(url)
+    found.sort(key=lambda url: 0 if re.search(r"admin|staff", url, re.I) else 1)
+    return found[:4]
+
+
+SIGN_IN_TEXT = re.compile(r"\b(log ?in|sign ?in)\b", re.I)
+SIGN_IN_PATH = re.compile(r"(?:^|/)(?:log-?in|sign-?in)(?:[/.]|$)", re.I)
+
+
 def login(session, username, password, login_path=""):
     """Find the sign-in form (a form with a password box) and submit it."""
     status, url, _, html = session.send("GET", login_path or session.base)
     page = parse(html)
     form = next((f for f in page.forms if f["has_password"]), None)
+    if form is None and not login_path:
+        # The address opens a public home page: go to its sign-in page, like a person would.
+        for link in _sign_in_links(session, page, url):
+            status, url, _, html = session.send("GET", link)
+            page = parse(html)
+            form = next((f for f in page.forms if f["has_password"]), None)
+            if form is not None:
+                break
     if form is None:
         if status < 400:
-            return {"url": url, "note": "No sign-in form found; the application may not need one."}
+            raise WebAppError("Aadhi did not find a sign-in form at this address. Use the address of the page where you type your user name and password.")
         raise WebAppError(f"The application returned HTTP {status}")
     data, user_field, pass_field = {}, None, None
     for field in form["fields"]:
@@ -630,10 +715,12 @@ def _tool_for(form, page_url, title):
     props, required = {}, []
     for f in fields:
         prop = {"type": "string", "title": f["label"][:80], "description": f["label"][:120]}
-        if f["type"] in ("select", "radio") and 1 <= len(f.get("options", [])) <= 60:
+        if f["type"] in ("select", "radio") and 1 <= len(f.get("options", [])) <= 500:
             prop["enum"] = [o["value"] for o in f["options"]]
             prop["x-labels"] = [o["label"] or o["value"] for o in f["options"]]
             prop["description"] += " (one of: " + ", ".join(o["label"] or o["value"] for o in f["options"][:12]) + ")"
+        if f.get("picker"):
+            prop["x-pick"] = True  # the page does not say whether it is needed, so the person sees it before approving
         if f["type"] == "email":
             prop["format"] = "email"
         if f["type"] == "date":
@@ -786,6 +873,9 @@ def _field_errors(html, before=""):
 ASKS = re.compile(r"\b(required?|must|invalid|already|please|select|choose|cannot|can't|not|missing|empty|failed?|error|wrong|allowed|exists?|unique|mandatory|denied|permission|limit)\b", re.I)
 
 
+REFUSAL = re.compile(r"\b(?:is|are) (?:required|invalid|not valid)\b|\bmust (?:be|not|have|contain)\b|\b(?:already|has) been taken\b|\balready (?:exists?|in use)\b", re.I)
+
+
 def _news(html, before, sent):
     """What the page says now and did not say before the form was sent, wherever it says it: applications have endless ways to show a reason."""
     def said(page):
@@ -842,8 +932,12 @@ def _outcome(session, spec, page_url, status, final, headers, html, before="", h
     if _signed_out(session, status, html):
         return False, False, "The application asked to sign in again instead of saving the record.", None
     said = message != "Submitted" and bool(SUCCESS_WORDS.search(message))
-    same_form = next((f for f in parse(html).forms if (spec["form_id"] and f["id"] == spec["form_id"]) or
-                      urljoin(final, f["action"] or final) == urljoin(spec["page"], spec["action"] or spec["page"])), None)
+    moved = getattr(session, "moved", False)
+    names = {f["name"] for f in spec.get("fields", [])}
+    # The list of records often has a search form with the same address, so the form counts as shown again only with its own fields.
+    same_form = next((f for f in parse(html).forms if ((spec["form_id"] and f["id"] == spec["form_id"]) or
+                      urljoin(final, f["action"] or final) == urljoin(spec["page"], spec["action"] or spec["page"])) and
+                      f["method"] == "post" and (not names or 2 * len(names & {x["name"] for x in f["fields"]}) >= len(names))), None)
     if same_form and not said:
         problem = _field_errors(html, before)
         if problem:
@@ -854,6 +948,8 @@ def _outcome(session, spec, page_url, status, final, headers, html, before="", h
         news = _news(html, before, sent) if message == "Submitted" else ""
         if news:
             message = news
+        if message != "Submitted" and REFUSAL.search(message):
+            return False, False, message[:300], None  # a clear no, so nothing has to be looked up or doubted
         if message != "Submitted":
             return True, False, f"The application showed the form again and answered: “{message[:250]}”." + hints, None
         return True, False, "The application showed the form again and did not say that it saved the record." + hints, None
@@ -863,7 +959,7 @@ def _outcome(session, spec, page_url, status, final, headers, html, before="", h
     if len(text) < 200 and SUCCESS_WORDS.search(text) and not ERROR_WORDS.search(text):
         return True, True, text, None
     if not same_form and final.split("?")[0].rstrip("/") != page_url.split("?")[0].rstrip("/") and \
-            final.split("?")[0].rstrip("/") != urljoin(page_url, spec["action"] or page_url).split("?")[0].rstrip("/"):
+            (moved or final.split("?")[0].rstrip("/") != urljoin(page_url, spec["action"] or page_url).split("?")[0].rstrip("/")):
         return True, True, "Saved", None  # the usual "saved, back to the list" answer
     return True, False, "The application did not say whether it saved the record.", None
 

@@ -303,6 +303,17 @@ class WorkTests(unittest.TestCase):
         self.assertEqual((item["status"], item["records"]), ("awaiting_approval", [{"title": "Dune", "author_name": "Herbert"}]))
         self.assertTrue(any(i["id"] == started["id"] for i in self.call("GET", "/activity")["items"]))
 
+    def test_missing_details_are_asked_where_the_person_checks_them(self):
+        with patch.object(agent_actions, "_generate", return_value=[{"title": "Malgudi Days"}]):
+            item = self.call("POST", "/agent-actions", {**self.where, "instruction": "Add the book Malgudi Days"}, status=201)
+        self.assertEqual((item["status"], item["records"]), ("awaiting_approval", [{"title": "Malgudi Days"}]))
+        refused = self.call("POST", f"/approvals/action/{item['id']}", {"approve": True}, status=422)
+        self.assertIn("Author", refused["detail"])
+        self.call("PUT", f"/agent-actions/{item['id']}/records", {"records": [{"title": "Malgudi Days", "author_name": "R K Narayan"}]})
+        self.approve(item)
+        self.assertEqual(self.work(item)["status"], "succeeded")
+        self.assertIn(("Malgudi Days", "R K Narayan"), [tuple(b) for b in FakeApp.books])
+
     def test_import_a_file_then_always_allow_then_ask_again(self):
         sheet = base64.b64encode(workbook([["Book name", "Writer", "Copies"], *[[t, a, 1] for t, a in BOOKS], ["No writer", None, 1]])).decode()
         found = self.call("POST", "/agent-action-imports", {**self.where, "name": "books.xlsx", "data_base64": sheet})
