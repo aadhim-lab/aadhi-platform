@@ -62,4 +62,7 @@ jobs:
               raise SystemExit("Hosted browser and regression checks did not finish in time.")
           PY
       - name: Deploy the verified revision to VPS 1
-        run: bash scripts/deploy_staging.sh
+        run: |
+          test -w /opt/aadhi-staging
+          rsync -a --delete ./ /opt/aadhi-staging/
+          bash /opt/aadhi-staging/scripts/deploy_staging.sh
