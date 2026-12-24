@@ -5,6 +5,12 @@ vps1. Newest first. Each entry links its pull request.
 
 ## 24 December 2026
 
+**Demo agents on real data**
+- New page **Try a demo agent** (`/demo-agents`): seven of Aadhi's own agents, each reading a real public source with its original address (`agent_samples.py`, `demo-agents.jsx`). Trying one saves nothing and needs no AI model.
+- **Make my own** opens Agent Builder with the request, the choices and the source filled in. The deployed agent runs on its schedule like any other.
+- Sources: Mozilla Bugzilla, European Central Bank rates (Frankfurter), World Bank, openFDA, U.S. Geological Survey, and public websites. All are free and need no key. See [the list](agents-and-app-builder.md#demo-agents-servicescoreagent_samplespy).
+- Agent runs link each item, and the whole result, to the original source when there is one.
+
 **Forms of applications without an API** (`webapp_connector.py`)
 
 - Forms are sent the way a browser sends them: with the pressed button, file boxes, radio choices, repeated fields and the form's own page as the referring page. Applications that save only when they receive their button used to show the form again and save nothing.

@@ -1808,8 +1808,13 @@ async def compat_chat(request: Request):
 
 # ---------------------------------------------------------------- Agent Builder
 
+class AgentSample(BaseModel):
+    id: str = Field(max_length=60)
+    options: dict[str,str] = Field(default_factory=dict, max_length=5)
+
 class AgentDesign(BaseModel):
     purpose: str = Field(min_length=10, max_length=2000)
+    sample: AgentSample | None = None
 
 class AgentCreate(BaseModel):
     purpose: str = Field(min_length=10, max_length=2000)
@@ -1834,7 +1839,17 @@ def agent_builder_examples():
 
 @app.post("/api/agent-builder/design")
 def agent_builder_design(body:AgentDesign,uid=Depends(current_user)):
-    return connector_call(agent_builder.design,body.purpose)
+    return connector_call(agent_builder.design,body.purpose,body.sample.model_dump() if body.sample else None)
+
+@app.get("/api/agent-samples")
+def agent_sample_list():
+    from . import agent_samples
+    return agent_samples.catalogue()
+
+@app.post("/api/tenants/{tenant_id}/agent-samples/try")
+def try_agent_sample(tenant_id:str,body:AgentSample,uid=Depends(current_user)):
+    from . import agent_samples
+    return connector_call(agent_samples.try_out,uid,tenant_id,body.model_dump())
 
 @app.get("/api/tenants/{tenant_id}/custom-agents")
 def custom_agents(tenant_id:str,uid=Depends(current_user)):
@@ -1886,6 +1901,7 @@ def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
 @app.get("/builder",include_in_schema=False)
 @app.get("/agent-builder",include_in_schema=False)
 @app.get("/my-agents",include_in_schema=False)
+@app.get("/demo-agents",include_in_schema=False)
 @app.get("/orchestration",include_in_schema=False)
 @app.get("/erp",include_in_schema=False)
 @app.get("/ai-hub",include_in_schema=False)
