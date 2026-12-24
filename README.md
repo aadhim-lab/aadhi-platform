@@ -10,8 +10,9 @@ and production hosting still tracked for delivery.
 
 - Account registration, sign-in, organization roles, one-time invitations, and owner-visible team access history.
 - Task drafts, plan review, a persistent execution queue, recurring schedules, and per-step results for supported capabilities.
-- A searchable catalogue of 159 roles, with functional execution coverage for a subset of the catalogue.
+- A searchable catalogue of 160 roles, with functional execution coverage for a subset of the catalogue.
 - Application source bundle generation and inspection, with recorded static validation evidence.
+- A crypto and stock [Trading Agent](docs/trading-agent.md) with paper trading by default, hard risk limits, scheduled automatic runs, and approval-gated live orders.
 - Tenant-scoped offline browser session reservations and a configurable AI assistant. Live remote navigation remains gated.
 
 ## Start the preview

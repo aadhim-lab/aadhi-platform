@@ -647,3 +647,56 @@ main h1,main h2{line-height:1.18}
 .bundle-revision{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--factory-tile,var(--panel))}
 .bundle-revision textarea{display:block;width:100%;resize:vertical}
 .bundle-revision [role="status"]:empty{display:none}
+
+/* Trading Agent */
+#trading-content,.trading-body{display:grid;gap:16px;min-width:0}
+.trading-message:empty{display:none}
+.trading-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+.trading-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.trading-controls .cta{background:var(--accent);color:var(--panel);border:0}
+.trading-mode,.trading-state{display:inline-flex;align-items:center;min-height:32px;padding:4px 12px;border-radius:999px;font-size:.875rem;font-weight:650;border:1px solid var(--line);background:var(--bg)}
+.trading-mode[data-mode=live]{background:#fde8e8;color:#8a1c1c;border-color:#f3b4b4}
+.trading-state[data-halted=true]{color:#8a4b00;background:#fff4e0;border-color:#f2cf94}
+:root[data-theme=dark] .trading-mode[data-mode=live]{background:#3b1418;color:#ffc9c9;border-color:#7a2a31}
+:root[data-theme=dark] .trading-state[data-halted=true]{background:#3a2a10;color:#ffd9a0;border-color:#6b4c1a}
+.trading-brokers{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none;font-size:.875rem;color:var(--muted)}
+.trading-brokers li::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#c2410c}
+.trading-brokers li[data-connected=true]::before{background:#15803d}
+.trading-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.trading-metrics article{display:grid;gap:4px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--bg);min-width:0}
+.trading-metrics span,.trading-metrics small{color:var(--muted);font-size:.875rem}
+.trading-metrics strong{font-size:1.5rem;font-variant-numeric:tabular-nums}
+.trading-metrics progress{width:100%;height:8px}
+[data-sign=positive]{color:#15803d}[data-sign=negative]{color:#b91c1c}
+:root[data-theme=dark] [data-sign=positive]{color:#6ee7a0}:root[data-theme=dark] [data-sign=negative]{color:#fca5a5}
+.trading-disclaimer{padding:14px 16px;border:1px solid #f2cf94;border-left:4px solid #d97706;border-radius:12px;background:#fffaf0;font-size:.9rem}
+.trading-disclaimer p{margin:4px 0 0;color:var(--ink)}
+:root[data-theme=dark] .trading-disclaimer{background:#2a2112;border-color:#6b4c1a}
+.trading-card{border:1px solid var(--line);border-radius:16px;padding:16px 20px;background:var(--panel);min-width:0}
+.trading-card h2{font-size:1.1rem;margin:0 0 12px}
+.trading-card summary{cursor:pointer;font-weight:650;min-height:32px}
+.trading-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.trading-empty{color:var(--muted);margin:0}
+.trading-table{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.trading-table table{width:100%;border-collapse:collapse;font-size:.875rem;font-variant-numeric:tabular-nums}
+.trading-table th,.trading-table td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+.trading-table th{color:var(--muted);font-weight:600}
+.trading-actions{display:flex;gap:6px}
+.trading-settings fieldset{border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:0;min-width:0}
+.trading-settings legend{font-weight:650;padding:0 6px}
+.trading-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 16px}
+.trading-settings label{font-size:.9rem}
+.trading-settings .trading-check{display:flex;align-items:center;gap:8px;align-self:end;min-height:44px}
+.trading-settings .trading-check input{width:auto;margin:0}
+.trading-ack{font-weight:600}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:640px){
+ .trading-card{padding:14px}
+ .trading-controls,.trading-controls button{width:100%}
+ .trading-table thead{display:none}
+ .trading-table table,.trading-table tbody,.trading-table tr,.trading-table td{display:block;width:100%}
+ .trading-table tr{border:1px solid var(--line);border-radius:12px;padding:6px 10px;margin-bottom:10px}
+ .trading-table td{display:flex;justify-content:space-between;gap:12px;border:0;padding:5px 0;white-space:normal;text-align:right}
+ .trading-table td::before{content:attr(data-label);color:var(--muted);font-weight:600;text-align:left}
+ .trading-table td[data-label=""]::before{content:none}
+}

@@ -12,6 +12,7 @@ const iconPaths = {
   "tower": "M3 18h18M6 18v-7M12 18V6M18 18v-4",
   "runs": "M3 12h4l3-6 4 12 3-6h4",
   "team": "M14 19v-2c0-2-2-3-5-3s-5 1-5 3v2M16 14c2 0 4 1 4 3v2M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM16 5a3 3 0 0 1 0 6",
+  "trading": "M3 17l5-5 4 4 8-8M15 8h5v5",
   "agent": "M6 7h12v12H6zM12 4v3M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"
 };
 
@@ -34,6 +35,7 @@ const navigationGroups = [
   ['Operate', [
     ['/control-tower', 'Control Tower', 'tower', '/workspace'],
     ['/runs', 'Execution Monitoring', 'runs', '/runs', true],
+    ['/trading', 'Trading Agent', 'trading', '/trading', true],
     ['/settings', 'Team', 'team', '/team', true],
   ]],
 ];
@@ -79,7 +81,9 @@ const agentDescriptions = {
   '55': 'Select specified columns from a set of JSON records.',
   '56': 'Calculate descriptive statistics for supplied numbers or a projected column.',
   '57': 'Produce a baseline forecast from numeric history or an earlier projection.',
+  '160': 'Trade crypto and stocks automatically under hard risk limits. Paper trading by default.',
 };
+const productPages = {'160': ['/trading', 'Open Trading Agent']};
 
 const examples = {
   '55': '{"records":[{"sales":10}],"columns":["sales"]}',
@@ -228,12 +232,13 @@ function Studio() {
             <div><h3>{agent.name || agent.id}</h3><small>{agent.category || 'Agent'}</small></div>
           </div>
           {agentDescriptions[agent.id] && <p className="studio-description">{agentDescriptions[agent.id]}</p>}
-          <p className="studio-status" data-state={availabilityOf(agent)}>{businessSamples[agent.id] ? 'Sample data preview · read-only' : available ? 'Available for approved runs' : 'Planned capability'}</p>
+          <p className="studio-status" data-state={availabilityOf(agent)}>{businessSamples[agent.id] ? 'Sample data preview · read-only' : available ? 'Available for approved runs' : productPages[agent.id] ? 'Available in its own workspace page' : 'Planned capability'}</p>
           <div className="studio-card-actions">
             <a data-page className="agent-detail-link" href={'/agents/' + agent.id}
               aria-label={'View ' + agent.name}>View details</a>
             {available && <button className="agent-action" type="button"
               aria-label={'Try ' + (agent.name || agent.id)} onClick={() => tryAgent(agent)}>Try in workspace</button>}
+            {productPages[agent.id] && <a data-page className="agent-action" href={productPages[agent.id][0]}>{productPages[agent.id][1]}</a>}
           </div>
         </article>;
       })}

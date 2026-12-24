@@ -32,10 +32,10 @@ async function api(path,method='GET',body){
  const response=await apiResponse(path,method,body);
  return response.status===204?null:response.json();
 }
-function reset(){generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+function reset(){generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content','trading-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
- for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
+ for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content','trading-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
  if(!tenant)return;
  $('workspace-summary-metrics').replaceChildren();
  $('workspace-priorities').hidden=true;
@@ -46,6 +46,7 @@ async function refresh(){
  const role=$('tenant').selectedOptions[0]?.dataset.role;
  const canManage=['owner','admin'].includes(role);
  if(canManage)teamPanel(tenant,g,role==='owner');
+ tradingPanel(tenant,g,canManage,role==='owner');
  const schedules=schedulePanel(tenant,g,canManage,updateOverview);
  const applications=applicationPanel(tenant,g,updateOverview,canManage);
  await Promise.all([
@@ -55,6 +56,141 @@ async function refresh(){
    if(g===generation)status.textContent='Task drafts unavailable: '+e.message;
   })
  ]);
+}
+
+function tradingPanel(tenant,g,canManage,isOwner){
+ const root=$('trading-content');root.replaceChildren();
+ const path='tenants/'+encodeURIComponent(tenant)+'/trading';
+ const el=(tag,props={},...children)=>{const node=Object.assign(document.createElement(tag),props);node.append(...children);return node;};
+ const money=(value,currency)=>{try{return new Intl.NumberFormat(undefined,{style:'currency',currency,maximumFractionDigits:2}).format(value);}catch{return Number(value).toFixed(2)+' '+currency;}};
+ const time=value=>value?new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(value*1000):'—';
+ const qty=value=>new Intl.NumberFormat(undefined,{maximumFractionDigits:6}).format(value);
+ const labels={daily_loss_limit_reached:'Daily loss limit reached',daily_profit_target_reached:'Daily profit target reached',automation_stopped:'Automation stopped in Control Tower'};
+ const message=el('p',{className:'trading-message'});message.setAttribute('role','status');
+ const body=el('div',{className:'trading-body'});
+ root.append(message,body);
+ function table(caption,headers,rows){
+  if(!rows.length)return el('p',{className:'trading-empty',textContent:'No '+caption.toLowerCase()+' yet.'});
+  const head=el('tr',{},...headers.map(h=>el('th',{scope:'col',textContent:h})));
+  const tbody=el('tbody');
+  for(const cells of rows)tbody.append(el('tr',{},...cells.map((cell,i)=>{const td=el('td');td.dataset.label=headers[i];td.append(cell??'');return td;})));
+  return el('div',{className:'trading-table'},el('table',{},el('caption',{className:'visually-hidden',textContent:caption}),el('thead',{},head),tbody));
+ }
+ async function act(fn,done){
+  message.textContent='Working…';
+  try{const result=await fn();if(g!==generation)return;message.textContent=done(result);await load();}
+  catch(e){if(g===generation)message.textContent=e.message;}
+ }
+ function settingsForm(data){
+  const s=data.settings, form=el('form',{className:'trading-settings'});
+  const field=(name,label,type,extra={})=>{
+   const input=el('input',{name,type,...extra});
+   if(type==='checkbox')input.checked=Boolean(s[name]);else input.value=s[name];
+   const wrap=el('label',{className:type==='checkbox'?'trading-check':''});
+   if(type==='checkbox')wrap.append(input,' '+label);else wrap.append(label,input);
+   return wrap;
+  };
+  const select=(name,label,options)=>{
+   const input=el('select',{name},...options.map(([value,text])=>el('option',{value,textContent:text})));input.value=s[name];
+   return el('label',{},label,input);
+  };
+  const num={step:'any',min:'0',inputMode:'decimal'};
+  const groups=[
+   ['Agent',[field('enabled','Agent on','checkbox'),field('auto_run','Run automatically','checkbox'),
+    field('interval_seconds','Check every (seconds)','number',{min:'60',max:'86400',step:'1'}),
+    select('mode','Trading mode',[['paper','Paper (simulated)'],['live','Live (real money)']]),
+    select('live_approval','Live order approval',[['every_order','Approve every live order'],['above_threshold','Auto within limits, approve large entries']]),
+    field('approval_threshold','Approve entries above','number',num)]],
+   ['Risk limits',[field('capital','Capital','number',num),field('currency','Currency','text',{maxLength:5,pattern:'[A-Z]{3,5}'}),
+    field('max_position_pct','Max position (% of capital)','number',num),field('stop_loss_pct','Stop-loss (%)','number',{...num,min:'0.1'}),
+    field('take_profit_pct','Take-profit (%)','number',num),field('daily_loss_limit','Daily loss limit','number',num),
+    field('daily_profit_target','Daily profit target (stops new trades)','number',num),
+    field('max_open_positions','Max open positions','number',{min:'1',max:'50',step:'1'}),
+    field('max_trades_per_day','Max entries per day','number',{min:'1',max:'500',step:'1'})]],
+   ['Strategy',[field('fast_window','Fast average (bars)','number',{min:'2',max:'100',step:'1'}),
+    field('slow_window','Slow average (bars)','number',{min:'3',max:'400',step:'1'}),
+    field('fee_bps','Fees per side (basis points)','number',num),field('timezone','Trading day timezone','text')]],
+  ];
+  for(const [title,fields] of groups)form.append(el('fieldset',{},el('legend',{textContent:title}),el('div',{className:'trading-fields'},...fields)));
+  const symbols=el('textarea',{name:'symbols',rows:4,spellcheck:false,value:s.symbols.map(x=>x.symbol+' '+x.market).join('\n')});
+  form.append(el('label',{},'Symbols, one per line as SYMBOL market (crypto or stock). Example: BTCUSDT crypto, NSE:INFY stock',symbols));
+  const acknowledge=el('input',{type:'checkbox',name:'acknowledge'});
+  const ackLabel=el('label',{className:'trading-check trading-ack'},acknowledge,' I have read the risk disclosure and accept that live trading can lose money.');
+  form.append(ackLabel,el('button',{textContent:'Save settings'}));
+  form.onsubmit=event=>{
+   event.preventDefault();
+   const values=new FormData(form);
+   const settings={};
+   for(const key of Object.keys(s)){
+    if(key==='symbols')continue;
+    const input=form.elements[key];if(!input)continue;
+    if(input.type==='checkbox')settings[key]=input.checked;
+    else if(input.type==='number')settings[key]=['max_open_positions','max_trades_per_day','fast_window','slow_window','interval_seconds'].includes(key)?parseInt(input.value,10):Number(input.value);
+    else settings[key]=String(values.get(key)).trim();
+   }
+   settings.symbols=String(values.get('symbols')).split('\n').map(line=>line.trim()).filter(Boolean).map(line=>{const [symbol,market='crypto']=line.split(/[\s,]+/);return {symbol:symbol.toUpperCase(),market:market.toLowerCase()};});
+   if(settings.mode==='live'&&!isOwner){message.textContent='Only the organization owner can turn on live trading.';return;}
+   void act(()=>api(path+'/settings','PUT',{settings,acknowledge_risk:acknowledge.checked}),()=>'Trading settings saved.');
+  };
+  return el('details',{className:'trading-card trading-settings-card',open:!s.enabled},el('summary',{textContent:'Agent settings and risk limits'}),form);
+ }
+ async function load(){
+  if(g!==generation)return;
+  let data;
+  try{data=await api(path);}catch(e){if(g===generation)message.textContent='Trading agent unavailable: '+e.message;return;}
+  if(g!==generation)return;
+  const s=data.settings,c=s.currency,today=data.today;
+  const mode=el('span',{className:'trading-mode',textContent:s.mode==='live'?'Live trading':'Paper trading'});mode.dataset.mode=s.mode;
+  const state=el('span',{className:'trading-state',textContent:!s.enabled?'Agent off':today.halted?labels[today.halted]||today.halted:s.auto_run?'Running automatically':'On, manual runs'});
+  state.dataset.halted=String(Boolean(today.halted||!s.enabled));
+  const pnl=el('strong',{textContent:money(today.realized_pnl,c)});pnl.dataset.sign=today.realized_pnl<0?'negative':today.realized_pnl>0?'positive':'zero';
+  const lossMeter=el('progress',{max:today.loss_limit,value:Math.min(Math.max(-today.realized_pnl,0),today.loss_limit)});lossMeter.setAttribute('aria-label','Daily loss limit used');
+  const targetMeter=el('progress',{max:today.profit_target||1,value:today.profit_target?Math.min(Math.max(today.realized_pnl,0),today.profit_target):0});targetMeter.setAttribute('aria-label','Daily profit target progress');
+  const metrics=el('div',{className:'trading-metrics'},
+   el('article',{},el('span',{textContent:'Realized today'}),pnl,el('small',{textContent:today.closed_trades+' closed trades · '+today.entries+' entries'})),
+   el('article',{},el('span',{textContent:'Daily loss limit'}),el('strong',{textContent:money(today.loss_limit,c)}),lossMeter),
+   el('article',{},el('span',{textContent:'Daily profit target'}),el('strong',{textContent:today.profit_target?money(today.profit_target,c):'Off'}),targetMeter),
+   el('article',{},el('span',{textContent:'Available cash'}),el('strong',{textContent:money(data.cash,c)}),el('small',{textContent:'Last run '+time(data.last_run_at)})));
+  const brokers=el('ul',{className:'trading-brokers'},...['crypto','stock'].map(market=>{
+   const name=data.brokers[market];
+   const item=el('li',{textContent:(market==='crypto'?'Crypto: ':'Stocks: ')+(name?name+' connected':'no broker keys on the server')});item.dataset.connected=String(Boolean(name));return item;}));
+  const controls=el('div',{className:'trading-controls'});
+  if(canManage){
+   const run=el('button',{type:'button',className:'cta',textContent:'Run agent now',disabled:!s.enabled});
+   run.onclick=()=>act(()=>api(path+'/run','POST',{}),r=>r.halted?'Run finished: '+(labels[r.halted]||r.halted)+'.':'Run finished with '+r.actions.length+' order'+(r.actions.length===1?'':'s')+'.');
+   controls.append(run);
+  }
+  const reload=el('button',{type:'button',textContent:'Refresh'});reload.onclick=()=>{message.textContent='';void load();};
+  controls.append(reload,state,mode);
+  const disclosure=el('section',{className:'trading-disclaimer'},el('strong',{textContent:'Risk disclosure'}),el('p',{textContent:data.disclaimer}));
+  const approvals=table('Orders awaiting approval',['Symbol','Side','Quantity','Price','Reason','Expires',''],data.pending_approvals.map(o=>{
+   const actions=el('span',{className:'trading-actions'});
+   if(canManage){
+    const approve=el('button',{type:'button',textContent:'Approve'});approve.onclick=()=>act(()=>api('tenants/'+encodeURIComponent(tenant)+'/trading/orders/'+encodeURIComponent(o.id)+'/review','POST',{decision:'approved'}),r=>r.status==='submitted'?'Order sent to broker ('+r.broker_ref+').':'Broker did not accept the order: '+(r.error||r.status));
+    const reject=el('button',{type:'button',textContent:'Reject'});reject.onclick=()=>act(()=>api('tenants/'+encodeURIComponent(tenant)+'/trading/orders/'+encodeURIComponent(o.id)+'/review','POST',{decision:'rejected'}),()=>'Order rejected.');
+    actions.append(approve,reject);
+   }
+   return [o.symbol,o.side,qty(o.quantity),money(o.price,c),o.reason.replace(/_/g,' '),time(o.expires_at),actions];}));
+  const positions=table('Open positions',['Symbol','Market','Quantity','Entry','Stop-loss','Take-profit','Opened'],data.positions.map(p=>[p.symbol,p.market,qty(p.quantity),money(p.entry_price,c),money(p.stop_price,c),money(p.target_price,c),time(p.opened_at)]));
+  const orders=table('Recent orders',['Time','Symbol','Side','Quantity','Price','Mode','Status','Reason'],data.orders.map(o=>{const st=el('span',{className:'run-state',textContent:o.status.replace(/_/g,' ')});st.dataset.status=o.status;return [time(o.created_at),o.symbol,o.side,qty(o.quantity),money(o.price,c),o.mode,st,o.reason.replace(/_/g,' ')+(o.error?' · '+o.error:'')];}));
+  const closed=table('Closed trades',['Closed','Symbol','Quantity','Entry','Exit','Result','Exit reason'],data.closed_positions.map(p=>{const v=el('span',{textContent:money(p.realized_pnl,c)});v.dataset.sign=p.realized_pnl<0?'negative':'positive';return [time(p.closed_at),p.symbol,qty(p.quantity),money(p.entry_price,c),money(p.exit_price,c),v,p.exit_reason.replace(/_/g,' ')];}));
+  const section=(title,content)=>el('section',{className:'trading-card'},el('h2',{textContent:title}),content);
+  const nodes=[el('div',{className:'trading-top'},controls,brokers),metrics,disclosure];
+  if(data.pending_approvals.length||s.mode==='live')nodes.push(section('Orders awaiting approval',approvals));
+  nodes.push(el('div',{className:'trading-grid'},section('Open positions',positions),section('Closed trades',closed)),section('Recent orders',orders));
+  if(canManage){
+   nodes.push(settingsForm(data));
+   const prices=el('textarea',{rows:4,spellcheck:false,placeholder:'{"NSE:INFY":[1500,1502,1498, …]}'});
+   const runPrices=el('button',{type:'button',textContent:'Run with these prices'});
+   runPrices.onclick=()=>{let parsed;try{parsed=JSON.parse(prices.value);}catch{message.textContent='Enter prices as JSON: symbol to a list of closes, oldest first.';return;}
+    void act(()=>api(path+'/run','POST',{prices:parsed}),r=>'Run finished with '+r.actions.length+' order'+(r.actions.length===1?'':'s')+'.');};
+   nodes.push(el('details',{className:'trading-card'},el('summary',{textContent:'Run with your own price data'}),el('p',{textContent:'Supply recent closing prices for symbols in your list, oldest first. The strategy needs at least the slow average length plus one price to open a trade.'}),prices,runPrices));
+  }
+  body.replaceChildren(...nodes);
+  if(message.textContent==='Loading trading agent…')message.textContent='';
+ }
+ message.textContent='Loading trading agent…';
+ void load();
 }
 
 function teamPanel(tenant,g,canEdit){
@@ -1177,6 +1313,15 @@ function controlPanel(tenant,g){
    }
    if(!data.pending_approvals.length){
     const empty=document.createElement('p');empty.textContent='No plans awaiting review.';approvals.append(empty);
+   }
+   const trades=data.pending_trade_approvals||[];
+   if(trades.length){
+    const tradeTitle=document.createElement('h4');tradeTitle.textContent='Trades awaiting approval';approvals.append(tradeTitle);
+    for(const trade of trades){
+     const action=document.createElement('button');action.type='button';action.className='approval-link';
+     action.textContent=trade.side.toUpperCase()+' '+trade.symbol+' · '+trade.reason.replace(/_/g,' ');
+     action.onclick=()=>navigate('/trading');approvals.append(action);
+    }
    }
    const activity=document.createElement('section');activity.className='tower-activity';
    const activityTitle=document.createElement('h4');activityTitle.textContent='Execution alerts';
