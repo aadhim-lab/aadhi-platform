@@ -63,23 +63,36 @@ function QuickConnect({tenant, onConnected}) {
 const readable = name => name.replace(/_/g, ' ').trim();
 const ROWS_SHOWN = 25;
 /** The records of a batch. `fields` gives the names and choices the application itself uses. */
-function RecordsTable({records, editable, onChange, fields = {}}) {
+function RecordsTable({records, editable, onChange, fields = {}, required = []}) {
   const [all, setAll] = useState(false);
-  const columns = useMemo(() => [...new Set(records.flatMap(r => Object.keys(r)))], [records]);
+  // Choices the application offers but does not explain are shown even when nobody gave them, because it may refuse a record without them.
+  const picks = editable ? Object.keys(fields).filter(name => (fields[name]['x-pick'] && fields[name].enum) || (required.includes(name) && records.some(r => !r[name]))) : [];
+  const columns = useMemo(() => [...new Set([...records.flatMap(r => Object.keys(r)), ...picks])], [records, picks.join()]);
+  const unpicked = picks.filter(name => records.some(r => !r[name]));
   const label = c => fields[c]?.title || readable(c);
+  const heading = c => label(c) + (editable && required.includes(c) ? ' *' : '');
   const set = (i, c, value) => onChange(records.map((x, j) => j === i ? {...x, [c]: value} : x));
   const shown = all ? records : records.slice(0, ROWS_SHOWN);
-  return <><div className="at-table-wrap"><table className="at-table ax-records">
-    <thead><tr><th scope="col">#</th>{columns.map(c => <th key={c} scope="col">{label(c)}</th>)}{editable && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr></thead>
-    <tbody>{shown.map((r, i) => <tr key={i}><td>{i + 1}</td>{columns.map(c => <td key={c}>
-      {!editable ? showValue(r[c], fields[c])
-        : fields[c]?.enum ? <select aria-label={`${label(c)} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => set(i, c, e.target.value)}>
-          {!fields[c].enum.map(String).includes(String(r[c] ?? '')) && <option value={r[c] ?? ''}>{r[c] ?? ''}</option>}
-          {fields[c].enum.map(v => <option key={v} value={v}>{showValue(v, fields[c])}</option>)}</select>
-        : <input aria-label={`${label(c)} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => set(i, c, e.target.value)} />}
-    </td>)}{editable && <td><button type="button" className="ax-link" aria-label={`Remove record ${i + 1}`} onClick={() => onChange(records.filter((_, j) => j !== i))}>Remove</button></td>}</tr>)}</tbody>
-  </table></div>
-  {records.length > shown.length && <button type="button" className="ax-link" onClick={() => setAll(true)}>Show all {records.length}</button>}</>;
+  const cell = (r, i, c) => !editable ? showValue(r[c], fields[c])
+    : fields[c]?.enum ? <select aria-label={`${label(c)} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => set(i, c, e.target.value)}>
+      {!fields[c].enum.map(String).includes(String(r[c] ?? '')) && <option value={r[c] ?? ''}>{r[c] || 'Choose…'}</option>}
+      {fields[c].enum.map(v => <option key={v} value={v}>{showValue(v, fields[c])}</option>)}</select>
+    : <input aria-label={`${label(c)} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => set(i, c, e.target.value)} />;
+  const remove = i => <button type="button" className="ax-link" aria-label={`Remove record ${i + 1}`} onClick={() => onChange(records.filter((_, j) => j !== i))}>Remove</button>;
+  // A few records with many fields read better as cards than as a table that runs off the screen.
+  const cards = editable && columns.length > 6 && records.length <= 5;
+  return <>{unpicked.length > 0 && <p className="ax-note" role="note"><strong>Please fill in what is missing.</strong> {unpicked.some(name => required.includes(name)) ? 'Your application needs the fields with a star.' : `Your application may refuse a record without: ${unpicked.map(label).join(', ')}.`}</p>}
+  {editable && records.length > 1 && unpicked.length > 0 && <div className="ax-row ax-start">{unpicked.filter(name => fields[name].enum).map(name => <label key={name} className="ax-pick-all">{label(name)} for all
+    <select value="" onChange={e => onChange(records.map(r => r[name] ? r : {...r, [name]: e.target.value}))}><option value="">Choose…</option>
+      {fields[name].enum.filter(v => v !== '').map(v => <option key={v} value={v}>{showValue(v, fields[name])}</option>)}</select></label>)}</div>}
+  {cards ? <ol className="ax-record-cards">{records.map((r, i) => <li key={i}>
+    <div className="ax-row"><strong>{i + 1}. {r[columns[0]] ? showValue(r[columns[0]], fields[columns[0]]) : 'New record'}</strong>{remove(i)}</div>
+    <div className="ax-record-fields">{columns.map(c => <label key={c}>{heading(c)}{cell(r, i, c)}</label>)}</div></li>)}</ol>
+  : <div className="at-table-wrap"><table className="at-table ax-records">
+    <thead><tr><th scope="col">#</th>{columns.map(c => <th key={c} scope="col">{heading(c)}</th>)}{editable && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr></thead>
+    <tbody>{shown.map((r, i) => <tr key={i}><td>{i + 1}</td>{columns.map(c => <td key={c}>{cell(r, i, c)}</td>)}{editable && <td>{remove(i)}</td>}</tr>)}</tbody>
+  </table></div>}
+  {!cards && records.length > shown.length && <button type="button" className="ax-link" onClick={() => setAll(true)}>Show all {records.length}</button>}</>;
 }
 
 /** What happened to a batch: the problems first, grouped, then every saved record on request. */
@@ -267,9 +280,21 @@ export function AgentActions({fixedAgent, embedded}) {
     catch (e) { setError(e.message); } finally { setBusy(''); }
   }
 
+  /** Opens the records that were not saved again, so that a person can correct them and approve once more. */
+  async function fix() {
+    setBusy('fix'); setError('');
+    try {
+      const refused = current.results.filter(r => !r.ok).map(r => current.records[r.index]).filter(Boolean);
+      show(await api(tenant, '/agent-actions', 'POST', {agent: current.agent, connector_id: current.connector_id, tool: current.tool, instruction: current.instruction, records: refused}));
+      await targets.reload(); history.reload();
+    } catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
   if (!ready) return null;
   const grouped = list.reduce((acc, t) => { (acc[t.connector] ||= []).push(t); return acc; }, {});
   const currentFields = current ? list.find(t => t.connector_id === current.connector_id && t.tool === current.tool)?.fields || {} : {};
+  const currentRequired = current ? list.find(t => t.connector_id === current.connector_id && t.tool === current.tool)?.required || [] : [];
+  const incomplete = current?.kind === 'write' && current.status === 'awaiting_approval' && records.some(r => currentRequired.some(name => !String(r[name] ?? '').trim()));
   const importing = fromList && chosen?.access === 'write';
   const preparing = busy === 'prepare' || current?.status === 'preparing';
   const opened = Boolean(current && !(current.status === 'failed' && !current.total));
@@ -329,21 +354,23 @@ export function AgentActions({fixedAgent, embedded}) {
         {current.kind !== 'read' && FINISHED.includes(current.status) && <p className={current.status === 'succeeded' ? 'ax-note' : 'ax-warning'} role="status">
           <strong>{current.posted} of {current.total} {current.kind === 'email' ? 'emails sent' : `saved in ${current.connector_name}`}.</strong> {current.error && current.status !== 'succeeded' && !current.results?.some(r => !r.ok && r.message === current.error) ? current.error + ' ' : ''}<a href="/runs" data-page>See it in Activity</a></p>}
         {current.kind !== 'read' && current.results?.length > 0 && <Results item={current} />}
+        {canDecide && current.kind !== 'email' && current.kind !== 'read' && FINISHED.includes(current.status) && !current.unsure && current.results?.some(r => !r.ok) &&
+          <div className="ax-row ax-start"><button type="button" className="ax-primary" disabled={Boolean(busy)} onClick={fix}>Correct and try again</button></div>}
         {canDecide && (current.can_retry || current.unsure > 0) && FINISHED.includes(current.status) && <div className="ax-row ax-start">
           {current.can_retry && <button type="button" className="ax-primary" disabled={Boolean(busy)} onClick={() => retry(false)}>Try the rest again</button>}
           {current.unsure > 0 && <button type="button" disabled={Boolean(busy)} onClick={() => retry(true)}>I checked, {current.unsure === 1 ? 'it is' : 'they are'} not there. Try again</button>}</div>}
         {current.kind === 'read' && current.answer && <div className="rx-result"><Markdown text={current.answer} /></div>}
         {current.kind === 'email' ? <EmailDrafts drafts={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />
-          : <RecordsTable key={current.id} fields={currentFields} records={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />}
+          : <RecordsTable key={current.id} fields={currentFields} required={currentRequired} records={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />}
         {current.kind === 'read' && current.records.length > 0 && <div className="ax-row"><button type="button" onClick={() => download('records.csv', toCsv(current.records), 'text/csv')}>Download CSV</button>
           <button type="button" onClick={() => { startNew('Email each of these about '); setPicked(true); }}>Email these people…</button></div>}
         {current.status === 'awaiting_approval' && (canDecide ? <>
-          {current.can_always_allow && <label className="ax-check"><input type="checkbox" checked={always} onChange={e => setAlways(e.target.checked)} />
+          {current.can_always_allow && !incomplete && <label className="ax-check"><input type="checkbox" checked={always} onChange={e => setAlways(e.target.checked)} />
             <span>From now on, do “{current.tool_title}” in {current.connector_name} without asking me <small>Up to 200 records at a time from your lists, and 10 that an agent works out itself. You can stop this in Approvals.</small></span></label>}
           <div className="ax-row">
-            <button type="button" className="ax-primary" onClick={() => approve(true)} disabled={Boolean(busy) || !records.length}>{current.kind === 'email' ? `Approve and send ${records.length} emails` : `Approve and save ${records.length} record${records.length === 1 ? '' : 's'}`}</button>
+            <button type="button" className="ax-primary" onClick={() => approve(true)} disabled={Boolean(busy) || !records.length || incomplete}>{current.kind === 'email' ? `Approve and send ${records.length} emails` : `Approve and save ${records.length} record${records.length === 1 ? '' : 's'}`}</button>
             <button type="button" onClick={() => approve(false)} disabled={Boolean(busy)}>Reject</button>
-            <span className="erp-muted">You can also approve it later in Approvals.</span></div></>
+            <span className="erp-muted">{incomplete ? 'Fill in the fields with a star first.' : 'You can also approve it later in Approvals.'}</span></div></>
           : <p className="ax-note">Sent for approval. An owner or admin approves it in Approvals; you'll get a notification when it's done.</p>)}
       </>}
       {error && <p className="erp-error" role="alert">{error}</p>}

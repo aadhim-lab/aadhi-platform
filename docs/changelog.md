@@ -21,6 +21,10 @@ vps1. Newest first. Each entry links its pull request.
 - A form that a script on the page sends is sent to that script's address, with the header the script would add. Relative addresses follow the page they are on.
 - Sample records fill every field and pick a choice for every list. A picture box can be filled with a plain placeholder picture.
 - When the application gives no clear reason, the new text on its page and the fields and files left empty are shown.
+- Choice boxes that a script draws (a hidden field with its choices in the page, as in Alpine or Livewire) are read as lists with their names. This was why "Add Book" failed in a real library application: Author, Category and Rack were not seen.
+- Connecting works from an application's public home page: the sign-in page is found by its link. Links that change the application's language are never opened.
+- A redirect to the list after saving counts as saved, also when that list has a search form. "The category field is required" counts as a clear refusal.
+- When a request leaves out details, the record is prepared anyway, and the missing ones are asked for on the check screen. Refused records can be corrected and tried again there.
 
 **One simple flow and a shorter menu**
 - **Give an agent work** is one path: connect your system, say what you need, check it, see the result. One box comes first, one button allows a form and prepares the records, and only the current step is on screen. The agent, the fields and other details wait under "More options".

@@ -195,7 +195,7 @@ class AgentActionTests(unittest.TestCase):
             action = created.json()
             self.assertEqual(action["status"], "awaiting_approval")
             self.assertEqual(action["records"][0], {"customer_name": "Vetri Automation", "city": "Chennai", "group": "wholesale"})
-            self.assertNotIn("group", action["records"][1])
+            self.assertEqual(action["records"][1]["group"], "retail")  # made-up records get a real choice, never one the form does not have
             approvals = client.get(base + "/approvals", headers=h).json()
             self.assertTrue(any(a["kind"] == "action" and a["id"] == action["id"] for a in approvals["items"]))
             self.assertGreaterEqual(client.get(base + "/notifications", headers=h).json()["unread"], 1)
