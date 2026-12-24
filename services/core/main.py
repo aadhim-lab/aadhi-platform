@@ -11,7 +11,7 @@ from typing import Any
 import os
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat, support
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat, support, followups, app_agent
 from .ai_providers import ProviderError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +33,8 @@ async def lifespan(app):
     notifications.initialize()
     ai_plans.initialize()
     agent_actions.initialize()
+    followups.initialize()
+    app_agent.initialize()
     agent_hosts.initialize()
     mailer.initialize()
     from . import email_delivery; email_delivery.initialize()
@@ -1130,6 +1132,10 @@ def _views_call(fn, *args):
         raise HTTPException(404, str(exc) or "Not found")
     except OverflowError as exc:
         raise HTTPException(429, str(exc))
+    except connectors.Busy as exc:
+        raise HTTPException(429, str(exc))
+    except connectors.ConnectorError as exc:
+        raise HTTPException(502, str(exc))
     except ValueError as exc:
         raise HTTPException(422, str(exc) or "Invalid request")
 
@@ -1146,13 +1152,14 @@ def tenant_approvals(tenant_id: str, uid=Depends(current_user)):
 
 class ApprovalDecision(BaseModel):
     approve: bool
+    always: bool = False
 
 
 @app.post("/api/tenants/{tenant_id}/approvals/{kind}/{item_id}")
 def decide_approval(tenant_id: str, kind: str, item_id: str, body: ApprovalDecision, uid=Depends(current_user)):
     if kind not in ("plan", "agent_run", "action"):
         raise HTTPException(404, "Unknown approval type")
-    return _views_call(platform_views.decide, uid, tenant_id, kind, item_id, body.approve)
+    return _views_call(platform_views.decide, uid, tenant_id, kind, item_id, body.approve, body.always)
 
 
 @app.get("/api/tenants/{tenant_id}/notifications")
@@ -1163,6 +1170,12 @@ def list_notifications(tenant_id: str, uid=Depends(current_user)):
 @app.post("/api/tenants/{tenant_id}/notifications/read")
 def read_notifications(tenant_id: str, uid=Depends(current_user)):
     return _views_call(notifications.mark_read, uid, tenant_id)
+
+
+@app.get("/api/agent-use-cases")
+def agent_use_cases():
+    from . import use_cases
+    return use_cases.catalogue()
 
 
 @app.get("/api/agent-actions/agents")
@@ -1181,11 +1194,14 @@ class AgentActionRequest(BaseModel):
     connector_id: str = Field(min_length=1, max_length=64)
     tool: str = Field(min_length=1, max_length=128)
     count: int | None = Field(default=None, ge=1, le=25)
-    records: list[dict] | None = Field(default=None, max_length=25)
+    background: bool = False
+    records: list[dict] | None = Field(default=None, max_length=agent_actions.MAX_IMPORT)
 
 
 @app.post("/api/tenants/{tenant_id}/agent-actions", status_code=201)
 def create_agent_action(tenant_id: str, body: AgentActionRequest, uid=Depends(current_user)):
+    if body.background and not body.records:
+        return _views_call(agent_actions.start, uid, tenant_id, body.model_dump())
     return _views_call(agent_actions.create, uid, tenant_id, body.model_dump())
 
 
@@ -1200,7 +1216,36 @@ def get_agent_action(tenant_id: str, action_id: str, uid=Depends(current_user)):
 
 
 class AgentActionRecords(BaseModel):
-    records: list[dict] = Field(min_length=1, max_length=25)
+    records: list[dict] = Field(min_length=1, max_length=agent_actions.MAX_IMPORT)
+
+
+class ActionImport(BaseModel):
+    connector_id: str = Field(min_length=1, max_length=64)
+    tool: str = Field(min_length=1, max_length=128)
+    name: str | None = Field(default=None, max_length=200)
+    data_base64: str | None = Field(default=None, max_length=21_000_000)
+    url: str | None = Field(default=None, max_length=2000)
+    mapping: dict[str, str] | None = None
+
+
+@app.post("/api/tenants/{tenant_id}/agent-action-imports")
+def preview_action_import(tenant_id: str, body: ActionImport, uid=Depends(current_user)):
+    return _views_call(agent_actions.preview_import, uid, tenant_id, body.model_dump())
+
+
+@app.post("/api/tenants/{tenant_id}/agent-actions/{action_id}/retry")
+def retry_agent_action(tenant_id: str, action_id: str, unsure: bool = False, uid=Depends(current_user)):
+    return _views_call(agent_actions.retry, uid, tenant_id, action_id, unsure)
+
+
+@app.get("/api/tenants/{tenant_id}/standing-approvals")
+def list_standing_approvals(tenant_id: str, uid=Depends(current_user)):
+    return _views_call(agent_actions.list_standing, uid, tenant_id)
+
+
+@app.delete("/api/tenants/{tenant_id}/standing-approvals/{standing_id}")
+def end_standing_approval(tenant_id: str, standing_id: str, uid=Depends(current_user)):
+    return _views_call(agent_actions.end_standing, uid, tenant_id, standing_id)
 
 
 @app.put("/api/tenants/{tenant_id}/agent-actions/{action_id}/records")

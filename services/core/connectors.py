@@ -8,6 +8,7 @@ Governance:
 - Every configuration change and tool call is audited (argument names only, never values).
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -35,6 +36,22 @@ FORBIDDEN_HEADERS = {"host", "content-length", "content-type", "accept", "connec
 
 class ConnectorError(RuntimeError):
     """A connector call failed in a way that is safe to show to the customer."""
+
+
+class Busy(ConnectorError):
+    """The system asked to slow down; the refused call changed nothing and can be sent again later."""
+
+    def __init__(self, message, retry_after=60):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class SignInFailed(ConnectorError):
+    """The system refused the stored credentials; every further call would be refused too."""
+
+
+class Uncertain(ConnectorError):
+    """The connection broke after a change was sent, so nobody knows yet whether it was saved."""
 
 
 def initialize():
@@ -416,7 +433,9 @@ class MCPClient:
         except ConnectionError as exc:
             raise ConnectorError("MCP server unreachable") from exc
         if status in (401, 403):
-            raise ConnectorError(f"MCP server rejected the credentials (HTTP {status})")
+            raise SignInFailed(f"MCP server rejected the credentials (HTTP {status})")
+        if status == 429:
+            raise Busy("The MCP server is limiting how often it can be used (HTTP 429)", webapp_connector.retry_after_seconds(response_headers, 60))
         if 300 <= status < 400:
             raise ConnectorError("MCP server redirected; enter the final endpoint URL")
         if status >= 400:
@@ -577,6 +596,8 @@ def _rest_request(row, secret, op, args):
         except connector_http.EgressError as exc:
             raise ConnectorError(str(exc))
         except ConnectionError:
+            if op["access"] == "write":
+                raise Uncertain("The connection broke while saving. Check in the system whether this record was added before trying it again.")
             if attempt + 1 == attempts:
                 raise ConnectorError("Endpoint unreachable")
             time.sleep(0.5 * (attempt + 1))
@@ -587,7 +608,9 @@ def _rest_request(row, secret, op, args):
             continue
         break
     if status in (401, 403):
-        raise ConnectorError(f"The system rejected the credentials (HTTP {status})")
+        raise SignInFailed(f"The system rejected the credentials (HTTP {status})")
+    if status == 429:
+        raise Busy("The system is limiting how often it can be used (HTTP 429)", webapp_connector.retry_after_seconds(response_headers, 60))
     if 300 <= status < 400:
         raise ConnectorError("The endpoint redirected; update the base URL")
     text = data.decode("utf-8", "replace")
@@ -598,6 +621,10 @@ def _rest_request(row, secret, op, args):
         except ValueError:
             pass
     return _json_result({"status": status, "data": payload} if not isinstance(payload, dict) else payload, is_error=status >= 400, status=status)
+
+
+def storage_key():
+    return os.environ.get("AADHI_DATABASE_URL") or os.environ.get("AADHI_DB_PATH", "data/aadhi.db")
 
 
 def _reserve_call(db, row):
@@ -727,7 +754,14 @@ def call_tool(uid, tenant, cid, tool_name, arguments, *, channel="workspace"):
             secret = _decrypt(row["secret"])
             username, _, password = secret.partition(":") if row["auth_type"] == "basic" else ("", "", "")
             try:
-                data, is_error = webapp_connector.call(row["base_url"], username, password, tool, arguments)
+                data, is_error = webapp_connector.call(row["base_url"], username, password, tool, arguments,
+                                                       session_key=(storage_key(), cid, row["version"], hashlib.sha256(secret.encode()).hexdigest()))
+            except webapp_connector.Busy as exc:
+                raise Busy(str(exc), exc.retry_after)
+            except webapp_connector.Uncertain as exc:
+                raise Uncertain(str(exc))
+            except webapp_connector.SignInError as exc:
+                raise SignInFailed(str(exc))
             except webapp_connector.WebAppError as exc:
                 raise ConnectorError(str(exc))
             result = _json_result(data, is_error=is_error)

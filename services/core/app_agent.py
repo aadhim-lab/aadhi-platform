@@ -5,18 +5,24 @@ describes the jobs in plain words: "Add book, list overdue books, check active i
 the jobs one by one, reads the list in that application that fits, works out which records need attention
 (overdue, still active) from the records themselves, and says for every job what was read and found.
 
-It only reads. A job that adds or changes records is reported as needing a person, because a schedule
-has no way to know which record to add and the agent must never make one up.
+A job that adds records takes them from the list the owner shared (a Google Sheet or an Excel file on
+Drive): new rows are prepared and wait for approval, or go in straight away when the owner always allows
+that work. Reminders are prepared as emails that wait for approval. Without a list, adding is reported as
+needing a person: the agent must never make a record up.
 """
+import hashlib
 import json
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 _log = logging.getLogger("aadhi.app_agent")
 IST = timezone(timedelta(hours=5, minutes=30))
 TEMPLATES = ("custom", "email_report", "support_triage")
 MAX_JOBS = 8
+MAX_REMINDERS = 100
+REMIND_AGAIN_DAYS = 3
 MAX_ROWS = 50
 
 LABELS = r"(?:Application|Each run|Flag or send|Runs)"
@@ -97,7 +103,13 @@ def jobs(text):
     plain = EMAIL.sub(" ", text or "")
     labelled = EACH_RUN.search(plain)
     parts = [re.sub(r"\s+", " ", p).strip(" .:-") for p in SPLIT.split(labelled.group(1) if labelled else plain)]
-    parts = [p for p in parts if len(p) >= 3 and not OUTCOME.match(p)]
+    joined = []
+    for part in parts:  # "list overdue books and remind the members" is one job, not a list called "members"
+        if joined and re.match(r"remind\b", part, re.I) and not WRITE.match(joined[-1]):
+            joined[-1] += " and " + part
+        else:
+            joined.append(part)
+    parts = [p for p in joined if len(p) >= 3 and not OUTCOME.match(p)]
     if not labelled:
         parts = [p for p in parts if WRITE.match(p) or READ.search(p)]
     return list(dict.fromkeys(parts))[:MAX_JOBS]
@@ -199,7 +211,132 @@ def _advice(purpose, app, items, model_call):
     return str(text).split("</think>")[-1].strip()[:1500]
 
 
-def run(uid, tenant, purpose, app, model_call=None, now=None):
+# ---------------------------------------------------------------- work that changes something
+
+def initialize():
+    from .storage import connection
+    with connection() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS agent_seen (
+            agent_id TEXT NOT NULL,
+            mark TEXT NOT NULL,
+            seen_at BIGINT NOT NULL,
+            PRIMARY KEY (agent_id, mark)
+        )
+        """)
+
+
+def _mark(*parts):
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def _seen(agent_id, since=0):
+    from .storage import connection
+    with connection() as db:
+        return {r["mark"] for r in db.execute("SELECT mark FROM agent_seen WHERE agent_id=? AND seen_at>=?", (agent_id, since)).fetchall()}
+
+
+def _remember(agent_id, marks):
+    from .storage import connection
+    now = int(time.time())
+    with connection() as db:
+        for mark in marks:
+            db.execute("INSERT INTO agent_seen(agent_id,mark,seen_at) VALUES (?,?,?) ON CONFLICT(agent_id,mark) DO UPDATE SET seen_at=excluded.seen_at",
+                       (agent_id, mark, now))
+
+
+def _add_new_rows(uid, tenant, agent_id, source, forms, n, job):
+    """Prepare the rows of the owner's shared list that were not handled before."""
+    from . import agent_actions, bulk_import
+    name = source["connector"]
+    form = next((f for f in forms if f["tool"] == source["tool"]), None)
+    if form is None:
+        return _item(n, job, "failed", f"“{source['tool_title']}” is no longer available in {name}. Test the connection, then choose the list again.")
+    if not form["enabled"]:
+        return _item(n, job, "needs_you", f"Agents are not allowed to use “{form['title']}” yet.",
+                     f"Open [Give an agent work](/actions), choose “{form['title']}” and press Allow.", name)
+    try:
+        found = bulk_import.preview(form, {"url": source["url"]})
+    except Exception as error:  # noqa: BLE001 - reported on the run
+        return _item(n, job, "failed", f"Could not read your list: {str(error)[:250]}")
+    seen, new, marks = _seen(agent_id), [], []
+    for record in found["records"]:
+        mark = _mark("row", source["connector_id"], source["tool"], record)
+        if mark not in seen and mark not in marks:
+            new.append(record)
+            marks.append(mark)
+    total = f"{found['total']} row{'s' if found['total'] != 1 else ''}"
+    problems = "\n".join(f"- Row {p['row']}: {p['problem']}" for p in found["problems"][:20])
+    problems = f"Rows to correct in your list:\n\n{problems}" if problems else ""
+    already = 0
+    if new:
+        try:
+            listed = agent_actions.list_for(uid, tenant, source["connector_id"], form["title"])
+            rows = agent_actions.read_rows(uid, tenant, listed) if listed else []
+            there = [agent_actions.is_listed(r, rows, form["required"]) for r in new]
+            already = sum(there)
+            _remember(agent_id, [m for m, is_there in zip(marks, there) if is_there])
+            new, marks = [r for r, t in zip(new, there) if not t], [m for m, t in zip(marks, there) if not t]
+        except Exception:  # noqa: BLE001 - the person still sees every row before it is added
+            _log.info("Could not compare the list with the application", exc_info=True)
+    if not new:
+        return _item(n, job, "needs_you" if problems else "done",
+                     f"Read your list ({total}): nothing new to add." + (f" {already} already in {name}." if already else ""), problems, "Your list")
+    batch = agent_actions.store_write(uid, tenant, "ops", f"{job}: {len(new)} new row{'s' if len(new) != 1 else ''} from your list", form, new, "provided")
+    _remember(agent_id, marks)
+    waiting = batch["status"] == "awaiting_approval"
+    did = (f"Read your list ({total}): {len(new)} new" + (f", {already} already in {name}" if already else "") + ". "
+           + ("They wait for your approval." if waiting else f"Adding them to {name} now, as you always allow."))
+    link = f"[{'Check and approve them' if waiting else 'Follow the progress'}](/actions?open={batch['id']})"
+    return _item(n, job, "needs_you" if waiting else "done", did, "\n\n".join(x for x in (link, _table(new[:MAX_ROWS]), problems) if x), "Your list")
+
+
+def _prepare_reminders(uid, tenant, agent_id, target, found, called):
+    """One email per person with exactly their records, waiting for approval. (sentence, link) or (sentence, "")."""
+    from . import agent_actions
+    seen = _seen(agent_id, int(time.time()) - REMIND_AGAIN_DAYS * 86400)
+    people, marks, without, recent = {}, [], 0, 0
+    for row in found:
+        person = agent_actions._recipient(row)
+        if not person:
+            without += 1
+            continue
+        mark = _mark("remind", person["to"].lower(), row)
+        if mark in seen:
+            recent += 1
+            continue
+        if person["to"].lower() not in people and len(people) >= MAX_REMINDERS:
+            continue
+        people.setdefault(person["to"].lower(), {**person, "name": person["name"] or _person_name(row), "rows": []})["rows"].append(row)
+        marks.append(mark)
+    notes = ([f"{recent} reminded in the last {REMIND_AGAIN_DAYS} days"] if recent else []) + ([f"{without} without an email address"] if without else [])
+    if not people:
+        return ("No reminders were prepared: " + ", ".join(notes) + ".") if notes else "", ""
+    word = called if called != "records" else "open"
+    drafts = []
+    for person in people.values():
+        lines = [", ".join(f"{str(k).replace('_', ' ')}: {v}" for k, v in row.items() if v not in (None, "") and not agent_actions.EMAIL_COLUMN.search(str(k))
+                           and str(v) != person["name"])[:600] for row in person["rows"][:20]]
+        drafts.append({"to": person["to"], "name": person["name"], "subject": f"Reminder: {len(lines)} {word} in {target['connector']}"[:200],
+                       "body": (f"Dear {person['name']}," if person["name"] else "Hello,") + f"\n\nOur records show the following as {word}:\n\n"
+                       + "\n".join(f"- {line}" for line in lines) + f"\n\nPlease take care of it, or reply to this email if it is already done.\n\nRegards,\n{target['connector']}"})
+    channels = [c for c in agent_actions.email_channels(uid, tenant) if c["enabled"]]
+    batch = agent_actions._store(uid, tenant, "ops", f"Remind {len(drafts)} people: {word} in “{target['title']}”", target, drafts, "awaiting_approval", "rules",
+                                 kind="email", channel=channels[0] if channels else {"connector": "Aadhi mail", "tool": "outbox", "template": "outbox"},
+                                 source_total=len(found), notify=("approval", "Reminders need approval", f"{len(drafts)} emails about {word} records in {target['connector']}"))
+    _remember(agent_id, marks)
+    return (f"{len(drafts)} reminder email{'s' if len(drafts) != 1 else ''} wait{'s' if len(drafts) == 1 else ''} for your approval."
+            + (f" Left out: {', '.join(notes)}." if notes else "")), f"[Check and send the reminders](/actions?open={batch['id']})"
+
+
+PERSON = re.compile(r"\b(member|customer|student|patient|guest|tenant|borrower|employee|client|contact|person|parent)\b", re.I)
+
+
+def _person_name(row):
+    return next((str(v)[:120] for k, v in row.items() if PERSON.search(str(k).replace("_", " ")) and v and "@" not in str(v) and not str(v).isdigit()), "")
+
+
+def run(uid, tenant, purpose, app, model_call=None, now=None, agent_id=None, source=None):
     """(summary, items, totals): one item per job, each saying what was read and what was found."""
     from . import agent_actions
     name = app["connector"]
@@ -217,15 +354,25 @@ def run(uid, tenant, purpose, app, model_call=None, now=None):
                 "Open Connect your systems and test the connection.", [], {**base, "error": "no readable lists"})
     offered = ", ".join(t["title"] for t in lists[:10])
     todo = jobs(purpose) or [re.sub(r"\s+", " ", purpose).strip()[:140]]
+    if source and source.get("connector_id") != app["connector_id"]:
+        source = None  # the agent was moved to another application
+    added = False
+    if source and not any(WRITE.match(job) for job in todo):
+        todo.insert(0, source["tool_title"])
     items, cache, needs_help = [], {}, "Its lists are: " + offered + "." if offered else "Aadhi found no lists in it."
     for n, job in enumerate(todo, 1):
+        if source and not added and (WRITE.match(job) or job == source["tool_title"]) and (
+                sum(bool(WRITE.match(j)) for j in todo) < 2 or any(_like(a, b) for a in _nouns(job) for b in _nouns(source["tool_title"]))):
+            added = True
+            items.append(_add_new_rows(uid, tenant, agent_id, source, forms, n, job))
+            continue
         if WRITE.match(job):
             nouns = _nouns(job)
             form = next((f for f in forms if any(_like(a, b) for a in nouns for b in _nouns(f["title"]))), None)
-            items.append(_item(n, job, "needs_you", "Nothing was added or changed: the agent does not know which record you mean.",
+            items.append(_item(n, job, "needs_you", "Nothing was added: the agent does not know which records you mean, and it does not make them up.",
                                (f"{name} has a form for this: **{form['title']}**. " if form else "") +
-                               "Open [Give an agent work](/actions) and type the details, for example the title and author. "
-                               "You check the record before it is saved.", name))
+                               "To let this agent add records by itself, share a list: open the agent, and under “Your application” paste a "
+                               "Google Sheets or Drive link. To add some once, open [Give an agent work](/actions) and type the details or upload an Excel file.", name))
             continue
         target = _pick(job, lists)
         if not target:
@@ -250,9 +397,17 @@ def run(uid, tenant, purpose, app, model_call=None, now=None):
             draft += f"\n\nThe first {MAX_ROWS} of {len(found)} are shown."
         if note:
             draft = note + "\n\n" + draft
-        if REMIND.search(job) and found:
-            draft += "\n\nNo reminders were sent. To email these people, open [Give an agent work](/actions) and ask for a reminder; you approve each email."
-        items.append(_item(n, job, "done", did, draft, label, flagged))
+        state = "done"
+        if REMIND.search(job) and found and agent_id:
+            try:
+                told, link = _prepare_reminders(uid, tenant, agent_id, target, found, called)
+            except Exception as error:  # noqa: BLE001 - the list itself was read and stands
+                _log.info("Reminders could not be prepared", exc_info=True)
+                told, link = f"The reminders could not be prepared: {str(error)[:150]}", ""
+            did += " " + told if told else ""
+            if link:
+                state, draft = "needs_you", link + "\n\n" + draft
+        items.append(_item(n, job, state, did, draft, label, flagged))
     count = {state: sum(i["state"] == state for i in items) for state in ("done", "needs_you", "failed")}
     flagged = [i for i in items if i["flagged"]]
     parts = [f"{count['done']} of {len(items)} jobs done in {name}"]

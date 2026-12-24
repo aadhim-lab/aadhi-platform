@@ -176,6 +176,18 @@ def validate(uid, tenant, key, value):
         if not apps([connector]):
             raise ValueError("Choose an application, not a mailbox, payment account or chat channel")
         return {"connector_id": connector["id"], "connector": connector["name"]}
+    if key == "list":
+        from . import agent_actions, bulk_import
+        target = next((t for t in agent_actions.targets(uid, tenant, enabled_only=False)
+                       if t["connector_id"] == connector["id"] and t["tool"] == value.get("tool") and t["access"] == "write"), None)
+        if not target:
+            raise ValueError("Choose what the rows of the list should be added as")
+        found = bulk_import.preview(target, {"url": value.get("url")})  # says now, not at night, when the list cannot be used
+        missing = [f["label"] for f in found["fields"] if f["required"] and f["name"] not in found["mapping"]]
+        if missing or not found["mapping"]:
+            raise ValueError(f"The list has no column for {', '.join(missing) or 'any field of “' + target['title'] + '”'}. Its columns are: {', '.join(found['columns'][:15])}.")
+        return {"connector_id": connector["id"], "connector": connector["name"], "tool": target["tool"], "tool_title": target["title"],
+                "url": value["url"].strip()}
     if key == "data_source":
         tool = tools.get(value.get("tool"))
         if not tool or tool["access"] != "read":

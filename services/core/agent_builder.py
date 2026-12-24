@@ -823,7 +823,8 @@ def _custom_run(blueprint, model_call=None, uid=None, tenant=None):
     purpose = blueprint["purpose"]
     app = app_agent.app_for(uid, tenant, blueprint)
     if app:
-        return app_agent.run(uid, tenant, purpose, app, model_call)
+        return app_agent.run(uid, tenant, purpose, app, model_call, agent_id=blueprint.get("_agent"),
+                             source=(blueprint.get("settings") or {}).get("list"))
     base = {"id": "RESULT-1", "subtitle": purpose[:140], "amount": None, "currency": None, "due_date": None,
             "reasons": [], "checks": [], "priority": "normal"}
     try:
@@ -873,6 +874,33 @@ RUNNERS = {"bill_pay": _bill_run, "collections": _collections_run, "procurement"
 RUNNERS.update(_more.RUNNERS)
 
 
+def _bill_number(item_id):
+    """The bill's own number in an item id (LIVE-<row>-<number>), without the row, which moves; empty when the bill has none."""
+    number = str(item_id).split("-", 2)[-1]
+    return "" if re.fullmatch(r"Row\d+", number) else number
+
+
+def _not_paid_twice(tenant, bills):
+    """Hold bills this organization already approved while its own list still shows them as unpaid."""
+    since = _now() - 90 * 86400
+    with connection() as db:
+        paid = [dict(r) for r in db.execute("""SELECT a.item_id,a.target,a.amount,a.confirmation,a.created_at FROM custom_agent_actions a
+                                               JOIN custom_agents g ON g.id=a.agent_id
+                                               WHERE a.tenant_id=? AND g.template='bill_pay' AND a.status='completed' AND a.created_at>=?""", (tenant, since)).fetchall()]
+    for bill in bills:
+        for done in paid:
+            same = done["target"] == bill["payee"][:200] and abs((done["amount"] or 0) - bill["amount"]) < 0.01
+            # Rows without a bill number are only recognised by payee and amount, within one billing month.
+            number = _bill_number(bill["id"])
+            if same and (number == _bill_number(done["item_id"]) if number else done["created_at"] > _now() - 25 * 86400):
+                on = datetime.fromtimestamp(done["created_at"], IST).strftime("%d %b %Y")
+                paid_by = f"Already sent for payment on {on} ({done['confirmation']})" if str(done["confirmation"]).startswith("pout_") \
+                    else f"Already approved for manual payment on {on}; your list still shows it as unpaid"
+                bill["match_issues"] = [paid_by, *(bill.get("match_issues") or [])]
+                break
+    return bills
+
+
 def _live_prepare(blueprint, uid, tenant, source, as_of=None):
     from . import agent_sources
     as_of = as_of or datetime.now(IST).date()
@@ -883,7 +911,7 @@ def _live_prepare(blueprint, uid, tenant, source, as_of=None):
     settings = blueprint.get("settings") or {}
     label = f"{source['connector']} · {source['tool_title']}"
     if blueprint["template"] == "bill_pay":
-        summary, items, totals = _bill_run(settings, as_of, agent_sources.bills_from(records, as_of, label))
+        summary, items, totals = _bill_run(settings, as_of, _not_paid_twice(tenant, agent_sources.bills_from(records, as_of, label)))
     else:
         summary, items, totals = _collections_run(settings, as_of, agent_sources.receivables_from(records, as_of), label)
     return f"Read {len(records)} rows from {label}. " + summary, items, {**totals, "source_rows": len(records)}
@@ -1017,14 +1045,14 @@ def _validate_schedule(schedule):
 
 
 LIVE_KEYS = {"bill_pay": ("data_source", "payout"), "collections": ("data_source", "email"),
-             "custom": ("app",), "email_report": ("app",), "support_triage": ("app",)}
+             "custom": ("app", "list"), "email_report": ("app",), "support_triage": ("app",)}
 
 
 def _split_live(uid, tenant, template, changes):
     """Validate connection settings (data source, payout, email) against the organization's connections."""
     changes = dict(changes or {})
     live = {}
-    for key in ("data_source", "payout", "email", "app"):
+    for key in ("data_source", "payout", "email", "app", "list"):
         if key in changes:
             if key not in LIVE_KEYS.get(template, ()):
                 raise ValueError(f"This agent does not use {'an' if key[0] in 'aeiou' else 'a'} {key.replace('_', ' ')} setting")
@@ -1195,6 +1223,7 @@ def start_run(uid, tenant, agent_id, trigger="manual", channel="workspace", as_o
             last = db.execute("SELECT proposals FROM custom_agent_runs WHERE tenant_id=? AND agent_id=? ORDER BY created_at DESC LIMIT 1",
                               (tenant, agent_id)).fetchone()
             blueprint["_previous"] = (json.loads(last["proposals"]).get("totals") or {}).get("fingerprints") if last else None
+    blueprint["_agent"] = agent_id
     if blueprint["template"] == "email_report":
         return _start_email_run(uid, tenant, agent, blueprint, trigger, channel, model_call, background)
     source = (blueprint.get("settings") or {}).get("data_source")
@@ -1452,6 +1481,12 @@ def _act_live(uid, tenant, agent, run_id, approved, channel):
                 db.execute("UPDATE custom_agent_actions SET status=?,confirmation=? WHERE run_id=? AND item_id=?",
                            ("failed" if "fail" in status.lower() else "completed", detail[:200], run_id, item["id"]))
         db.execute("UPDATE custom_agent_runs SET proposals=? WHERE id=?", (json.dumps(proposals), run_id))
+        if agent["template"] == "bill_pay":
+            from . import followups
+            for item in approved:
+                status, detail = results[item["id"]]
+                followups.follow_payout(db, tenant=tenant, agent_id=agent["id"], run_id=run_id, item=item, connector_id=channel["connector_id"],
+                                        uid=uid, payout_id=detail, state=status.replace("Payout ", "").lower())
         failed = sum(1 for s, _ in results.values() if "fail" in s.lower())
         notifications.notify(db, tenant, "failure" if failed else "success", f"{agent['name']}: {len(results) - failed} of {len(results)} done",
                              "; ".join(f"{s}" for s, _ in list(results.values())[:5])[:500], "/agent-builder?agent=" + agent["id"])
