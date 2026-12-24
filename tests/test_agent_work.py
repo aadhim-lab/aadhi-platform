@@ -24,7 +24,7 @@ BOOKS = [("The Hobbit", "Tolkien"), ("Emma", "Austen"), ("Dune", "Herbert")]
 class FakeApp(BaseHTTPRequestHandler):
     """A library web app without an API. `mode` decides how it answers a saved form."""
     books, logins, posts = [], 0, 0
-    mode, login_limit, busy_after = "list", None, None
+    mode, login_limit, busy_after, retry_after = "list", None, None, "120"
 
     def _send(self, code, body, headers=()):
         self.send_response(code)
@@ -65,7 +65,7 @@ class FakeApp(BaseHTTPRequestHandler):
             return self._send(302, "", [("Location", "/home"), ("Set-Cookie", f"sid=ok{FakeApp.logins}; Path=/")])
         FakeApp.posts += 1
         if FakeApp.busy_after is not None and FakeApp.posts > FakeApp.busy_after:
-            return self._send(429, "Slow down", [("Retry-After", "120")])
+            return self._send(429, "Slow down", [("Retry-After", FakeApp.retry_after)])
         if FakeApp.mode == "ignored":  # what looked like success before: the form again, nothing saved, no message
             return self._form()
         if FakeApp.mode == "invalid":

@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {Markdown} from './results.jsx';
-import {APP_TEMPLATES, AppSelect, AppSettings, ChooseApp, appsOf, suggestApp} from './app-picker.jsx';
+import {APP_TEMPLATES, AppSelect, AppSettings, ChooseApp, appsOf, listSetting, suggestApp} from './app-picker.jsx';
+import {UseCases} from './use-cases.jsx';
 
 const session = () => window.aadhiSession;
 const inr = value => value == null ? '' : '₹' + Math.round(value).toLocaleString('en-IN');
@@ -146,7 +147,7 @@ function Step({id, number, title, done, badge, children}) {
 function Blueprint({blueprint}) {
   return <div className="agb-blueprint">
     <p>{blueprint.summary}</p>
-    {blueprint.preview && <p className="erp-muted"><Badge tone="ai">Preview</Badge> This agent does the task itself: it reads live data when the request needs it (weather, exchange rates, website status, news, lists in your connected systems), otherwise Aadhi AI writes the result. It never changes records in other systems.</p>}
+    {blueprint.preview && <p className="erp-muted"><Badge tone="ai">Preview</Badge> This agent does the task itself: it reads live data when the request needs it (weather, exchange rates, website status, news, lists in your connected systems), otherwise Aadhi AI writes the result. It asks you before it adds or sends anything.</p>}
     <ol className="agb-pipeline" aria-label="What the agent does">
       {blueprint.steps.map((s, i) => <li key={i} data-kind={s.kind}>
         <span aria-hidden="true">{STEP_ICON[s.kind] || '•'}</span><strong>{s.title}</strong><small>{s.detail}</small>
@@ -327,6 +328,7 @@ export function AgentBuilder() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [connectors, setConnectors] = useState(null); // null until loaded
+  const [list, setList] = useState({url: '', tool: '', open: false});
   const [chosenApp, setApp] = useState(null); // null until the owner picks one; '' when they pick none
   // Worked out on every render, so it is right even when the applications load after the design.
   const app = chosenApp ?? suggestApp(purpose, connectors);
@@ -389,11 +391,22 @@ export function AgentBuilder() {
   }, [selected, tenant]);
   useEffect(() => { loadRuns(); }, [loadRuns]);
 
-  async function designAgent(event, text = purpose) {
+  async function designAgent(event, text = purpose, title = '') {
     event?.preventDefault();
     setBusy('design'); setError('');
-    try { const b = await session().api('agent-builder/design', 'POST', {purpose: text}); setBlueprint(b); setName(b.name); }
+    try { const b = await session().api('agent-builder/design', 'POST', {purpose: text}); setBlueprint(b); setName(title || b.name);
+      setTimeout(() => document.getElementById('agb-review')?.scrollIntoView({block: 'start', behavior: 'smooth'}), 60); }
     catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+
+  // A ready-made use case names the application, so the agent and its application always belong together.
+  function pickUseCase(useCase) {
+    const own = appsOf(connectors);
+    const id = useCase.app ? app || (own.length === 1 ? own[0].id : '') : '';
+    const text = useCase.text.replace('{app}', own.find(c => c.id === id)?.name.replace(/[.,:;]/g, ' ').trim() || 'our application');
+    setPurpose(text); setList({url: '', tool: '', open: useCase.adds});
+    if (useCase.app && id) setApp(id);
+    designAgent(null, text, useCase.name);
   }
 
   function addDetails(details) {
@@ -403,11 +416,15 @@ export function AgentBuilder() {
   }
 
   async function deploy() {
-    setBusy('deploy'); setError('');
+    setError('');
+    const custom = blueprint.template === 'custom';
+    if (custom && app && list.url.trim() && !list.tool) { setError('Choose what each row of your list should be added as.'); return; }
+    setBusy('deploy');
     try {
       const created = await session().api(base + '/custom-agents', 'POST', {purpose, name, schedule: blueprint.schedule,
-        settings: APP_TEMPLATES.includes(blueprint.template) ? {...blueprint.settings, ...(app || connectors ? {app: {connector_id: app || null}} : {})} : blueprint.settings});
-      setApp(null);
+        settings: APP_TEMPLATES.includes(blueprint.template) ? {...blueprint.settings, ...(app || connectors ? {app: {connector_id: app || null}} : {}),
+          ...(custom && listSetting(app, list) ? {list: listSetting(app, list)} : {})} : blueprint.settings});
+      setApp(null); setList({url: '', tool: '', open: false});
       setBlueprint(null); await refresh(created.id); setSelected(created.id);
       history.replaceState(null, '', '/agent-builder?agent=' + created.id);
     } catch (e) { setError(e.message); } finally { setBusy(''); }
@@ -482,6 +499,8 @@ export function AgentBuilder() {
 
     <ol className="erp-steps">
       <Step number="1" title="Describe the agent you need" done={Boolean(blueprint || agent)}>
+        <UseCases connectors={connectors} app={app} onApp={setApp} onPick={pickUseCase} busy={Boolean(busy)} />
+        <h3>Or describe your own</h3>
         <div className="erp-chips" role="group" aria-label="Start from an example">
           {examples.map(e => <button type="button" key={e.title} aria-pressed={purpose === e.text} onClick={() => { setPurpose(e.text); setBlueprint(null); }}>{e.title}</button>)}
         </div>
@@ -493,10 +512,10 @@ export function AgentBuilder() {
         </form>
       </Step>
 
-      {blueprint && <Step number="2" title="Review and deploy" badge={<Badge tone={blueprint.preview ? 'ai' : 'info'}>{TEMPLATE_LABEL[blueprint.template]}</Badge>}>
+      {blueprint && <Step id="agb-review" number="2" title="Review and deploy" badge={<Badge tone={blueprint.preview ? 'ai' : 'info'}>{TEMPLATE_LABEL[blueprint.template]}</Badge>}>
         {!blueprint.needs_details && <label className="agb-name">Agent name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>}
         {!blueprint.needs_details && <Blueprint blueprint={blueprint} />}
-        {APP_TEMPLATES.includes(blueprint.template) && !blueprint.questions?.some(q => q.key === 'app') && <ChooseApp connectors={connectors} value={app} onChange={setApp} />}
+        {APP_TEMPLATES.includes(blueprint.template) && !blueprint.questions?.some(q => q.key === 'app') && <ChooseApp connectors={connectors} value={app} onChange={id => { setApp(id); setList({...list, tool: ''}); }} list={blueprint.template === 'custom' ? list : null} onList={setList} />}
         <Connections needs={needsFor(blueprint.requirements?.filter(n => n.key !== 'app'), connectors)} live={blueprint.mode === 'live'} />
         {blueprint.needs_details ? <Clarify key={purpose} questions={blueprint.questions} busy={busy === 'design'} onAnswer={addDetails} connectors={connectors} app={app} onApp={setApp} />
           : canManage ? <div className="erp-row"><button type="button" className="erp-primary" onClick={deploy} disabled={Boolean(busy) || !name.trim()}>{busy === 'deploy' ? 'Deploying…' : 'Deploy agent'}</button>

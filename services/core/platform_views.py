@@ -94,7 +94,8 @@ def activity(uid, tenant, names, limit=60):
                           else "done" if action["posted"] == action["total"] else "failed"})
         for i, record in enumerate(action["records"] if action["total"] <= 50 and not reading else []):
             result = next((r for r in action["results"] if r["index"] == i), None)
-            label = next((str(v) for k, v in record.items() if "name" in k.lower()), f"Record {i + 1}")
+            named = lambda *words: next((str(v) for k, v in record.items() if v and any(w in k.lower() for w in words)), None)  # noqa: B023,E731
+            label = named("title", "subject") or named("name") or f"Record {i + 1}"
             steps.append({"label": label[:40], "state": "waiting" if result is None else ("done" if result["ok"] else "failed"),
                           "message": result["message"] if result else None})
         items.append({"kind": "action", "id": action["id"], "title": action["instruction"][:140],

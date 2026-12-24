@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {Empty, PageHeader, Status, api, session, useRoute, useSession, useTenantData, when, workTitle} from './ui.jsx';
 import {Markdown, download} from './results.jsx';
+import {ImportList, showValue} from './import-list.jsx';
 
 /** Lets a new user see an agent work before connecting anything of their own. */
 function TrySample({tenant, onConnected}) {
@@ -60,15 +61,45 @@ function QuickConnect({tenant, onConnected}) {
 }
 
 const readable = name => name.replace(/_/g, ' ').trim();
-function RecordsTable({records, editable, onChange}) {
+const ROWS_SHOWN = 25;
+/** The records of a batch. `fields` gives the names and choices the application itself uses. */
+function RecordsTable({records, editable, onChange, fields = {}}) {
+  const [all, setAll] = useState(false);
   const columns = useMemo(() => [...new Set(records.flatMap(r => Object.keys(r)))], [records]);
-  return <div className="at-table-wrap"><table className="at-table ax-records">
-    <thead><tr><th scope="col">#</th>{columns.map(c => <th key={c} scope="col">{readable(c)}</th>)}{editable && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr></thead>
-    <tbody>{records.map((r, i) => <tr key={i}><td>{i + 1}</td>{columns.map(c => <td key={c}>
-      {editable ? <input aria-label={`${c} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => onChange(records.map((x, j) => j === i ? {...x, [c]: e.target.value} : x))} /> : typeof r[c] === 'boolean' ? (r[c] ? 'Yes' : 'No') : (r[c] ?? '')}
-    </td>)}{editable && <td><button type="button" className="ax-link" onClick={() => onChange(records.filter((_, j) => j !== i))}>Remove</button></td>}</tr>)}</tbody>
-  </table></div>;
+  const label = c => fields[c]?.title || readable(c);
+  const set = (i, c, value) => onChange(records.map((x, j) => j === i ? {...x, [c]: value} : x));
+  const shown = all ? records : records.slice(0, ROWS_SHOWN);
+  return <><div className="at-table-wrap"><table className="at-table ax-records">
+    <thead><tr><th scope="col">#</th>{columns.map(c => <th key={c} scope="col">{label(c)}</th>)}{editable && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr></thead>
+    <tbody>{shown.map((r, i) => <tr key={i}><td>{i + 1}</td>{columns.map(c => <td key={c}>
+      {!editable ? showValue(r[c], fields[c])
+        : fields[c]?.enum ? <select aria-label={`${label(c)} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => set(i, c, e.target.value)}>
+          {!fields[c].enum.map(String).includes(String(r[c] ?? '')) && <option value={r[c] ?? ''}>{r[c] ?? ''}</option>}
+          {fields[c].enum.map(v => <option key={v} value={v}>{showValue(v, fields[c])}</option>)}</select>
+        : <input aria-label={`${label(c)} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => set(i, c, e.target.value)} />}
+    </td>)}{editable && <td><button type="button" className="ax-link" aria-label={`Remove record ${i + 1}`} onClick={() => onChange(records.filter((_, j) => j !== i))}>Remove</button></td>}</tr>)}</tbody>
+  </table></div>
+  {records.length > shown.length && <button type="button" className="ax-link" onClick={() => setAll(true)}>Show all {records.length}</button>}</>;
 }
+
+/** What happened to a batch: the problems first, grouped, then every saved record on request. */
+function Results({item}) {
+  const done = item.kind === 'email' ? 'sent' : 'saved';
+  const problems = new Map();
+  for (const r of item.results) if (!r.ok) problems.set(r.message, [...(problems.get(r.message) || []), r.index + 1]);
+  const good = item.results.filter(r => r.ok);
+  const left = item.total - item.attempted;
+  return <>
+    {problems.size > 0 && <ul className="ax-results">{[...problems].map(([message, rows]) => <li key={message}>
+      <Status value="failed" /> {rows.length > 1 ? 'Records' : 'Record'} {rows.slice(0, 12).join(', ')}{rows.length > 12 ? ` and ${rows.length - 12} more` : ''}: {message}</li>)}</ul>}
+    {left > 0 && FINISHED.includes(item.status) && <p className="erp-muted">{left} {left === 1 ? 'record was' : 'records were'} not {item.kind === 'email' ? 'sent' : 'tried'} after that.</p>}
+    {good.length > 0 && <details><summary>{good.length} {done}: see each one</summary><ul className="ax-results">{good.map(r => <li key={r.index}>
+      <Status value="succeeded" /> Record {r.index + 1}: {r.message}</li>)}</ul></details>}
+  </>;
+}
+const WORKING = ['preparing', 'queued', 'running'];
+const FINISHED = ['succeeded', 'partial', 'failed', 'cancelled'];
+const clock = ms => new Date(ms).toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'});
 
 function EmailDrafts({drafts, editable, onChange}) {
   const set = (i, key, value) => onChange(drafts.map((d, j) => j === i ? {...d, [key]: value} : d));
@@ -98,7 +129,7 @@ export function fittingSuggestions(suggestions, targets) {
   if (own.length) return own;
   const lists = targets.filter(t => t.access === 'read' && /^list\s/i.test(t.title)).map(t => t.title.replace(/^list\s+/i, '').toLowerCase());
   const adds = targets.filter(t => t.access === 'write' && t.enabled && /^(create|add)\s/i.test(t.title)).map(t => t.title.replace(/^(create|add)\s+/i, '').toLowerCase());
-  const ideas = [...lists.slice(0, 3).map(name => `Show our ${name} and tell me what needs attention`), ...adds.slice(0, 1).map(name => `Create 2 ${name.replace(/s$/, '')}s`)];
+  const ideas = [...lists.slice(0, 3).map(name => `Show our ${name} and tell me what needs attention`), ...adds.slice(0, 1).map(name => `Create 2 sample ${name.replace(/s$/, '')}s`)];
   return ideas.length ? ideas : suggestions;
 }
 const toCsv = rows => { const cols = [...new Set(rows.flatMap(r => Object.keys(r)))]; const q = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? ''); return [cols.join(','), ...rows.map(r => cols.map(c => q(r[c])).join(','))].join('\n'); };
@@ -113,7 +144,9 @@ export function AgentActions({fixedAgent, embedded}) {
   const [agent, setAgent] = useState(fixedAgent || 'erp');
   const [target, setTarget] = useState('');
   const [instruction, setInstruction] = useState('');
-  const [draft, setDraft] = useState(null);
+  const [current, setCurrent] = useState(null); // the open batch, always complete (the list below may be shortened)
+  const [always, setAlways] = useState(false);
+  const [fromList, setFromList] = useState(false);
   const [records, setRecords] = useState([]);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -150,7 +183,7 @@ export function AgentActions({fixedAgent, embedded}) {
     choose(bestFor(instruction));
   }, [instruction]);
   function changeAgent(id) {
-    setAgent(id); setPicked(false); setDraft(null);
+    setAgent(id); setPicked(false); setCurrent(null);
     choose(bestFor(instruction || suggestionsOf(id)[0], id) || bestFor((agents.find(a => a.id === id)?.hints || []).join(' '), id));
   }
   useEffect(() => {
@@ -164,8 +197,42 @@ export function AgentActions({fixedAgent, embedded}) {
     document.addEventListener('aadhi-action-idea', onIdea);
     return () => document.removeEventListener('aadhi-action-idea', onIdea);
   }, []);
-  const live = draft && (history.data || []).find(a => a.id === draft.id);
-  const current = live || draft;
+  function show(item) { setCurrent(item); setRecords(item.records); setAlways(false); }
+  async function open(id) {
+    setError('');
+    try { show(await api(tenant, `/agent-actions/${encodeURIComponent(id)}`)); setTimeout(() => document.getElementById('ax-current')?.scrollIntoView({block: 'start', behavior: 'smooth'}), 50); }
+    catch (e) { setError(e.message); }
+  }
+  useEffect(() => {
+    if (embedded || !tenant) return undefined;
+    const openLinked = () => { const id = location.pathname === '/actions' && new URLSearchParams(location.search).get('open'); if (id) open(id); };
+    openLinked();
+    document.addEventListener('aadhi-route', openLinked);
+    return () => document.removeEventListener('aadhi-route', openLinked);
+  }, [tenant]);
+  // The work runs in the background. Follow the open batch while it does, and when someone else decided it.
+  const listed = current && (history.data || []).find(a => a.id === current.id);
+  const moved = Boolean(listed && listed.status !== current.status);
+  useEffect(() => {
+    if (!active || !current || !(WORKING.includes(current.status) || moved)) return undefined;
+    let ended = false;
+    const timer = setTimeout(async () => {
+      try {
+        const next = await api(tenant, `/agent-actions/${current.id}`);
+        if (ended) return;
+        if (next.status !== current.status) {
+          history.reload();
+          if (current.status === 'preparing') {
+            setRecords(next.records);
+            if (next.status === 'failed') setError(next.error || 'The agent could not prepare this.');
+            else { setTarget(next.connector_id + '|' + next.tool); setPicked(true); }
+          }
+        }
+        setCurrent(next);
+      } catch { if (!ended) setCurrent({...current}); /* tries again */ }
+    }, moved ? 0 : 2000);
+    return () => { ended = true; clearTimeout(timer); };
+  }, [current, moved, active, tenant]);
   function suggestionsOf(id) { return fittingSuggestions(agents.find(a => a.id === id)?.suggestions || [], list); }
   const suggestions = suggestionsOf(agent);
 
@@ -175,23 +242,30 @@ export function AgentActions({fixedAgent, embedded}) {
     catch (e) { setError(e.message); } finally { setBusy(''); }
   }
   async function prepare(event) {
-    event.preventDefault(); setBusy('prepare'); setError(''); setDraft(null);
+    event.preventDefault(); setBusy('prepare'); setError(''); setCurrent(null);
     try {
-      const created = await api(tenant, '/agent-actions', 'POST', {agent, instruction: instruction.trim(), connector_id: chosen.connector_id, tool: chosen.tool});
-      setDraft(created); setRecords(created.records); history.reload();
-      if (created.connector_id !== chosen.connector_id || created.tool !== chosen.tool) { setTarget(created.connector_id + '|' + created.tool); setPicked(true); }
+      show(await api(tenant, '/agent-actions', 'POST', {agent, instruction: instruction.trim(), connector_id: chosen.connector_id, tool: chosen.tool, background: true}));
+      history.reload();
     } catch (e) { setError(e.message); } finally { setBusy(''); }
   }
   async function approve(yes) {
     setBusy('decide'); setError('');
     try {
       if (yes && JSON.stringify(records) !== JSON.stringify(current.records)) await api(tenant, `/agent-actions/${current.id}/records`, 'PUT', {records});
-      setDraft(await api(tenant, `/approvals/action/${current.id}`, 'POST', {approve: yes})); history.reload();
+      setCurrent(await api(tenant, `/approvals/action/${current.id}`, 'POST', {approve: yes, always: yes && always})); history.reload();
     } catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
+  async function retry(unsure) {
+    setBusy('retry'); setError('');
+    try { setCurrent(await api(tenant, `/agent-actions/${current.id}/retry${unsure ? '?unsure=true' : ''}`, 'POST')); history.reload(); }
+    catch (e) { setError(e.message); } finally { setBusy(''); }
   }
 
   if (!ready) return null;
   const grouped = list.reduce((acc, t) => { (acc[t.connector] ||= []).push(t); return acc; }, {});
+  const currentFields = current ? list.find(t => t.connector_id === current.connector_id && t.tool === current.tool)?.fields || {} : {};
+  const importing = fromList && chosen?.access === 'write';
+  const preparing = busy === 'prepare' || current?.status === 'preparing';
   const agentName = agents.find(a => a.id === agent)?.name || 'Agent';
 
   return <div className={embedded ? 'ax-embedded' : 'ax-page'}>
@@ -222,44 +296,60 @@ export function AgentActions({fixedAgent, embedded}) {
       </div>
       {chosen && !chosen.enabled && <p className="ax-note">Agents are not allowed to do this yet. {canDecide
         ? <button type="button" className="ax-link" onClick={enable} disabled={busy === 'enable'}>Allow “{chosen.title}”</button> : 'Ask an owner or admin to allow it.'}</p>}
-      {chosen && chosen.access === 'write' && <p className="erp-muted ax-fields">Fields the agent fills: {Object.keys(chosen.fields).slice(0, 14).map(readable).join(', ')}{Object.keys(chosen.fields).length > 14 ? '…' : ''}</p>}
+      {chosen && chosen.access === 'write' && <p className="erp-muted ax-fields">Fields the agent fills: {Object.entries(chosen.fields).slice(0, 14).map(([k, f]) => (f.title || readable(k)) + (chosen.required?.includes(k) ? ' (needed)' : '')).join(', ')}{Object.keys(chosen.fields).length > 14 ? '…' : ''}</p>}
       {chosen && chosen.access === 'read' && <p className="erp-muted ax-fields">The agent reads this list now (nothing changes in your system){chosen.columns?.length ? ': ' + chosen.columns.slice(0, 10).map(readable).join(', ') : ''}. Ask a question about it, or ask it to email the people in it; emails wait for your approval.</p>}
-      <label>What should the {agentName} do?<textarea rows={3} value={instruction} onChange={e => setInstruction(e.target.value)} required minLength={3} maxLength={2000}
-        placeholder={suggestions[0] || 'Describe the records to create'} /></label>
-      {suggestions.length > 0 && <div className="mk-chips" role="group" aria-label="Examples">{suggestions.map(s => <button key={s} type="button" onClick={() => setInstruction(s)}>{s}</button>)}</div>}
-      <div className="ax-row">
-        <span className="erp-muted">{chosen?.access === 'write' ? 'The agent decides how many records from your request (say “5 customers” to set it).' : ''}</span>
-        <button className="ax-primary" disabled={!chosen?.enabled || Boolean(busy)}>{busy === 'prepare' ? (chosen?.access === 'read' ? 'Reading your system…' : 'The agent is preparing records…')
-          : chosen?.access === 'read' ? (/[\w.%+-]+@[\w-]+\.[a-z]{2,}/i.test(instruction) ? (canDecide ? 'Read and send the email' : 'Read and prepare the email') : EMAIL_INTENT.test(instruction) ? 'Read the list and draft emails' : 'Read and answer') : 'Prepare records'}</button>
-      </div>
+      {chosen?.access === 'write' && <div className="mk-chips" role="group" aria-label="How do you want to give the details?">
+        <button type="button" aria-pressed={!fromList} onClick={() => setFromList(false)}>Write it</button>
+        <button type="button" aria-pressed={fromList} onClick={() => setFromList(true)}>From Excel, CSV or Google Drive</button></div>}
+      {importing ? <ImportList key={target} tenant={tenant} target={chosen} agent={agent} canPrepare={chosen.enabled} onCreated={item => { show(item); history.reload(); }} /> : <>
+        <label>What should the {agentName} do?<textarea rows={3} value={instruction} onChange={e => setInstruction(e.target.value)} required minLength={3} maxLength={2000}
+          placeholder={suggestions[0] || 'Describe the records to create'} /></label>
+        {suggestions.length > 0 && <div className="mk-chips" role="group" aria-label="Examples">{suggestions.map(s => <button key={s} type="button" onClick={() => setInstruction(s)}>{s}</button>)}</div>}
+        <div className="ax-row">
+          <span className="erp-muted">{chosen?.access === 'write' && !chosen.sample ? 'Write the details of each record. The agent uses only what you write and never makes up records, unless you ask for sample ones.' : ''}</span>
+          <button className="ax-primary" disabled={!chosen?.enabled || Boolean(busy) || preparing}>{preparing ? (chosen?.access === 'read' ? 'Reading your system…' : 'The agent is preparing records…')
+            : chosen?.access === 'read' ? (/[\w.%+-]+@[\w-]+\.[a-z]{2,}/i.test(instruction) ? (canDecide ? 'Read and send the email' : 'Read and prepare the email') : EMAIL_INTENT.test(instruction) ? 'Read the list and draft emails' : 'Read and answer') : 'Prepare records'}</button>
+        </div></>}
       {error && <p className="erp-error" role="alert">{error}</p>}
     </form>}
-    {current && <section className="ax-panel" aria-live="polite">
+    {current && !(current.status === 'failed' && !current.total) && <section className="ax-panel" id="ax-current" aria-live="polite">
       <div className="ax-panel-head ax-row"><h2>{current.agent_name}: {current.tool_title} in {current.connector_name}</h2><Status value={current.status} /></div>
-      <p className="erp-muted">{current.instruction} · {current.kind === 'read' ? `read ${current.total} records just now` : 'prepared by ' + (current.generated_by === 'model' ? 'AI' : current.generated_by === 'rules' ? 'Aadhi’s built-in rules, because the AI was busy' : 'you')}
-        {current.kind === 'email' && ` · ${current.total} emails from ${current.source_total} records · sending through ${current.channel?.connector || 'email'}`}</p>
-      {current.kind === 'email' && current.channel?.tool === 'outbox' && <p className="ax-note">No email provider is connected and Aadhi mail is not set up, so emails are not sent. <a href="/integrations" data-page>Connect Gmail, Zoho or any mailbox</a> to send for real.</p>}
-      {current.kind === 'read' && current.answer && <div className="rx-result"><Markdown text={current.answer} /></div>}
-      {current.kind === 'email' ? <EmailDrafts drafts={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />
-        : <RecordsTable records={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />}
-      {current.kind === 'read' && current.records.length > 0 && <div className="ax-row"><button type="button" onClick={() => download('records.csv', toCsv(current.records), 'text/csv')}>Download CSV</button>
-        <button type="button" onClick={() => setInstruction('Email each of these about ')}>Email these people…</button></div>}
-      {current.status === 'awaiting_approval' && (canDecide ? <div className="ax-row">
-        <button type="button" className="ax-primary" onClick={() => approve(true)} disabled={Boolean(busy) || !records.length}>{current.kind === 'email' ? `Approve and send ${records.length} emails` : `Approve and post ${records.length} records`}</button>
-        <button type="button" onClick={() => approve(false)} disabled={Boolean(busy)}>Reject</button>
-        <span className="erp-muted">You can also approve it later in Approvals.</span></div>
-        : <p className="ax-note">Sent for approval. An owner or admin approves it in Approvals; you'll get a notification when it's done.</p>)}
-      {['queued', 'running'].includes(current.status) && <p className="ax-note"><span className="erp-spinner" aria-hidden="true" /> {current.kind === 'email' ? 'Sending email' : 'Posting record'} {current.results.length + 1} of {current.total}…</p>}
-      {current.kind !== 'read' && current.results?.length > 0 && <ul className="ax-results">{current.results.map(r => <li key={r.index} data-ok={r.ok}>
-        <Status value={r.ok ? 'succeeded' : 'failed'} /> Record {r.index + 1}: {r.message}</li>)}</ul>}
-      {current.kind !== 'read' && ['succeeded', 'partial', 'failed'].includes(current.status) && <p className="ax-note">{current.posted} of {current.total} {current.kind === 'email' ? 'emails sent' : 'records posted'}. Everyone in your organization was notified. <a href="/runs" data-page>See it in Activity</a></p>}
+      {current.status === 'preparing' ? <p className="ax-note"><span className="erp-spinner" aria-hidden="true" /> The agent is working on “{workTitle(current.instruction, current.agent_name)}”. You can leave this page. You get a notification when it needs you or is done.</p> : <>
+        <p className="erp-muted">{workTitle(current.instruction, current.agent_name)} · {current.kind === 'read' ? `read ${current.total} records just now` : 'prepared by ' + (current.generated_by === 'model' ? 'AI' : current.generated_by === 'rules' ? 'Aadhi’s built-in rules, because the AI was busy' : 'you')}
+          {current.kind === 'email' && ` · ${current.total} emails${current.source_total ? ` from ${current.source_total} records` : ''} · sending through ${current.channel?.connector || 'email'}`}</p>
+        {current.kind === 'email' && current.channel?.tool === 'outbox' && <p className="ax-note">No email provider is connected and Aadhi mail is not set up, so emails are not sent. <a href="/integrations" data-page>Connect Gmail, Zoho or any mailbox</a> to send for real.</p>}
+        {current.invented && current.status === 'awaiting_approval' && <p className="ax-warning" role="note"><strong>These are made-up examples.</strong> The agent invented the details because you asked for sample records. Approve only if you want them in {current.connector_name}.</p>}
+        {current.note && <p className="ax-note">{current.note}{current.waiting_until ? ` Next try at about ${clock(current.waiting_until)}.` : ''}</p>}
+        {WORKING.includes(current.status) && <div className="ax-progress"><progress max={current.total} value={current.attempted} aria-label="Progress" />
+          <span role="status">{current.kind === 'email' ? 'Sending email' : 'Saving record'} {Math.min(current.attempted + 1, current.total)} of {current.total}. It runs in the background, so you can leave this page.</span></div>}
+        {current.always_allowed && WORKING.includes(current.status) && <p className="erp-muted">Started without asking, because you always allow this. <a href="/control-tower" data-page>Change it in Approvals</a></p>}
+        {current.kind !== 'read' && FINISHED.includes(current.status) && <p className={current.status === 'succeeded' ? 'ax-note' : 'ax-warning'} role="status">
+          <strong>{current.posted} of {current.total} {current.kind === 'email' ? 'emails sent' : `saved in ${current.connector_name}`}.</strong> {current.error && current.status !== 'succeeded' ? current.error + ' ' : ''}<a href="/runs" data-page>See it in Activity</a></p>}
+        {current.kind !== 'read' && current.results?.length > 0 && <Results item={current} />}
+        {canDecide && (current.can_retry || current.unsure > 0) && FINISHED.includes(current.status) && <div className="ax-row ax-start">
+          {current.can_retry && <button type="button" className="ax-primary" disabled={Boolean(busy)} onClick={() => retry(false)}>Try the rest again</button>}
+          {current.unsure > 0 && <button type="button" disabled={Boolean(busy)} onClick={() => retry(true)}>I checked, {current.unsure === 1 ? 'it is' : 'they are'} not there. Try again</button>}</div>}
+        {current.kind === 'read' && current.answer && <div className="rx-result"><Markdown text={current.answer} /></div>}
+        {current.kind === 'email' ? <EmailDrafts drafts={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />
+          : <RecordsTable key={current.id} fields={currentFields} records={current.status === 'awaiting_approval' ? records : current.records} editable={current.status === 'awaiting_approval'} onChange={setRecords} />}
+        {current.kind === 'read' && current.records.length > 0 && <div className="ax-row"><button type="button" onClick={() => download('records.csv', toCsv(current.records), 'text/csv')}>Download CSV</button>
+          <button type="button" onClick={() => setInstruction('Email each of these about ')}>Email these people…</button></div>}
+        {current.status === 'awaiting_approval' && (canDecide ? <>
+          {current.can_always_allow && <label className="ax-check"><input type="checkbox" checked={always} onChange={e => setAlways(e.target.checked)} />
+            <span>From now on, do “{current.tool_title}” in {current.connector_name} without asking me <small>Up to 200 records at a time. You can stop this in Approvals.</small></span></label>}
+          <div className="ax-row">
+            <button type="button" className="ax-primary" onClick={() => approve(true)} disabled={Boolean(busy) || !records.length}>{current.kind === 'email' ? `Approve and send ${records.length} emails` : `Approve and save ${records.length} record${records.length === 1 ? '' : 's'}`}</button>
+            <button type="button" onClick={() => approve(false)} disabled={Boolean(busy)}>Reject</button>
+            <span className="erp-muted">You can also approve it later in Approvals.</span></div></>
+          : <p className="ax-note">Sent for approval. An owner or admin approves it in Approvals; you'll get a notification when it's done.</p>)}
+      </>}
     </section>}
     {(history.data || []).length > 0 && <section className="ax-panel">
       <div className="ax-panel-head"><h2>Recent agent work in your systems</h2></div>
       <ul className="ax-list">{history.data.filter(a => !fixedAgent || a.agent === fixedAgent).slice(0, 10).map(a => <li key={a.id} className="ax-history">
         <span><span className="ax-kind">{a.agent_name} · {a.connector_name} · {a.tool_title}</span><strong>{workTitle(a.instruction, a.agent_name)}</strong>
-          <small>{when(a.created_at)} · {a.kind === 'read' ? `${a.total} records read` : `${a.posted} of ${a.total} ${a.kind === 'email' ? 'emails sent' : 'posted'}`}{a.error ? ' · ' + a.error : ''}</small></span>
-        <span className="ax-row"><Status value={a.status} /><button type="button" className="ax-link" onClick={() => { setDraft(a); setRecords(a.records); }}>Open</button></span>
+          <small>{when(a.created_at)} · {a.kind === 'read' ? `${a.total} records read` : a.status === 'preparing' ? 'getting it ready' : `${a.posted} of ${a.total} ${a.kind === 'email' ? 'emails sent' : 'saved'}`}{a.error ? ' · ' + a.error : ''}</small></span>
+        <span className="ax-row"><Status value={a.status} /><button type="button" className="ax-link" onClick={() => open(a.id)}>Open</button></span>
       </li>)}</ul>
     </section>}
     {list.length > 0 && !embedded && canDecide && <details className="ax-panel"><summary>Connect another system</summary><QuickConnect tenant={tenant} onConnected={targets.reload} /></details>}

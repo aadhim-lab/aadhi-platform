@@ -182,14 +182,14 @@ TEMPLATES = {
     },
     "custom": {
         "name": "Custom Agent",
-        "summary": "An agent built around your description. It prepares a plan and a draft output for review.",
+        "summary": "An agent built around your description. It does each job on every run and shows you the result of each one.",
         "keywords": {},
         "sources": ["Connected systems you choose in Integrations"],
         "steps": [
-            ("read", "Understand", "Read the request and the connected sources."),
-            ("plan", "Draft", "Prepare a recommended plan and output."),
-            ("approve", "Your review", "You review the draft before anything is used."),
-            ("report", "Record", "The draft and your decision are kept in the audit log."),
+            ("read", "Read", "Open your application and read the lists each job needs."),
+            ("plan", "Work", "Do each job: find what is overdue or open, and prepare new records or reminders."),
+            ("approve", "Your approval", "New records and emails wait for your yes, unless you always allow that kind of record."),
+            ("report", "Report", "Show the result of every job, and email it when you ask for that."),
         ],
         "action": "Accept", "action_done": "Accepted",
     },
@@ -502,7 +502,7 @@ def design(text):
         guardrails[1:1] = extra
         autopilot = None
     if template == "custom":
-        guardrails[:2] = ["Only reads from your systems: it never adds, changes or deletes records.",
+        guardrails[:2] = ["Adds records only after your approval, and only from the list or details you give. It never makes them up.",
                           "Emails its result only to the addresses you set for it, if any."]
     if autopilot:
         settings["auto_approve_limit"] = autopilot

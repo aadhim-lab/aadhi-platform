@@ -6,6 +6,7 @@ reported with its row number instead of being filled in, and the person can chan
 """
 import base64
 import csv
+import http.client
 import io
 import re
 import zipfile
@@ -213,6 +214,8 @@ def fetch_link(url):
         if google and re.search(r"HTTP (?:401|403|404|410)", str(error)):
             raise SourceError(SHARE_HELP) from None
         raise
+    except (OSError, http.client.HTTPException):
+        raise SourceError(f"{'Google' if google else 'The website with your list'} could not be reached. Try again in a minute, or upload the file.") from None
     if len(body) >= ai_sources.MAX_PAGE_BYTES:
         raise SourceError("This list is too large to read from a link. Download it and upload the file.")
     if "html" in kind.lower() or body.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):

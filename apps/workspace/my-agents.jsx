@@ -31,7 +31,7 @@ export function MyAgents() {
     {error && <p className="erp-error" role="alert">{error}</p>}
     {message && <p className="ax-note" role="status">{message}</p>}
     {!data && !error && <p className="erp-muted" role="status">Loading your agents…</p>}
-    {data?.length === 0 && <Empty title="No agents yet" action={<a className="ax-primary ax-button" data-page href="/agent-builder">Build your first agent</a>}>Describe a job you do every day, and Aadhi builds an agent for it.</Empty>}
+    {data?.length === 0 && <Empty title="No agents yet" action={<a className="ax-primary ax-button" data-page href="/agent-builder">Choose a ready-made agent</a>}>Pick one for your kind of business, or describe a job you do every day and Aadhi builds an agent for it.</Empty>}
     {data?.length > 0 && <ul className="ma-list">{data.map(agent => {
       const paused = agent.status !== 'active';
       const app = agent.blueprint?.settings?.app?.connector || agent.blueprint?.settings?.data_source?.connector;
