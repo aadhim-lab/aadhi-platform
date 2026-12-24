@@ -200,7 +200,7 @@ def web_monitor_run(settings, as_of, previous=None, request=None):
             "due_label": f"{ms} ms" if ms is not None else "No answer",
             "recommendation": "act" if problems else "info", "reasons": problems, "checks": checks,
             "priority": "high" if any(p.startswith(("Unreachable", "Answered")) for p in problems) else "normal",
-            "response_ms": ms, "http_status": status,
+            "response_ms": ms, "http_status": status, "url": url,
         })
     bad = [i for i in items if i["recommendation"] == "act"]
     summary = (f"Checked {len(items)} address{'es' if len(items) != 1 else ''}: "
@@ -275,7 +275,9 @@ def fx_watch_run(settings, as_of, request=None):
     summary = (f"Rates for {len(items)} currencies against {base} on {days[-1]}. "
                + (f"{len(moved)} moved more than {threshold}% since {days[-2]}." if moved else f"No move above {threshold}%.")
                + (f" No reference rate is published for {', '.join(missing)}." if missing else ""))
-    return summary, items, {"as_of": days[-1], "previous": days[-2], "moved": len(moved)}
+    return summary, items, {"as_of": days[-1], "previous": days[-2], "moved": len(moved), "sources": [
+        {"name": "European Central Bank reference rates, through Frankfurter", "url": "https://frankfurter.dev/",
+         "data_url": f"{FX_API}/{start}..?base=EUR&symbols={symbols}", "read_at": int(time.time())}]}
 
 
 # ---------------------------------------------------------------- connections each agent needs

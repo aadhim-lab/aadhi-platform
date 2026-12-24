@@ -5,6 +5,12 @@ vps1. Newest first. Each entry links its pull request.
 
 ## 24 December 2026
 
+**Demo agents on real data**
+- New page **Try a demo agent** (`/demo-agents`): seven of Aadhi's own agents, each reading a real public source with its original address (`agent_samples.py`, `demo-agents.jsx`). Trying one saves nothing and needs no AI model.
+- **Make my own** opens Agent Builder with the request, the choices and the source filled in. The deployed agent runs on its schedule like any other.
+- Sources: Mozilla Bugzilla, European Central Bank rates (Frankfurter), World Bank, openFDA, U.S. Geological Survey, and public websites. All are free and need no key. See [the list](agents-and-app-builder.md#demo-agents-servicescoreagent_samplespy).
+- Agent runs link each item, and the whole result, to the original source when there is one.
+
 **Orchestration**
 - New page **Orchestration** in the menu: what every agent does now, what needs you, what comes next and what was done in the last 24 hours, across goals, tasks, connected systems and built agents.
 - Give a goal in plain words, once or repeating. A coordinator plans the steps, gives each to the agent that fits (a connected application, a built agent, an Aadhi expert or an outside helper), checks the results and changes the plan when a step fails, up to 3 times before it asks (`orchestration.py`).
