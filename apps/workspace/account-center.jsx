@@ -17,6 +17,9 @@ const ROLE_TEXT = {
 const PERMISSION_TEXT = {read: 'View workspace', write: 'Create and change', approve: 'Approve and run', manage_team: 'See the team',
   invite: 'Invite teammates', manage_roles: 'Change roles', billing: 'Billing and invoices', environment: 'Change where agents work', delete_org: 'Close organization'};
 
+let asking = null; // several parts of the page want the same answer at the same moment
+const askMe = () => asking ||= session().api('me').finally(() => { asking = null; });
+
 /** The signed-in person's profile and organizations, refreshed on sign-in, organization change and account events. */
 export function useMe() {
   const {ready, tenant} = useSession();
@@ -24,7 +27,7 @@ export function useMe() {
   const load = useCallback(async () => {
     if (!session()?.signedIn()) { setMe(null); return; }
     try {
-      const data = await session().api('me');
+      const data = await askMe();
       setMe(data);
       document.body.dataset.platformAdmin = String(Boolean(data.platform_admin));
     } catch { /* the session handler signs out on 401 */ }
@@ -71,8 +74,8 @@ export function AccountBanner() {
       <a className="ax-primary acct-cta" href="/billing" data-page>Choose a plan</a>
     </div>);
   } else if (sub?.status === 'trial') {
-    notices.push(<div key="trial" className="acct-banner" data-tone={sub.days_left <= 2 ? 'warn' : 'info'} role="status">
-      <Icon name="spark" /><p><strong>Free trial: {sub.days_left} {sub.days_left === 1 ? 'day' : 'days'} left</strong> (until {day(sub.ends_at)}). Try every feature. Premium AI models come with a paid plan.</p>
+    notices.push(<div key="trial" className="acct-banner acct-trial" data-tone={sub.days_left <= 2 ? 'warn' : 'info'} role="status">
+      <Icon name="spark" /><p><strong>Free trial: {sub.days_left} {sub.days_left === 1 ? 'day' : 'days'} left</strong><span className="acct-more"> (until {day(sub.ends_at)}). Try every feature. Premium AI models come with a paid plan.</span></p>
       <a className="acct-cta" href="/billing" data-page>See plans</a>
     </div>);
   }

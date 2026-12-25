@@ -132,7 +132,9 @@ function Team({team, error, at, onAdd, onClose, canAdd, onDrag}) {
     for (const o of team || []) if (!words || (o.group + ' ' + o.name).toLowerCase().includes(words)) found.set(o.group, [...(found.get(o.group) || []), o]);
     return [...found];
   }, [team, find]);
-  const outside = (team || []).some(o => o.kind === 'outside');
+  const own = (team || []).some(o => o.kind === 'outside' && !o.ref.startsWith('tool:ready_'));
+  const [ready, setReady] = useState([]);
+  useEffect(() => { if (team) fetch('/api/connectors/directory').then(r => r.json()).then(all => setReady(all.filter(t => t.ready && !team.some(o => o.ref.startsWith(`tool:${t.id}:`))))).catch(() => {}); }, [team]);
   return <aside className="st-side" id="st-team" aria-label="Team">
     <div className="ax-row st-side-head"><h3>{at === null ? 'Team' : 'Who does this step?'}</h3>{at !== null && <button type="button" className="ax-link" onClick={onClose}>Cancel</button>}</div>
     <p className="erp-muted">{canAdd ? 'Drag onto the plan, or tap to add.' : 'These can work for you.'}</p>
@@ -145,8 +147,10 @@ function Team({team, error, at, onAdd, onClose, canAdd, onDrag}) {
           onDragEnd={() => onDrag(null)} onClick={() => onAdd(o)}><Icon name={ICONS[o.kind]} /><span>{memberName(o)}</span></button></li>)}</ul>
         {!all && members.length > (i > 2 ? 3 : 5) && <button type="button" className="ax-link" onClick={() => setOpen(name)}>Show all {members.length}</button>}</section>;
     })}
-    {team && !outside && <section><h4>Helpers outside Aadhi</h4><p className="erp-muted">Use your own workflows and agents as members of the team.</p>
-      <ul>{[['rest_n8n', 'n8n'], ['rest_hermes', 'Hermes'], ['rest_openclaw', 'OpenClaw']].map(([id, name]) => <li key={id}><a className="ax-link" data-page href={'/integrations?connect=' + id}>Connect {name}</a></li>)}</ul></section>}
+    {team && (!own || ready.length > 0) && <section><h4>More helpers</h4>
+      {ready.length > 0 && <><p className="erp-muted">Ready to use, run by Aadhi:</p><ul>{ready.map(t => <li key={t.id}><a className="ax-link" data-page href={'/integrations?connect=' + t.id}>Turn on {t.name}</a></li>)}</ul></>}
+      {!own && <><p className="erp-muted">{ready.length ? 'Or use your own:' : 'Use your own workflows and agents as members of the team.'}</p>
+      <ul>{[['rest_n8n', 'n8n'], ['rest_hermes', 'Hermes'], ['rest_openclaw', 'OpenClaw']].map(([id, name]) => <li key={id}><a className="ax-link" data-page href={'/integrations?connect=' + id}>Connect {name}</a></li>)}</ul></>}</section>}
   </aside>;
 }
 

@@ -8,7 +8,28 @@ vps1. Newest first. Each entry links its pull request.
 **Video Maker** (`/videos`)
 - Describe an idea in your own words, in any language, and Aadhi turns it into an animated video with music, 15, 30 or 60 seconds long and wide, tall or square. Watch it, ask for changes in words, edit the text, and download it in full HD. See [Video Maker](video-maker.md).
 
+**A guide in every page**
+- **Guide** in the header explains the page that is open: what it is for, the steps, an example and a tip. **Guide** in the menu (`/guide`) has the first steps, what is new, "I want to…", every page and the common questions, with a search (`guide.jsx`).
+- When a page changes, change its entry in `guide.jsx`. `tests/test_guide.py` checks that every page in the menu has one.
+
+**Hermes, OpenClaw and n8n join a goal by themselves**
+- They are in the team of **Orchestration** without being turned on first. The first step that needs one turns it on: n8n workflows at once, Hermes and OpenClaw after an owner's or admin's approval. See [ready-made helpers](ready-helpers.md).
+- Hermes opens web pages itself. It could only search before (`hermes_pages.py`).
+
+**Easier to use**
+- "Add 20 books" without details used to end as failed. Aadhi now asks for them: type them in, use Excel or Google Drive, or let it make up examples, which always wait for approval.
+- **Ask Aadhi** is in the header and no longer covers buttons. The trial notice takes one line on phones. Records to check are shown as cards on phones.
+- A second tab, or a reload, no longer shows the sign-in page while the session opens. When Aadhi cannot be reached, for example during an update, it tries again. Before, that signed people out.
+- In the sample company, an item that it does not have is asked for. Before, Aadhi filled in other items.
+- Menu titles, "Stop all agents" and other small texts can be read in the light theme.
+
 ## 24 December 2026
+
+**Hermes, OpenClaw and n8n, ready to turn on**
+- **Integrations** and the team list in **Orchestration** offer a private Hermes, a private OpenClaw and three ready-made n8n workflows (news feed, website check, exchange rates), run by Aadhi. Turning one on needs no installation and no details. Connecting your own works as before.
+- They appear only when the server has them. See [ready-made helpers](ready-helpers.md) for the setup and the safeguards.
+- Work titles are short: the results that Orchestration hands to a step no longer show up in them.
+- The dialog for connecting the sample company showed "nullnullnullnull", and its Cancel button could not be read in the dark theme. Both are fixed.
 
 **Demo agents on real data**
 - New page **Try a demo agent** (`/demo-agents`): seven of Aadhi's own agents, each reading a real public source with its original address (`agent_samples.py`, `demo-agents.jsx`). Trying one saves nothing and needs no AI model.

@@ -21,6 +21,7 @@ export const iconPaths = {
   "user": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6",
   "flow": "M4 4h6v5H4zM14 15h6v5h-6zM4 15h6v5H4zM7 9v6M10 17.5h4M10 6.5h7V15",
   "check": "M5 12l4 4 10-10",
+  "book": "M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14",
   "spark": "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"
 };
 
@@ -54,6 +55,7 @@ export const navigationGroups = [
   ]],
   ['Set up', [
     ['/integrations', 'Connect your systems', 'plug', '/integrations', true],
+    ['/guide', 'Guide', 'book', '/guide', true],
   ]],
 ];
 export const moreNavigation = [
