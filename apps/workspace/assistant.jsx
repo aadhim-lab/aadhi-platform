@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {api, modelName, useSession} from './ui.jsx';
 import {Icon} from './nav.jsx';
 
@@ -130,9 +131,9 @@ export function AssistantPanel() {
 
   const disabledReason = !config ? 'Connecting…' : config.failed ? 'The assistant could not be reached.' : !config.enabled ? 'The AI assistant is turned off by your administrator.' : '';
   return <>
-    <button type="button" className="ai-launcher" aria-expanded={open} aria-controls="ai-panel" onClick={() => setOpen(!open)}>
+    {createPortal(<button type="button" className="ai-launcher" aria-expanded={open} aria-controls="ai-panel" onClick={() => setOpen(!open)}>
       <Icon name="spark" /><span>Ask Aadhi</span>
-    </button>
+    </button>, document.getElementById('ask-root'))}
     <aside id="ai-panel" className="ai-panel" data-open={open} aria-label="Aadhi assistant" aria-hidden={!open} inert={!open}>
       <header className="ai-head">
         <span className="ai-avatar" aria-hidden="true"><img src="/public/aadhi-mark-96.png" alt="" width="24" height="24" /></span>

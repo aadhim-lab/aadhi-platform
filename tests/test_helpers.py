@@ -173,6 +173,44 @@ class ReadyHelperTests(unittest.TestCase):
             goal = self.call("GET", f"/goals/{goal['id']}")
         self.assertEqual((goal["status"], goal["steps"][0]["status"]), ("done", "done"))
 
+    def test_a_goal_turns_on_the_helper_it_needs(self):
+        FakeServer.answers = {"/check_website": (200, {"status": 200}), "/chat": (200, {"choices": [{"message": {"content": "Three suppliers."}}]})}
+        refs = lambda: {o["ref"] for o in self.call("GET", "/orchestration/team")}  # noqa: E731
+        made = lambda: [c["template"] for c in self.call("GET", "/connectors")]  # noqa: E731
+        self.assertLessEqual({"tool:ready_n8n:check_website", "tool:ready_hermes:give_task", "tool:ready_openclaw:give_task"}, refs())
+        self.assertEqual(made(), [])  # offering them sets nothing up
+
+        def run(use, always=False):
+            goal = self.call("POST", "/goals", {"goal": "Check this for me", "steps": [{"title": "Check", "uses": use, "instruction": "Check https://example.com"}]})
+            for _ in range(3):
+                orchestration.tick(wait=True)
+            goal = self.call("GET", f"/goals/{goal['id']}")
+            step = goal["steps"][0]
+            if step["need"]:
+                self.assertEqual(step["need"]["kind"], "approval")
+                self.assertNotIn("ready_hermes", made())  # nothing is set up before the yes
+                self.call("POST", f"/goals/{goal['id']}/steps/{step['id']}", {"action": "approve", "always": always})
+                for _ in range(3):
+                    orchestration.tick(wait=True)
+                step = self.call("GET", f"/goals/{goal['id']}")["steps"][0]
+            return step
+        with patch.object(orchestration, "_model", side_effect=lambda messages, *a, **k: {"arguments": {"url": "https://example.com"}, "decision": "finish", "message": "Done."}):
+            self.assertEqual(run("tool:ready_n8n:check_website")["status"], "done")
+            self.assertEqual(made(), ["ready_n8n"])
+            step = run("tool:ready_hermes:give_task", always=True)
+            self.assertEqual((step["status"], step["result"]), ("done", "Three suppliers."))
+            self.assertEqual(sorted(made()), ["ready_hermes", "ready_n8n"])
+            again = self.call("POST", "/goals", {"goal": "Check this for me", "steps": [{"title": "Check", "uses": "tool:ready_hermes:give_task", "instruction": "Find more"}]})
+            for _ in range(3):
+                orchestration.tick(wait=True)
+            self.assertEqual(self.call("GET", f"/goals/{again['id']}")["steps"][0]["status"], "done")  # allowed from now on
+        # Removed by hand: it stays away until somebody turns it on again, with the same reference.
+        cid = next(c["id"] for c in self.call("GET", "/connectors") if c["template"] == "ready_n8n")
+        self.call("DELETE", f"/connectors/{cid}")
+        self.assertNotIn("tool:ready_n8n:check_website", refs())
+        self.turn_on("ready_n8n")
+        self.assertIn("tool:ready_n8n:check_website", refs())
+
     def test_the_workflow_files_match_what_is_offered(self):
         files = {json.loads(f.read_text())["nodes"][0]["parameters"]["path"] for f in (ROOT / "deploy/n8n/workflows").glob("*.json")}
         self.assertEqual(files, {"aadhi/" + o["name"] for o in connectors.catalogue.BY_ID["ready_n8n"]["operations"]})
@@ -288,6 +326,27 @@ class BrokerTests(unittest.TestCase):
         self.assertFalse({"terminal", "code_execution"} & set(hermes["platform_toolsets"]["api_server"]))
         claw = json.loads((self.broker._home(CUSTOMER, "openclaw") / "openclaw.json").read_text())
         self.assertIn("group:runtime", claw["tools"]["deny"])
+
+    def test_a_helper_without_a_new_file_is_set_up_again(self):
+        path = self.set_up()
+        reader = self.broker._home(CUSTOMER, "hermes") / "plugins/aadhi-pages/__init__.py"
+        self.assertIn("def register", reader.read_text())
+        reader.unlink()  # as after an update of this service
+        self.assertEqual(self.ask("POST", path + "/chat", {"messages": [{"role": "user", "content": "x"}]})[1]["code"], "not_set_up")
+        self.set_up()
+        self.assertTrue(reader.is_file())
+
+    def test_the_page_reader_keeps_what_a_person_reads(self):
+        spec = importlib.util.spec_from_file_location("hermes_pages", ROOT / "services/helpers/hermes_pages.py")
+        pages = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pages)
+        title, text = pages.page_text("<html><head><title>Our  shop</title><style>p{}</style></head><body><h2>Prices</h2><script>track()</script>"
+                                      "<table><tr><td>Tea</td><td>&#8377;40</td></tr></table><p>Ask <a href='/contact'>us</a></body></html>")
+        self.assertEqual(title, "Our shop")
+        for part in ("## Prices", "| Tea | \u20b940", "us (/contact)"):
+            self.assertIn(part, text)
+        self.assertNotIn("track", text)
+        self.assertNotIn("p{}", text)
 
     def test_every_task_is_its_own_conversation(self):
         path = self.set_up()

@@ -3,6 +3,23 @@
 Changes merged into `claude/monday-demo-erp-appfactory`, the branch deployed on
 vps1. Newest first. Each entry links its pull request.
 
+## 25 December 2026
+
+**A guide in every page**
+- **Guide** in the header explains the page that is open: what it is for, the steps, an example and a tip. **Guide** in the menu (`/guide`) has the first steps, what is new, "I want to…", every page and the common questions, with a search (`guide.jsx`).
+- When a page changes, change its entry in `guide.jsx`. `tests/test_guide.py` checks that every page in the menu has one.
+
+**Hermes, OpenClaw and n8n join a goal by themselves**
+- They are in the team of **Orchestration** without being turned on first. The first step that needs one turns it on: n8n workflows at once, Hermes and OpenClaw after an owner's or admin's approval. See [ready-made helpers](ready-helpers.md).
+- Hermes opens web pages itself. It could only search before (`hermes_pages.py`).
+
+**Easier to use**
+- "Add 20 books" without details used to end as failed. Aadhi now asks for them: type them in, use Excel or Google Drive, or let it make up examples, which always wait for approval.
+- **Ask Aadhi** is in the header and no longer covers buttons. The trial notice takes one line on phones. Records to check are shown as cards on phones.
+- A second tab, or a reload, no longer shows the sign-in page while the session opens. When Aadhi cannot be reached, for example during an update, it tries again. Before, that signed people out.
+- In the sample company, an item that it does not have is asked for. Before, Aadhi filled in other items.
+- Menu titles, "Stop all agents" and other small texts can be read in the light theme.
+
 ## 24 December 2026
 
 **Hermes, OpenClaw and n8n, ready to turn on**

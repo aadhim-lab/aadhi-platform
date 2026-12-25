@@ -117,6 +117,14 @@ class AgentActionTests(unittest.TestCase):
             with patch.object(agent_actions, "_generate", return_value=generated):
                 action = ask("Create 1 purchase requisition", "create_requisition")
             self.assertEqual(action["records"], [{"sku": "SKU-1002", "quantity": 1200, "note": "Running low"}])  # a real number, and only complete records
+            # An item that the sample company does not have is asked for, not replaced by others.
+            wanted = "Create a purchase requisition for 40 units of item BRG-100"
+            with patch.object(agent_actions, "_generate", return_value=[{"sku": "BRG-100", "quantity": 40}]):
+                self.assertEqual(ask(wanted, "create_requisition")["records"], [{"quantity": 40}])
+            with patch.object(agent_actions, "_generate", side_effect=RuntimeError("busy")):
+                busy = client.post(base + "/agent-actions", json={"agent": "erp", "instruction": wanted, "connector_id": conn, "tool": "create_requisition"}, headers=h)
+                self.assertIn("The AI is busy", busy.json()["detail"])
+                self.assertEqual(ask("Create 2 sample requisitions", "create_requisition")["total"], 2)
             client.post(f"{base}/approvals/action/{action['id']}", json={"approve": True}, headers=h)
             self.assertTrue(agent_actions.run_due())
             done = client.get(f"{base}/agent-actions/{action['id']}", headers=h).json()

@@ -644,7 +644,10 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
                 raw = _only_stated(_generate(agent, instruction, fields, required, MAX_RECORDS, model_call), fields, instruction)
                 clean = _clean(raw, fields, required)
                 records = _distinct(clean)
-                started = [] if body.get("_exact") or target.get("sample") else _distinct([r for r in _clean(raw, fields, []) if any(re.search(r"[^\W\d_]{2}", str(v)) for v in r.values())])
+                count = str(_requested_count(asked_in, target["title"]) or 1)
+                # Words always tell something. In the sample company a figure does too, unless it only says how many records.
+                started = [] if body.get("_exact") else _distinct([r for r in _clean(raw, fields, []) if any(
+                    re.search(r"[^\W\d_]{2}", str(v)) or (target.get("sample") and str(v) != count and re.search(rf"\b{re.escape(str(v))}\b", asked_in)) for v in r.values())])
                 if len(started) > len(records):
                     # Keep what the person wrote and ask for the rest where they check it, instead of sending them back.
                     records, incomplete = started, True
@@ -656,7 +659,8 @@ def _write(uid, tenant, agent, instruction, target, body, model_call=None):
                 _log.info("Model unavailable for agent action", exc_info=True)
                 unavailable = True
             # In the built-in sample company a short request may be filled with examples, but never as a step of a goal.
-            invent = bool(not records and target.get("sample") and not body.get("_exact"))
+            # Nor when the AI could not read a request that names figures or codes: other details would then look like the answer.
+            invent = bool(not records and target.get("sample") and not body.get("_exact") and not (unavailable and re.search(r"\d{2}", instruction)))
         if invent:
             count = max(1, min(MAX_RECORDS, int(body.get("count") or _requested_count(asked_in, target["title"]) or 3)))
             try:

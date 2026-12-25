@@ -184,7 +184,7 @@ def _row(db, tenant, cid):
     return dict(row)
 
 
-def _template_tools(template):
+def template_tools(template):
     if template["kind"] == "builtin" and not template.get("helper"):
         return [dict(t) for t in sample_erp.TOOLS]
     tools = []
@@ -206,7 +206,7 @@ def _tools(row):
     template = catalogue.BY_ID.get(row["template"])
     if row["kind"] == "mcp" or row["template"] == WEBAPP:
         return json.loads(row["tools"] or "[]")
-    return _template_tools(template) if template else []
+    return template_tools(template) if template else []
 
 
 def _enabled(policy, tool):
@@ -286,7 +286,7 @@ def get(uid, tenant, cid):
         return {**_public(row), "tools": tools}
 
 
-def create(uid, tenant, body):
+def create(uid, tenant, body, *, only_reads=False):
     template = catalogue.BY_ID.get(body.get("template"))
     if not template or not helpers.offered(template):
         raise ValueError("Unknown connector template")
@@ -300,7 +300,8 @@ def create(uid, tenant, body):
     base_url, auth_type, auth_header = _validate_config(template, base_url=body.get("base_url"), auth_type=body.get("auth_type"),
                                                         auth_header=body.get("auth_header"), secret=secret)
     with storage.connection() as db:
-        _require_admin(db, uid, tenant)
+        if not only_reads:
+            _require_admin(db, uid, tenant)
         if db.execute("SELECT COUNT(*) AS n FROM connectors WHERE tenant_id=?", (tenant,)).fetchone()["n"] >= MAX_CONNECTORS:
             raise OverflowError("Connector limit reached")
         if template.get("helper") and db.execute("SELECT 1 FROM connectors WHERE tenant_id=? AND template=?", (tenant, template["id"])).fetchone():
@@ -316,6 +317,40 @@ def create(uid, tenant, body):
         row = _row(db, tenant, cid)
         _audit(db, tenant, uid, "workspace", "connector.create", "ok", connector=row, detail=template["id"])
         return _public(row)
+
+
+def ready_unused(uid, tenant):
+    """Helpers that Aadhi runs and this organization has not used yet. One that was removed by hand stays away until it is turned on again."""
+    found = []
+    with storage.connection() as db:
+        _role(db, uid, tenant)
+        for template in catalogue.TEMPLATES:
+            if not template.get("helper") or not helpers.offered(template) or \
+                    db.execute("SELECT 1 FROM connectors WHERE tenant_id=? AND template=?", (tenant, template["id"])).fetchone() or \
+                    db.execute("SELECT 1 FROM connector_audit WHERE tenant_id=? AND action='connector.delete' AND detail=?", (tenant, template["id"])).fetchone():
+                continue
+            found.append(template)
+    return found
+
+
+def ready_connection(uid, tenant, template_id, *, make=True):
+    """The connection of a ready-made helper, turned on at its first use. Helpers that only read public information may be
+    turned on by anyone who may give work; the others need the owner or admin who approved that use."""
+    template = catalogue.BY_ID[template_id]
+    with storage.connection() as db:
+        role = _role(db, uid, tenant)
+        row = db.execute("SELECT id FROM connectors WHERE tenant_id=? AND template=?", (tenant, template_id)).fetchone()
+    if row or not make:
+        return row["id"] if row else None
+    if role == "viewer":
+        raise PermissionError("Your role in this organization is read-only")
+    try:
+        return create(uid, tenant, {"template": template_id}, only_reads=all(o["access"] == "read" for o in template["operations"]))["id"]
+    except ValueError:  # another step turned it on in the same moment
+        found = ready_connection(uid, tenant, template_id, make=False)
+        if not found:
+            raise
+        return found
 
 
 def update(uid, tenant, cid, body):
@@ -379,7 +414,7 @@ def delete(uid, tenant, cid):
         _require_admin(db, uid, tenant)
         db.execute("DELETE FROM connectors WHERE tenant_id=? AND id=?", (tenant, cid))
         db.execute("DELETE FROM connector_usage WHERE connector_id=?", (cid,))
-        _audit(db, tenant, uid, "workspace", "connector.delete", "ok", connector=row)
+        _audit(db, tenant, uid, "workspace", "connector.delete", "ok", connector=row, detail=row["template"])
 
 
 def set_tool_policy(uid, tenant, cid, tool, enabled):

@@ -43,9 +43,12 @@ def _hermes_files(model_url, model_key, gateway_key):
     # JSON is valid YAML, and cannot be broken by a value.
     # Only tools that work inside its own folder or read the web: no terminal, no code, no messaging.
     config = {"model": {"provider": "custom", "model": "aadhi-universe", "base_url": model_url, "api_key": model_key, "context_length": 65536},
-              "platform_toolsets": {"api_server": ["web", "file", "memory", "todo"]}}
+              "platform_toolsets": {"api_server": ["web", "file", "memory", "todo"]},
+              "web": {"search_backend": "ddgs", "extract_backend": "aadhi-pages", "keyless_fallback": False}, "plugins": {"enabled": ["aadhi-pages"]}}
     env = f"API_SERVER_ENABLED=true\nAPI_SERVER_HOST=0.0.0.0\nAPI_SERVER_KEY={gateway_key}\n"
-    return {"config.yaml": json.dumps(config, indent=1), ".env": env}
+    return {"config.yaml": json.dumps(config, indent=1), ".env": env, "plugins/aadhi-pages/__init__.py": Path(__file__).with_name("hermes_pages.py").read_text(),
+            "plugins/aadhi-pages/plugin.yaml": json.dumps({"name": "aadhi-pages", "version": "1.0.0", "description": "Reads public web pages", "kind": "backend",
+                                                           "provides_web_providers": ["aadhi-pages"]})}
 
 
 def _openclaw_files(model_url, model_key, gateway_key):
@@ -110,7 +113,9 @@ class Broker:
         return set(docker("ps", "--filter", "label=" + LABEL, "--format", "{{.Names}}").split())
 
     def _set_up(self, customer, helper):
-        return (self._home(customer, helper) / "settings.json").is_file()
+        """Also False when a newer version of this service needs a file that is not there yet: Aadhi then sets it up again."""
+        home = self._home(customer, helper)
+        return all((home / name).is_file() for name in ("settings.json", *HELPERS[helper]["files"]("", "", "")))
 
     def put(self, customer, helper, model_key):
         if not MODEL_KEY.fullmatch(model_key or ""):
@@ -136,6 +141,7 @@ class Broker:
 
     def _write(self, path, text, uid):
         """Replaced as a whole, so a container never reads half a file."""
+        path.parent.mkdir(parents=True, exist_ok=True)
         fresh = path.with_name(path.name + ".new")
         fresh.unlink(missing_ok=True)
         with os.fdopen(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400), "w") as handle:
