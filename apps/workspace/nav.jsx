@@ -15,6 +15,7 @@ export const iconPaths = {
   "shop": "M4 7h16l-1.5 12h-13zM9 7a3 3 0 0 1 6 0",
   "agent": "M6 7h12v12H6zM12 4v3M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4",
   "plug": "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
+  "video": "M3 6h12v12H3zM15 10.5l6-3.5v10l-6-3.5",
   "menu": "M4 7h16M4 12h16M4 17h16",
   "close": "M6 6l12 12M18 6L6 18",
   "user": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6",
@@ -49,6 +50,7 @@ export const navigationGroups = [
     ['/my-agents', 'My agents', 'agents', '/my-agents', true],
     ['/builder', 'App Builder', 'factory', '/builder', true],
     ['/factory', 'My apps', 'workspace', '/applications', true],
+    ['/videos', 'Video Maker', 'video', '/videos', true],
   ]],
   ['Set up', [
     ['/integrations', 'Connect your systems', 'plug', '/integrations', true],

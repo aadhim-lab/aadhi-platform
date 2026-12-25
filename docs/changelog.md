@@ -3,6 +3,11 @@
 Changes merged into `claude/monday-demo-erp-appfactory`, the branch deployed on
 vps1. Newest first. Each entry links its pull request.
 
+## 25 December 2026
+
+**Video Maker** (`/videos`)
+- Describe an idea in your own words, in any language, and Aadhi turns it into an animated video with music, 15, 30 or 60 seconds long and wide, tall or square. Watch it, ask for changes in words, edit the text, and download it in full HD. See [Video Maker](video-maker.md).
+
 ## 24 December 2026
 
 **Demo agents on real data**
