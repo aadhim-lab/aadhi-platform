@@ -16,6 +16,8 @@ vps1. Newest first. Each entry links its pull request.
 **Easier to use**
 - "Add 20 books" without details used to end as failed. Aadhi now asks for them: type them in, use Excel or Google Drive, or let it make up examples, which always wait for approval.
 - **Ask Aadhi** is in the header and no longer covers buttons. The trial notice takes one line on phones. Records to check are shown as cards on phones.
+- A second tab, or a reload, no longer shows the sign-in page while the session opens. When Aadhi cannot be reached, for example during an update, it tries again. Before, that signed people out.
+- In the sample company, an item that it does not have is asked for. Before, Aadhi filled in other items.
 - Menu titles, "Stop all agents" and other small texts can be read in the light theme.
 
 ## 24 December 2026

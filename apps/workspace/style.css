@@ -1726,3 +1726,10 @@ button.st-node:hover,.st-node[aria-pressed=true]{border-color:var(--gold)}.st-no
 :root:not([data-theme=dark]) .perm-yes{color:#15803d}
 .st-gap button{width:38px;height:38px;min-height:38px}
 .ax-missing{display:grid;gap:12px;padding:16px;border:1px solid var(--gold);border-radius:14px}.ax-missing h3,.ax-missing p{margin:0}
+
+/* Signed in on this device, and the session is being opened: no sign-in form in the meantime */
+#session-opening{display:none;padding:40px 16px;text-align:center}
+body[data-opening] #session-opening{display:block}
+body[data-opening] main>:not(#session-opening){display:none!important}
+#session-opening .erp-spinner{display:inline-block;vertical-align:-4px;margin-right:6px}
+body[data-opening] #workspace-sidebar nav{visibility:hidden}

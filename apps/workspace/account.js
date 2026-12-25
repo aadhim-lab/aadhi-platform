@@ -6,7 +6,7 @@ document.addEventListener('aadhi-route',({detail})=>{
  if(detail.signedIn&&detail.path==='/runs')void refreshMonitor?.();
 });
 const draftAgents=new Map();
-function setSession(signedIn){document.body.dataset.signedIn=String(signedIn);document.dispatchEvent(new Event('aadhi-session'));}
+function setSession(signedIn){delete document.body.dataset.opening;document.body.dataset.signedIn=String(signedIn);document.dispatchEvent(new Event('aadhi-session'));}
 const status=$('account-status');
 // The status line is only visible on the sign-in page, so signed-in people get a short pop-up message.
 let toastTimer;
@@ -1479,6 +1479,21 @@ async function openSession(focus){
  await loadOrganizations();
  $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='Signed in. Tasks are saved as drafts.';if(focus)$('tenant').focus();await refresh();
 }
+// Opens the saved session. Only a refused session signs a person out (apiResponse does that); when Aadhi
+// cannot be reached, for example during an update, it tries again and nobody has to sign in anew.
+async function reopenSession(){
+ const mine=token;
+ document.body.dataset.opening='true';
+ for(let wait=2;token===mine;wait=Math.min(wait*2,30)){
+  try{await openSession(false);return;}
+  catch(err){
+   if(token!==mine||document.body.dataset.signedIn==='true')return;
+   if(err.status&&err.status<500&&err.status!==429){reset();return;}
+   $('session-opening').lastChild.textContent=' Aadhi cannot be reached just now. Trying again…';
+   await new Promise(done=>setTimeout(done,wait*1000));
+  }
+ }
+}
 form('login',async body=>{
  rememberChoice=body.remember!==undefined||!$('login').elements.remember;
  const result=await api('login','POST',{email:body.email,password:body.password});token=result.access_token;
@@ -1511,7 +1526,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 addEventListener('storage',event=>{
  if(event.key!==sessionKey)return;
  if(!event.newValue&&token){token=null;reset();status.textContent='Signed out in another tab.';}
- else if(event.newValue&&!token){token=event.newValue;void openSession(false).catch(()=>reset());}
+ else if(event.newValue&&!token){token=event.newValue;void reopenSession();}
 });
 
 // Links from email: ?verify=<token> confirms the address, ?invite=<code> joins a team.
@@ -1603,7 +1618,7 @@ if(params.get('verify')){
  if(saved&&!token){
   rememberChoice=(()=>{try{return Boolean(localStorage.getItem(sessionKey));}catch{return false;}})();
   token=saved;
-  try{await openSession(false);}catch{reset();}
+  await reopenSession();
  }
  await showInvite();
 })();
