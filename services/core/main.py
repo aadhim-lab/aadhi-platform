@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat, helpers, support, followups, app_agent, orchestration
 from .ai_providers import ProviderError
+from . import videos
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -42,6 +43,7 @@ async def lifespan(app):
     accounts.initialize()
     billing.initialize()
     support.initialize()
+    videos.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -1896,6 +1898,44 @@ def retire_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
 def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
     return connector_call(agent_builder.start_run,uid,tenant_id,agent_id,"manual","workspace",background=True)
 
+class VideoCreate(BaseModel):
+    concept: str = Field(min_length=3,max_length=3000)
+    shape: Literal["wide","tall","square"] = "wide"
+    seconds: Literal[15,30,60] = 30
+
+class VideoUpdate(BaseModel):
+    board: dict[str,Any] | None = None
+    shape: Literal["wide","tall","square"] | None = None
+
+class VideoRewrite(BaseModel):
+    change: str | None = Field(default=None,max_length=1000)
+
+@app.get("/api/tenants/{tenant_id}/videos")
+def video_list(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(videos.list_videos,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/videos",status_code=202)
+def video_create(tenant_id:str,body:VideoCreate,uid=Depends(current_user)):
+    return connector_call(videos.create,uid,tenant_id,body.concept,body.shape,body.seconds)
+
+@app.get("/api/tenants/{tenant_id}/videos/{video_id}")
+def video_get(tenant_id:str,video_id:str,uid=Depends(current_user)):
+    return connector_call(videos.get,uid,tenant_id,video_id)
+
+@app.patch("/api/tenants/{tenant_id}/videos/{video_id}")
+def video_update(tenant_id:str,video_id:str,body:VideoUpdate,uid=Depends(current_user)):
+    return connector_call(videos.update,uid,tenant_id,video_id,body.board,body.shape)
+
+@app.post("/api/tenants/{tenant_id}/videos/{video_id}/rewrite",status_code=202)
+def video_rewrite(tenant_id:str,video_id:str,body:VideoRewrite,uid=Depends(current_user)):
+    return connector_call(videos.rewrite,uid,tenant_id,video_id,body.change)
+
+@app.delete("/api/tenants/{tenant_id}/videos/{video_id}",status_code=204)
+def video_delete(tenant_id:str,video_id:str,uid=Depends(current_user)):
+    connector_call(videos.delete,uid,tenant_id,video_id)
+    return Response(status_code=204)
+
+@app.get("/videos",include_in_schema=False)
 @app.get("/actions",include_in_schema=False)
 @app.get("/dashboard",include_in_schema=False)
 @app.get("/overview",include_in_schema=False)

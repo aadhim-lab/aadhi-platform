@@ -5,6 +5,9 @@ vps1. Newest first. Each entry links its pull request.
 
 ## 25 December 2026
 
+**Video Maker** (`/videos`)
+- Describe an idea in your own words, in any language, and Aadhi turns it into an animated video with music, 15, 30 or 60 seconds long and wide, tall or square. Watch it, ask for changes in words, edit the text, and download it in full HD. See [Video Maker](video-maker.md).
+
 **A guide in every page**
 - **Guide** in the header explains the page that is open: what it is for, the steps, an example and a tip. **Guide** in the menu (`/guide`) has the first steps, what is new, "I want to…", every page and the common questions, with a search (`guide.jsx`).
 - When a page changes, change its entry in `guide.jsx`. `tests/test_guide.py` checks that every page in the menu has one.
