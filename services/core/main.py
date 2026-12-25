@@ -1904,6 +1904,7 @@ def run_custom_agent(tenant_id:str,agent_id:str,uid=Depends(current_user)):
 @app.get("/builder",include_in_schema=False)
 @app.get("/agent-builder",include_in_schema=False)
 @app.get("/my-agents",include_in_schema=False)
+@app.get("/guide",include_in_schema=False)
 @app.get("/demo-agents",include_in_schema=False)
 @app.get("/orchestration",include_in_schema=False)
 @app.get("/erp",include_in_schema=False)

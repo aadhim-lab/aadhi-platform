@@ -39,7 +39,7 @@ export function Dashboard() {
         <span><strong>{title}</strong><small>{text}</small></span>
         {!ok && <a href={href} data-page className="ax-link">Start</a>}
       </li>)}</ol>
-      <p className="erp-muted">Only want to look first? <a href="/demo-agents" data-page>Try a demo agent on real public data</a>. It needs no setup.</p>
+      <p className="erp-muted">Only want to look first? <a href="/demo-agents" data-page>Try a demo agent on real public data</a>. It needs no setup. Or read <a href="/guide" data-page>the short guide</a>.</p>
     </section>}
     {/* A new organization sees only the first steps; numbers and lists appear with the first work. */}
     {!(loaded && approvals.data && !items.length && !waiting) && <>

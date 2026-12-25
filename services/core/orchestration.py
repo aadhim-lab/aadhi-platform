@@ -22,7 +22,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from . import agent_actions, agent_builder, ai_plans, connectors, notifications, scheduling
-from .connector_catalogue import OUTSIDE
+from .connector_catalogue import BY_ID, OUTSIDE
 from .identity import require_membership
 from .storage import connection
 
@@ -83,9 +83,15 @@ def options(uid, tenant):
                       "about": ("columns: " + ", ".join(t["columns"][:12]) if t["columns"] else "") if t["access"] == "read"
                       else "needs: " + ", ".join(f.get("title") or n for n, f in t["fields"].items() if n in t["required"])})
     for cid, connector in outside.items():
+        # A ready-made helper keeps the same reference before and after it is turned on.
+        place = connector["template"] if BY_ID[connector["template"]].get("helper") else cid
         for t in connectors.get(uid, tenant, cid)["tools"][:40]:
-            found.append({"ref": f"tool:{cid}:{t['name']}", "kind": "outside", "group": connector["name"], "name": t.get("title") or t["name"], "access": t["access"],
+            found.append({"ref": f"tool:{place}:{t['name']}", "kind": "outside", "group": connector["name"], "name": t.get("title") or t["name"], "access": t["access"],
                           "enabled": t["enabled"], "about": _short(t.get("description"), 200), "schema": t.get("input_schema") or {}})
+    for template in connectors.ready_unused(uid, tenant):  # turned on by the first step that needs it
+        for t in connectors.template_tools(template):
+            found.append({"ref": f"tool:{template['id']}:{t['name']}", "kind": "outside", "group": template["name"], "name": t["title"], "access": t["access"],
+                          "enabled": True, "about": _short(t.get("description"), 200), "schema": t.get("input_schema") or {}})
     for a in agent_builder.list_agents(uid, tenant):
         if a["status"] == "active":
             found.append({"ref": "agent:" + a["id"], "kind": "agent", "group": "Agents you built", "name": a["name"], "access": "work", "enabled": True, "about": _short(a["purpose"], 160)})
@@ -378,7 +384,9 @@ def _in_app(uid, tenant, mission, step, option, connector_id, tool, context):
 
 def _outside(uid, tenant, mission, step, option, context):
     """Hand work to another agent, a workflow or an MCP tool. Whatever can change something is approved first."""
-    _, cid, tool = _split_ref(step["uses"])
+    _, place, tool = _split_ref(step["uses"])
+    ready = BY_ID.get(place, {}).get("helper")
+    cid = connectors.ready_connection(uid, tenant, place, make=option["access"] == "read") if ready else place
     properties = option["schema"].get("properties") or {}
     arguments = json.loads(step["arguments"]) if step["arguments"] else {}
     if not step["approved_by"]:
@@ -395,6 +403,8 @@ def _outside(uid, tenant, mission, step, option, context):
             db.execute("UPDATE mission_steps SET arguments=? WHERE id=?", (json.dumps(arguments), step["id"]))
         if option["access"] != "read" and not agent_actions.standing_for(tenant, cid, tool, option["name"]):
             raise NeedsYou("approval", f"{option['group']} should do this: {step['instruction']}")
+    if not cid:
+        cid = connectors.ready_connection(step["approved_by"] or uid, tenant, place)
     step["sent"] = option["access"] != "read"
     outcome = connectors.call_tool(step["approved_by"] or uid, tenant, cid, tool, arguments, channel="agent")
     data = outcome.get("structured")
@@ -891,7 +901,13 @@ def _replan(mission, steps, text):
 
 def answer_step(uid, tenant, mid, sid, action, text=None, always=False):
     """What the person decides on a step that needs them."""
-    names = {o["ref"]: o for o in options(uid, tenant)}
+    names, place = {o["ref"]: o for o in options(uid, tenant)}, None
+    if action == "approve" and always:
+        with connection() as db:
+            _mine(db, uid, tenant, mid)
+            place = next((_split_ref(s["uses"])[1] for s in _steps(db, mid) if s["id"] == sid), None)
+        if BY_ID.get(place, {}).get("helper"):
+            place = connectors.ready_connection(uid, tenant, place)
     with connection() as db:
         mission, role = _mine(db, uid, tenant, mid)
         step = next((s for s in _steps(db, mid) if s["id"] == sid), None)
@@ -918,8 +934,8 @@ def answer_step(uid, tenant, mid, sid, action, text=None, always=False):
             if used is None:
                 raise ValueError("This connection is no longer there")
             if action == "approve" and always:
-                _, cid, tool = _split_ref(step["uses"])
-                agent_actions.grant_standing(db, uid, tenant, cid, used["group"], tool, used["name"])
+                _, _, tool = _split_ref(step["uses"])
+                agent_actions.grant_standing(db, uid, tenant, place, used["group"], tool, used["name"])
             _note(db, mid, ("Approved: " if action == "approve" else "Said no: ") + step["title"], "You")
             values = {**fresh, "status": "waiting", "approved_by": uid} if action == "approve" else {**fresh, "status": "failed", "error": "You said no to this."}
         elif action == "retry" and need in ("stuck", "check", "permission"):

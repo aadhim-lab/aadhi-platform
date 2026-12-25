@@ -1,7 +1,10 @@
 # Ready-made helpers: Hermes, OpenClaw and n8n run by Aadhi
 
-A customer turns one on in **Integrations → Add a system** (or from the team list in
-**Orchestration**). There is nothing to install and nothing to enter. Customers with their
+They are members of every team in **Orchestration** from the start. The first step that needs one
+turns it on: the n8n workflows at once, because they only read public information, and Hermes and
+OpenClaw when an owner or admin approves the step. **Integrations → Add a system** turns one on by
+hand. One that was removed there stays away until somebody turns it on again. There is nothing to
+install and nothing to enter. Customers with their
 own keep connecting it; see [external agents](external-agents.md).
 
 | Helper | What the customer gets | Where it runs |
@@ -18,6 +21,7 @@ Without the settings below nothing is offered and nothing changes.
 - **Each container** has its own network, no capabilities, a read-only system, no root, and limits on memory, CPU and processes. Its settings are mounted read-only. Only its own data folder can be written.
 - **Tools**: web and files. Terminal, code, messaging, automation and device tools are off.
 - **Network**: `deploy/helpers/firewall.sh` lets the containers reach the public internet only, not this server, private addresses or mail ports. The service does not start without these rules.
+- **Reading pages**: Hermes' free search cannot open pages, and its page readers are other companies' services. `hermes_pages.py` reads them inside the customer's container instead, so no other company sees what is read.
 - **Model key**: a helper thinks with Aadhi Universe. Its key is derived, not stored. It opens the chat API and nothing else, uses the organization's own allowance, and stops working when the helper is turned off or removed.
 - **Approval**: every task from Orchestration waits for approval unless the customer allows it from now on. The n8n workflows only read public information, so they run without asking.
 - **n8n** has no screen, no published port and blocks private addresses (`N8N_SSRF_PROTECTION_ENABLED`). Customers do not build workflows in it: its free licence does not allow that.
@@ -37,13 +41,16 @@ work, not customers. When all are at work, a task waits for its turn.
 ## Set up the helper server
 
 1. Pull fixed versions of both images: `docker pull nousresearch/hermes-agent:<version>` and `docker pull openclaw/openclaw:<version>-slim`.
-2. Copy `services/helpers/broker.py` and `deploy/helpers/firewall.sh` to `/opt/aadhi-helpers/`, owned by root.
+2. Copy `services/helpers/broker.py`, `services/helpers/hermes_pages.py` and `deploy/helpers/firewall.sh` to `/opt/aadhi-helpers/`, owned by root. After a new version of these files, restart the service: customers' helpers get the new settings with their next task.
 3. Copy `deploy/helpers/helpers.env.example` to `/etc/aadhi/helpers.env` (root, mode 600), and fill it in.
 4. Copy `deploy/helpers/aadhi-helpers.service` to `/etc/systemd/system/`, then `systemctl enable --now aadhi-helpers`.
 5. From vps1, forward `127.0.0.1:18200` to the same address there, with an SSH key that may do only this (`restrict,port-forwarding,permitopen="127.0.0.1:18200"`).
 
 Check from inside a running container that this server and private addresses do not answer:
 `docker exec <container> curl -m 4 http://<this server>:22` must time out.
+
+On vps4 two containers that never start, `aadhi-helpers-keep-hermes` and `aadhi-helpers-keep-openclaw`, keep the images
+from the daily image cleanup. Make them again when an image version changes.
 
 ## Set up n8n on vps1
 

@@ -80,20 +80,49 @@ function RecordsTable({records, editable, onChange, fields = {}, required = []})
     : <input aria-label={`${label(c)} for record ${i + 1}`} value={r[c] ?? ''} onChange={e => set(i, c, e.target.value)} />;
   const remove = i => <button type="button" className="ax-link" aria-label={`Remove record ${i + 1}`} onClick={() => onChange(records.filter((_, j) => j !== i))}>Remove</button>;
   // A few records with many fields read better as cards than as a table that runs off the screen.
-  const cards = editable && columns.length > 6 && records.length <= 5;
+  const cards = editable && ((columns.length > 6 && records.length <= 5) || (columns.length > 1 && matchMedia('(max-width:640px)').matches));
   return <>{unpicked.length > 0 && <p className="ax-note" role="note"><strong>Please fill in what is missing.</strong> {unpicked.some(name => required.includes(name)) ? 'Your application needs the fields with a star.' : `Your application may refuse a record without: ${unpicked.map(label).join(', ')}.`}</p>}
   {editable && records.length > 1 && unpicked.length > 0 && <div className="ax-row ax-start">{unpicked.filter(name => fields[name].enum).map(name => <label key={name} className="ax-pick-all">{label(name)} for all
     <select value="" onChange={e => onChange(records.map(r => r[name] ? r : {...r, [name]: e.target.value}))}><option value="">Choose…</option>
       {fields[name].enum.filter(v => v !== '').map(v => <option key={v} value={v}>{showValue(v, fields[name])}</option>)}</select></label>)}</div>}
-  {cards ? <ol className="ax-record-cards">{records.map((r, i) => <li key={i}>
+  {cards ? <ol className="ax-record-cards">{shown.map((r, i) => <li key={i}>
     <div className="ax-row"><strong>{i + 1}. {r[columns[0]] ? showValue(r[columns[0]], fields[columns[0]]) : 'New record'}</strong>{remove(i)}</div>
     <div className="ax-record-fields">{columns.map(c => <label key={c}>{heading(c)}{cell(r, i, c)}</label>)}</div></li>)}</ol>
   : <div className="at-table-wrap"><table className="at-table ax-records">
     <thead><tr><th scope="col">#</th>{columns.map(c => <th key={c} scope="col">{heading(c)}</th>)}{editable && <th scope="col"><span className="visually-hidden">Remove</span></th>}</tr></thead>
     <tbody>{shown.map((r, i) => <tr key={i}><td>{i + 1}</td>{columns.map(c => <td key={c}>{cell(r, i, c)}</td>)}{editable && <td>{remove(i)}</td>}</tr>)}</tbody>
   </table></div>}
-  {!cards && records.length > shown.length && <button type="button" className="ax-link" onClick={() => setAll(true)}>Show all {records.length}</button>}</>;
+  {records.length > shown.length && <button type="button" className="ax-link" onClick={() => setAll(true)}>Show all {records.length}</button>}</>;
 }
+
+/** When a request names no details ("add 20 books"), the three ways to go on, instead of an error to solve alone. */
+function MissingDetails({target, count, busy, onTyped, onList, onExamples}) {
+  const names = Object.keys(target.fields);
+  const needed = target.required?.length ? target.required : names.slice(0, 2);
+  const columns = [...needed, ...names.filter(n => !needed.includes(n)).slice(0, Math.max(0, 5 - needed.length))];
+  const blank = () => Object.fromEntries(columns.map(c => [c, '']));
+  const [rows, setRows] = useState(null);
+  const label = n => target.fields[n]?.title || readable(n);
+  const started = (rows || []).filter(r => columns.some(c => String(r[c]).trim()));
+  const complete = started.filter(r => needed.every(n => String(r[n]).trim()));
+  return <div className="ax-missing" role="status">
+    <h3>What are the details?</h3>
+    <p>Your request does not say them, so nothing was prepared. For each record the agent needs: {needed.map(label).join(', ')}.</p>
+    <div className="ax-row ax-start">
+      {!rows && <button type="button" className="ax-primary" onClick={() => setRows(Array.from({length: count}, blank))}>Type them in</button>}
+      <button type="button" onClick={onList}>Use Excel, CSV or Google Drive</button>
+      <button type="button" disabled={busy} onClick={onExamples}>Make up {count} {count === 1 ? 'example' : 'examples'}</button>
+    </div>
+    {rows && <>
+      <RecordsTable fields={target.fields} required={needed} records={rows} editable onChange={setRows} />
+      <div className="ax-row ax-start">
+        <button type="button" className="ax-primary" disabled={busy || !complete.length || complete.length < started.length} onClick={() => onTyped(complete)}>{complete.length ? `Check ${complete.length} ${complete.length === 1 ? 'record' : 'records'}` : 'Check the records'}</button>
+        <button type="button" onClick={() => setRows([...rows, blank()])}>Add a row</button>
+        <span className="erp-muted">{complete.length < started.length ? 'Fill in the fields with a star first.' : 'Empty rows are left out.'}</span>
+      </div></>}
+  </div>;
+}
+const countIn = text => Math.max(1, Math.min(25, Number((/(?<![\w.,/-])(\d{1,2})\s+[a-z]/i.exec(text) || [])[1]) || 3));
 
 /** What happened to a batch: the problems first, grouped, then every saved record on request. */
 function Results({item}) {
@@ -265,6 +294,15 @@ export function AgentActions({fixedAgent, embedded}) {
       history.reload();
     } catch (e) { setError(e.message); } finally { setBusy(''); }
   }
+  /** Goes on with a request that named no details: the rows a person typed, or made-up examples that always wait for approval. */
+  async function goOn(extra) {
+    setBusy('prepare'); setError('');
+    try {
+      show(await api(tenant, '/agent-actions', 'POST', {agent, instruction: instruction.trim() || current.instruction, connector_id: chosen.connector_id, tool: chosen.tool, ...extra}));
+      history.reload();
+      setTimeout(() => document.getElementById('ax-current')?.scrollIntoView({block: 'start', behavior: 'smooth'}), 50);
+    } catch (e) { setError(e.message); } finally { setBusy(''); }
+  }
   /** Closes the open work and goes back to the empty box. */
   function startNew(text = '') { setCurrent(null); setError(''); setInstruction(text); setPicked(false); }
   async function approve(yes) {
@@ -299,6 +337,7 @@ export function AgentActions({fixedAgent, embedded}) {
   const preparing = busy === 'prepare' || current?.status === 'preparing';
   const opened = Boolean(current && !(current.status === 'failed' && !current.total));
   const step = !list.length ? 1 : !opened || current.status === 'preparing' ? 2 : current.status === 'awaiting_approval' ? 3 : 4;
+  const noDetails = current?.status === 'failed' && !current.total && !importing && chosen?.access === 'write' && /^Nothing was prepared/.test(error);
   const readLabel = /[\w.%+-]+@[\w-]+\.[a-z]{2,}/i.test(instruction) ? (canDecide ? 'Read and send the email' : 'Read and prepare the email')
     : EMAIL_INTENT.test(instruction) ? 'Read the list and draft emails' : 'Read and answer';
   const goLabel = chosen?.access === 'read' ? readLabel : 'Prepare records';
@@ -332,13 +371,15 @@ export function AgentActions({fixedAgent, embedded}) {
         <button className="ax-primary" disabled={!chosen || (!chosen.enabled && !canDecide) || Boolean(busy) || preparing}>{preparing ? 'Starting…' : chosen && !chosen.enabled ? `Allow “${chosen.title}” and ${goLabel.toLowerCase()}` : goLabel}</button>
         <span className="erp-muted">{chosen?.access === 'read' ? 'Only reads. Nothing changes in your system.' : 'Nothing is saved until you approve it.'}</span>
       </div>}
-      {chosen?.access === 'write' && <button type="button" className="ax-link ax-switch" onClick={() => setFromList(!fromList)}>{fromList ? 'Write it in words instead' : 'Have a list? Use Excel, CSV or Google Drive'}</button>}
+      {chosen?.access === 'write' && <button type="button" className="ax-link ax-switch" onClick={() => { setError(''); setFromList(!fromList); }}>{fromList ? 'Write it in words instead' : 'Have a list? Use Excel, CSV or Google Drive'}</button>}
       {chosen && !importing && <details className="ax-more"><summary>More options</summary>
         {!fixedAgent && <label>Agent<select value={agent} onChange={e => changeAgent(e.target.value)}>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
         {chosen.access === 'write' ? <p className="erp-muted ax-fields">Fields the agent fills: {Object.entries(chosen.fields).slice(0, 14).map(([k, f]) => (f.title || readable(k)) + (chosen.required?.includes(k) ? ' (needed)' : '')).join(', ')}{Object.keys(chosen.fields).length > 14 ? '…' : ''}. It uses only what you write, and makes up details only if you ask for sample records.</p>
           : <p className="erp-muted ax-fields">{chosen.columns?.length ? 'The agent sees: ' + chosen.columns.slice(0, 10).map(readable).join(', ') + '. ' : ''}You can also ask it to email the people in this list. Emails wait for your approval.</p>}
       </details>}
-      {error && <p className="erp-error" role="alert">{error}</p>}
+      {noDetails ? <MissingDetails key={current.id} target={chosen} count={countIn(current.instruction)} busy={Boolean(busy)} onTyped={rows => goOn({records: rows})}
+        onList={() => { setError(''); setFromList(true); }} onExamples={() => goOn({instruction: `${current.instruction.slice(0, 1950)}. Use made-up sample records.`, background: true})} />
+        : error && <p className="erp-error" role="alert">{error}</p>}
     </form>}
     {opened && <section className="ax-panel" id="ax-current" aria-live="polite">
       <div className="ax-panel-head ax-row"><h2>{current.status === 'awaiting_approval' ? 'Check this before it is ' + (current.kind === 'email' ? 'sent' : 'saved') : `${current.tool_title} in ${current.connector_name}`}</h2><Status value={current.status} /></div>

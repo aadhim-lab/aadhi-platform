@@ -71,8 +71,8 @@ export function AccountBanner() {
       <a className="ax-primary acct-cta" href="/billing" data-page>Choose a plan</a>
     </div>);
   } else if (sub?.status === 'trial') {
-    notices.push(<div key="trial" className="acct-banner" data-tone={sub.days_left <= 2 ? 'warn' : 'info'} role="status">
-      <Icon name="spark" /><p><strong>Free trial: {sub.days_left} {sub.days_left === 1 ? 'day' : 'days'} left</strong> (until {day(sub.ends_at)}). Try every feature. Premium AI models come with a paid plan.</p>
+    notices.push(<div key="trial" className="acct-banner acct-trial" data-tone={sub.days_left <= 2 ? 'warn' : 'info'} role="status">
+      <Icon name="spark" /><p><strong>Free trial: {sub.days_left} {sub.days_left === 1 ? 'day' : 'days'} left</strong><span className="acct-more"> (until {day(sub.ends_at)}). Try every feature. Premium AI models come with a paid plan.</span></p>
       <a className="acct-cta" href="/billing" data-page>See plans</a>
     </div>);
   }
