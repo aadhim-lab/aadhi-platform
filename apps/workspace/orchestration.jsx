@@ -133,6 +133,8 @@ function Team({team, error, at, onAdd, onClose, canAdd, onDrag}) {
     return [...found];
   }, [team, find]);
   const outside = (team || []).some(o => o.kind === 'outside');
+  const [ready, setReady] = useState([]);
+  useEffect(() => { if (team && !outside) fetch('/api/connectors/directory').then(r => r.json()).then(all => setReady(all.filter(t => t.ready))).catch(() => {}); }, [Boolean(team), outside]);
   return <aside className="st-side" id="st-team" aria-label="Team">
     <div className="ax-row st-side-head"><h3>{at === null ? 'Team' : 'Who does this step?'}</h3>{at !== null && <button type="button" className="ax-link" onClick={onClose}>Cancel</button>}</div>
     <p className="erp-muted">{canAdd ? 'Drag onto the plan, or tap to add.' : 'These can work for you.'}</p>
@@ -145,7 +147,9 @@ function Team({team, error, at, onAdd, onClose, canAdd, onDrag}) {
           onDragEnd={() => onDrag(null)} onClick={() => onAdd(o)}><Icon name={ICONS[o.kind]} /><span>{memberName(o)}</span></button></li>)}</ul>
         {!all && members.length > (i > 2 ? 3 : 5) && <button type="button" className="ax-link" onClick={() => setOpen(name)}>Show all {members.length}</button>}</section>;
     })}
-    {team && !outside && <section><h4>Helpers outside Aadhi</h4><p className="erp-muted">Use your own workflows and agents as members of the team.</p>
+    {team && !outside && <section><h4>More helpers</h4>
+      {ready.length > 0 && <><p className="erp-muted">Ready to use, run by Aadhi:</p><ul>{ready.map(t => <li key={t.id}><a className="ax-link" data-page href={'/integrations?connect=' + t.id}>Turn on {t.name}</a></li>)}</ul></>}
+      <p className="erp-muted">{ready.length ? 'Or use your own:' : 'Use your own workflows and agents as members of the team.'}</p>
       <ul>{[['rest_n8n', 'n8n'], ['rest_hermes', 'Hermes'], ['rest_openclaw', 'OpenClaw']].map(([id, name]) => <li key={id}><a className="ax-link" data-page href={'/integrations?connect=' + id}>Connect {name}</a></li>)}</ul></section>}
   </aside>;
 }

@@ -1,0 +1,164 @@
+{
+  "id": "aadhiReadFeed",
+  "name": "Aadhi: read a news feed",
+  "active": false,
+  "nodes": [
+    {
+      "id": "in",
+      "name": "Request from Aadhi",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "aadhi-read-feed",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aadhi/read_feed",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "aadhiInboundKey1",
+          "name": "Aadhi"
+        }
+      }
+    },
+    {
+      "id": "feed",
+      "name": "Get the feed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "url": "={{ $json.body.url }}",
+        "options": {
+          "timeout": 20000,
+          "redirect": {
+            "redirect": {
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "xml",
+      "name": "Read its items",
+      "type": "n8n-nodes-base.xml",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "dataPropertyName": "data",
+        "options": {
+          "explicitArray": false,
+          "mergeAttrs": true
+        }
+      }
+    },
+    {
+      "id": "answer",
+      "name": "Answer",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify((() => {\n  const text = v => String(v && typeof v === 'object' ? v._ || '' : v || '').trim();\n  const found = $json.rss?.channel?.item || $json.feed?.entry || $json['rdf:RDF']?.item;\n  if (!found) return { error: 'This feed could not be read. Check that the address opens an RSS or Atom feed.' };\n  return { items: [].concat(found).slice(0, 20).map(i => ({\n    title: text(i.title), date: text(i.pubDate || i.updated || i.published || i['dc:date']),\n    link: text([].concat(i.link)[0]?.href || i.link),\n    summary: text(i.description || i.summary || i.content).replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 500) })) };\n})()) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "say-what-went-wrong",
+      "name": "Say what went wrong",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: \"This feed could not be read. Check that the address opens an RSS or Atom feed.\" }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Request from Aadhi": {
+      "main": [
+        [
+          {
+            "node": "Get the feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the feed": {
+      "main": [
+        [
+          {
+            "node": "Read its items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Say what went wrong",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read its items": {
+      "main": [
+        [
+          {
+            "node": "Answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Say what went wrong",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 60,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

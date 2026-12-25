@@ -5,6 +5,12 @@ vps1. Newest first. Each entry links its pull request.
 
 ## 24 December 2026
 
+**Hermes, OpenClaw and n8n, ready to turn on**
+- **Integrations** and the team list in **Orchestration** offer a private Hermes, a private OpenClaw and three ready-made n8n workflows (news feed, website check, exchange rates), run by Aadhi. Turning one on needs no installation and no details. Connecting your own works as before.
+- They appear only when the server has them. See [ready-made helpers](ready-helpers.md) for the setup and the safeguards.
+- Work titles are short: the results that Orchestration hands to a step no longer show up in them.
+- The dialog for connecting the sample company showed "nullnullnullnull", and its Cancel button could not be read in the dark theme. Both are fixed.
+
 **Demo agents on real data**
 - New page **Try a demo agent** (`/demo-agents`): seven of Aadhi's own agents, each reading a real public source with its original address (`agent_samples.py`, `demo-agents.jsx`). Trying one saves nothing and needs no AI model.
 - **Make my own** opens Agent Builder with the request, the choices and the source filled in. The deployed agent runs on its schedule like any other.

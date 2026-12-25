@@ -49,13 +49,35 @@ def _ask_agent(name, model):
 
 
 # Not applications to read lists from or add records to.
-OUTSIDE = ("rest_n8n", "mcp_n8n", "rest_hermes", "rest_openclaw", "rest_webhook")
+OUTSIDE = ("rest_n8n", "mcp_n8n", "rest_hermes", "rest_openclaw", "rest_webhook", "ready_hermes", "ready_openclaw", "ready_n8n")
 
 TEMPLATES = [
     # Built-in
     {"id": "sample_erp", "kind": "builtin", "category": "ERP", "name": "AADHI Sample ERP",
      "description": "A sandbox ERP with purchase orders, inventory, suppliers and invoices. Works without credentials, so agents and AI clients can be demonstrated safely.",
      "base_url": "builtin://sample-erp", "auth": ["none"], "featured": True},
+
+    # Helpers that Aadhi runs (helpers.py). Offered only where the server has them.
+    {"id": "ready_hermes", "kind": "builtin", "helper": "hermes", "category": "Agents & automation", "name": "Hermes",
+     "description": "A private Hermes agent for your organization, run by Aadhi. Give it research and longer tasks: it reads the web, keeps notes and remembers what it learned.",
+     "base_url": "builtin://hermes", "auth": ["none"], "featured": True, "docs_url": "https://hermesagent.com/docs",
+     "operations": [_ask_agent("Hermes", "hermes-agent")]},
+    {"id": "ready_openclaw", "kind": "builtin", "helper": "openclaw", "category": "Agents & automation", "name": "OpenClaw",
+     "description": "A private OpenClaw agent for your organization, run by Aadhi. Give it a task: it reads the web and works on documents in its own workspace.",
+     "base_url": "builtin://openclaw", "auth": ["none"], "featured": True, "docs_url": "https://docs.openclaw.ai",
+     "operations": [_ask_agent("OpenClaw", "openclaw/default")]},
+    {"id": "ready_n8n", "kind": "builtin", "helper": "n8n", "category": "Agents & automation", "name": "n8n workflows",
+     "description": "Ready-made n8n workflows, run by Aadhi: read a news feed, check a website, get exchange rates. They only read public information.",
+     "base_url": "builtin://n8n", "auth": ["none"], "featured": True, "docs_url": "https://docs.n8n.io",
+     "operations": [
+         {"name": "read_feed", "title": "Read a news feed", "access": "read", "description": "The newest items of an RSS or Atom feed, with title, date, link and summary.",
+          "params": {"url": _p("Web address of the feed", True, pattern=r"^https?://\S{4,1900}$")}},
+         {"name": "check_website", "title": "Check a website", "access": "read", "description": "Whether a public web page opens, with its status code and title.",
+          "params": {"url": _p("Web address of the page", True, pattern=r"^https?://\S{4,1900}$")}},
+         {"name": "exchange_rates", "title": "Get exchange rates", "access": "read", "description": "Today's reference rates of the European Central Bank for one currency.",
+          "params": {"base": _p("Currency to convert from, for example USD", True, pattern=r"^[A-Z]{3}$"),
+                     "to": _p("Currencies to convert to, separated by commas, for example INR,EUR. Empty means all.", pattern=r"^([A-Z]{3}(,[A-Z]{3}){0,30})?$")}},
+     ]},
 
     # Remote MCP servers
     {"id": "mcp_custom", "kind": "mcp", "category": "MCP", "name": "Custom MCP server",
@@ -337,12 +359,12 @@ TEMPLATES = [
 BY_ID = {template["id"]: template for template in TEMPLATES}
 
 
-def public():
-    """Directory entries as shown to customers."""
+def public(offered=lambda template: True):
+    """Directory entries as shown to customers. `offered` leaves out what this server does not have."""
     return [{
         "id": t["id"], "kind": t["kind"], "category": t["category"], "name": t["name"], "description": t["description"],
         "base_url": t["base_url"], "base_url_editable": bool(t.get("base_url_editable")), "auth": t["auth"],
         "auth_header": t.get("auth_header"), "auth_hint": t.get("auth_hint"), "docs_url": t.get("docs_url"),
-        "featured": bool(t.get("featured")),
+        "featured": bool(t.get("featured")), "ready": bool(t.get("helper")),
         "operations": [{"name": o["name"], "title": o["title"], "access": o["access"]} for o in t.get("operations", [])],
-    } for t in TEMPLATES]
+    } for t in TEMPLATES if offered(t)]

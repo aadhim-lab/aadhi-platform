@@ -4,7 +4,8 @@ import {api, useTenantData} from './ui.jsx';
 // Which of the organization's connected systems an agent works in. Mailboxes, payment accounts
 // and chat channels are connections too, but not applications to work in.
 const NOT_APPS = ['smtp_email', 'rest_resend', 'rest_brevo', 'rest_sendgrid', 'rest_microsoft_graph', 'rest_razorpayx', 'rest_slack', 'rest_whatsapp',
-  'rest_n8n', 'mcp_n8n', 'rest_hermes', 'rest_openclaw', 'rest_webhook'];
+  'rest_n8n', 'mcp_n8n', 'rest_hermes', 'rest_openclaw', 'rest_webhook',
+  'ready_n8n', 'ready_hermes', 'ready_openclaw'];
 export const APP_TEMPLATES = ['custom', 'email_report', 'support_triage'];
 export const appsOf = connectors => (connectors || []).filter(c => c.status === 'active' && !NOT_APPS.includes(c.template));
 const kindOf = c => c.template === 'webapp_forms' ? 'web app, no API' : c.template.startsWith('mcp_') ? 'MCP' : c.template === 'sample_erp' ? 'sample data' : 'API';

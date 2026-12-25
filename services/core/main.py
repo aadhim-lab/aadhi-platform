@@ -11,7 +11,7 @@ from typing import Any
 import os
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
-from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat, support, followups, app_agent, orchestration
+from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat, helpers, support, followups, app_agent, orchestration
 from .ai_providers import ProviderError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1753,9 +1753,10 @@ def _compat_error(status,message,code="invalid_request_error",headers=None):
     return JSONResponse(ai_compat.error_body(message,code),status_code=status,headers=headers)
 
 def _compat_auth(request: Request):
-    """Aadhi access tokens (the MCP tokens) authenticate outside tools. Returns (ctx, error_response)."""
+    """Aadhi access tokens (the MCP tokens) authenticate outside tools; a helper that Aadhi runs has a key for this API alone. Returns (ctx, error_response)."""
     header=request.headers.get("authorization","")
-    ctx=mcp_server.authenticate(header[7:].strip()) if header[:7].lower()=="bearer " else None
+    key=header[7:].strip() if header[:7].lower()=="bearer " else ""
+    ctx=mcp_server.authenticate(key) or helpers.authenticate(key)
     if not ctx:
         return None,_compat_error(401,"Send an Aadhi access token as the API key (Settings > Integrations > Access tokens)","invalid_api_key",
                                   {"WWW-Authenticate":'Bearer realm="aadhi-universe"'})

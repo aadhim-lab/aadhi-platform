@@ -31,6 +31,7 @@ By topic:
 - [How agents and App Builder do the work](docs/agents-and-app-builder.md): live data, email, connected systems, the build engine
 - [AI routing and Aadhi Universe](docs/ai-routing.md): modes, providers, the OpenAI-compatible API
 - [Outside agents: n8n, Hermes Agent and others](docs/external-agents.md)
+- [Ready-made helpers: Hermes, OpenClaw and n8n run by Aadhi](docs/ready-helpers.md)
 - [Integrations and MCP](docs/integrations-and-mcp.md)
 - [Accounts, trials, billing and environments](docs/accounts-and-billing.md)
 - [Deploying on VPS1](docs/deploy-vps1.md): containers, nginx, certificates, rollback

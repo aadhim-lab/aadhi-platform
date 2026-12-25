@@ -20,6 +20,7 @@ const isAdmin = () => ['owner', 'admin'].includes(ctx?.role);
 const tenantPath = path => 'tenants/' + encodeURIComponent(ctx.tenant) + '/' + path;
 const call = (path, method, body) => ctx.api(tenantPath(path), method, body);
 const kindLabel = {mcp: 'MCP server', rest: 'Online service', builtin: 'Sample data'};
+const kindOf = t => t.ready ? 'Ready to use' : kindLabel[t.kind];
 const AUTH_CHOICE = {none: 'No sign-in needed', bearer: 'Access token', api_key: 'API key', basic: 'User name and password'};
 function hue(text) { let n = 0; for (const c of text) n = (n * 31 + c.charCodeAt(0)) % 360; return n; }
 function monogram(name) {
@@ -72,13 +73,13 @@ function renderDirectory(container) {
    .filter(t => (category === 'All' || t.category === category) && (!q || (t.name + ' ' + t.description + ' ' + t.category).toLowerCase().includes(q)))
    .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)))
    .map(t => h('article', {class: 'int-card', 'data-connected': String(mine.has(t.id))},
-    h('div', {class: 'int-card-head'}, monogram(t.name), h('div', {}, h('h3', {}, t.name), h('span', {class: 'int-kind', 'data-kind': t.kind}, kindLabel[t.kind]), ' ', h('span', {class: 'int-category'}, t.category))),
+    h('div', {class: 'int-card-head'}, monogram(t.name), h('div', {}, h('h3', {}, t.name), h('span', {class: 'int-kind', 'data-kind': t.kind}, kindOf(t)), ' ', h('span', {class: 'int-category'}, t.category))),
     h('p', {}, t.description),
     h('p', {class: 'int-needs'}, mine.has(t.id) ? '✓ Connected' + (mine.get(t.id) > 1 ? ' (' + mine.get(t.id) + ')' : '') + ' · ' : '',
-     t.kind === 'builtin' ? 'Sample data, nothing to enter' : needs(t.auth || [])),
-    t.operations.length ? h('p', {class: 'int-ops'}, t.operations.map(o => o.title + (o.access === 'write' ? ' (makes changes)' : '')).join(' · ')) : null,
+     t.ready ? 'Run by Aadhi, nothing to install or enter' : t.kind === 'builtin' ? 'Sample data, nothing to enter' : needs(t.auth || [])),
+    t.operations.length ? h('p', {class: 'int-ops'}, t.operations.map(o => o.title + (o.access === 'write' && !t.ready ? ' (makes changes)' : '')).join(' · ')) : null,
     h('div', {class: 'int-actions'},
-     isAdmin() ? h('button', {type: 'button', class: 'int-primary', onclick: () => openConfigure(t)}, mine.has(t.id) ? 'Connect another' : 'Connect') : h('span', {class: 'int-muted'}, 'An owner or admin can connect this'),
+     isAdmin() ? t.ready && mine.has(t.id) ? null : h('button', {type: 'button', class: 'int-primary', onclick: () => openConfigure(t)}, t.ready ? 'Turn on' : mine.has(t.id) ? 'Connect another' : 'Connect') : h('span', {class: 'int-muted'}, 'An owner or admin can connect this'),
      t.docs_url ? h('a', {href: t.docs_url, target: '_blank', rel: 'noopener noreferrer'}, 'Docs') : null))));
   if (!grid.children.length) grid.append(h('p', {class: 'int-muted'}, 'Nothing matches your search. Any web app with a sign-in can be connected: ', h('a', {href: '/actions', 'data-page': ''}, 'connect it by its web address'), '.'));
  }
@@ -112,11 +113,12 @@ function openConfigure(template, existing = null) {
  };
  auth.addEventListener('change', sync);
  const error = h('p', {class: 'int-error', role: 'alert'});
- const save = h('button', {type: 'submit', class: 'int-primary'}, existing ? 'Save changes' : 'Connect');
- form.append(
-  h('div', {class: 'int-dialog-head'}, monogram(template.name), h('div', {}, h('h2', {}, existing ? 'Edit ' + existing.name : 'Connect ' + template.name), h('p', {class: 'int-muted'}, template.description))),
+ const verb = template.ready ? 'Turn on' : 'Connect';
+ const save = h('button', {type: 'submit', class: 'int-primary'}, existing ? 'Save changes' : verb);
+ form.append(...[
+  h('div', {class: 'int-dialog-head'}, monogram(template.name), h('div', {}, h('h2', {}, existing ? 'Edit ' + existing.name : verb + ' ' + template.name), h('p', {class: 'int-muted'}, template.description))),
   h('label', {}, 'Name', h('input', {name: 'name', required: true, maxlength: '80', value: existing?.name || template.name})),
-  template.kind === 'builtin' ? h('p', {class: 'int-note'}, 'This is a made-up company to practise with. Nothing to enter, and nothing of yours is used.') :
+  template.kind === 'builtin' ? h('p', {class: 'int-note'}, template.ready ? 'Aadhi runs this for you: there is nothing to install or to enter. It uses your AI allowance, and works only on what you give it.' : 'This is a made-up company to practise with. Nothing to enter, and nothing of yours is used.') :
    h('label', {}, template.kind === 'mcp' ? 'MCP server address' : 'Web address',
     h('input', {name: 'base_url', type: 'url', required: true, maxlength: '2048', value: existing?.base_url || template.base_url, readonly: !editable || null}),
     editable && !(template.base_url || '').startsWith('smtp') ? h('span', {class: 'field-hint'}, 'Starts with https://. It must be reachable from the internet; addresses that only work inside your office are blocked.') : null),
@@ -124,9 +126,9 @@ function openConfigure(template, existing = null) {
   template.kind === 'builtin' ? null : headerRow,
   template.kind === 'builtin' ? null : userRow,
   template.kind === 'builtin' ? null : secretRow,
-  h('details', {class: 'int-advanced'}, h('summary', {}, 'Advanced'), h('label', {}, 'Most requests per minute', h('input', {name: 'rate_limit', type: 'number', min: '1', max: '600', value: String(existing?.rate_limit || 60)}))),
+  template.ready ? null : h('details', {class: 'int-advanced'}, h('summary', {}, 'Advanced'), h('label', {}, 'Most requests per minute', h('input', {name: 'rate_limit', type: 'number', min: '1', max: '600', value: String(existing?.rate_limit || 60)}))),
   error,
-  h('div', {class: 'int-actions'}, save, h('button', {type: 'button', class: 'int-secondary', onclick: () => dialog.close()}, 'Cancel')));
+  h('div', {class: 'int-actions'}, save, h('button', {type: 'button', class: 'int-secondary', onclick: () => dialog.close()}, 'Cancel'))].filter(Boolean));
  sync();
  form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -141,7 +143,7 @@ function openConfigure(template, existing = null) {
     if (data.username) body.secret = data.username + ':' + data.secret;
    } else if (data.secret) body.secret = data.secret;
   }
-  save.disabled = true; save.textContent = 'Connecting…';
+  save.disabled = true; save.textContent = template.ready ? 'Turning on…' : 'Connecting…';
   try {
    const connector = existing ? await call('connectors/' + existing.id, 'PATCH', body) : await call('connectors', 'POST', {template: template.id, ...body});
    const tested = await call('connectors/' + connector.id + '/test', 'POST');
@@ -150,7 +152,7 @@ function openConfigure(template, existing = null) {
    view = 'connected';
    await render();
   } catch (e) { error.textContent = e.message; }
-  finally { save.disabled = false; save.textContent = existing ? 'Save changes' : 'Connect'; }
+  finally { save.disabled = false; save.textContent = existing ? 'Save changes' : verb; }
  });
  dialog.replaceChildren(form);
  dialog.showModal();
@@ -281,18 +283,18 @@ function renderConnected(container, connectors) {
   }, toggle));
   const remove = h('button', {type: 'button', class: 'int-danger'}, 'Remove');
   remove.addEventListener('click', () => guard(async () => {
-   if (!confirm('Remove ' + connector.name + '? Agents and AI clients lose access to its tools. The audit history is kept.')) return;
+   if (!confirm('Remove ' + connector.name + '? ' + (template.ready ? 'Everything it remembered and kept is deleted.' : 'Agents and AI clients lose access to its tools.') + ' The audit history is kept.')) return;
    await call('connectors/' + connector.id, 'DELETE');
    say(connector.name + ' removed', 'ok');
    await render();
   }, remove));
   return h('article', {class: 'int-card int-connected'},
-   h('div', {class: 'int-card-head'}, monogram(connector.name), h('div', {}, h('h3', {}, connector.name), h('span', {class: 'int-kind', 'data-kind': connector.kind}, kindLabel[connector.kind]), ' ', statusPill(connector))),
+   h('div', {class: 'int-card-head'}, monogram(connector.name), h('div', {}, h('h3', {}, connector.name), h('span', {class: 'int-kind', 'data-kind': connector.kind}, kindOf({...template, kind: connector.kind})), ' ', statusPill(connector))),
    h('dl', {class: 'int-facts'},
-    h('div', {}, h('dt', {}, 'Address'), h('dd', {}, connector.base_url)),
-    h('div', {}, h('dt', {}, 'Sign-in'), h('dd', {}, (AUTH_CHOICE[connector.auth_type] || connector.auth_type) + (connector.has_secret ? ' · stored encrypted' : ''))),
+    connector.kind === 'builtin' ? null : h('div', {}, h('dt', {}, 'Address'), h('dd', {}, connector.base_url)),
+    connector.kind === 'builtin' ? null : h('div', {}, h('dt', {}, 'Sign-in'), h('dd', {}, (AUTH_CHOICE[connector.auth_type] || connector.auth_type) + (connector.has_secret ? ' · stored encrypted' : ''))),
     h('div', {}, h('dt', {}, 'Last check'), h('dd', {}, connector.last_test.message ? connector.last_test.message + ' · ' + when(connector.last_test.at) : 'Not checked yet'))),
-   h('div', {class: 'int-actions'}, connector.status === 'active' ? h('a', {class: 'ax-button int-give', href: '/actions', 'data-page': ''}, 'Give it work') : null, toolsButton),
+   h('div', {class: 'int-actions'}, connector.status === 'active' ? h('a', {class: 'ax-button int-give', href: template.ready ? '/orchestration' : '/actions', 'data-page': ''}, 'Give it work') : null, toolsButton),
    isAdmin() ? h('details', {class: 'int-manage'}, h('summary', {}, 'Manage this connection'), h('div', {class: 'int-actions'}, test,
     h('button', {type: 'button', class: 'int-secondary', onclick: () => openConfigure(template, connector)}, 'Edit'), toggle, remove)) : null,
    panel);
