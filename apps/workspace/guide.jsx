@@ -31,6 +31,9 @@ export const GUIDES = {
     steps: ['Choose one and press “Try it now”.', 'Compare the result with the original source; each one has its link.', 'Press “Make my own” to build the same agent for your work.'], tip: 'Trying one saves nothing and needs no setup.'},
   '/builder': {title: 'App Builder', what: 'Describe an app, and Aadhi builds a working one that you can publish.',
     steps: ['Pick a kind of app, and say what it should do.', 'Look at the preview on phone, tablet and computer size.', 'Ask for changes in your own words.', 'Publish it, and share its web address.'], example: 'A stock app with suppliers, low-stock alerts and a dashboard'},
+  '/videos': {title: 'Video Maker', what: 'Describe an idea in your own words, and Aadhi makes an animated video with music.',
+    steps: ['Write your idea, or start from an example.', 'Choose the shape and the length, and press “Make my video”.', 'Watch it. Ask for changes in your own words, or edit the text of a scene.', 'Download it, and share it where you like.'],
+    example: 'A video for my bakery: fresh bread every morning, cakes to order, come and visit us', tip: 'You can write in any language. Prices and other figures appear only when you wrote them yourself.'},
   '/applications': {title: 'My apps', what: 'The apps you have built.',
     steps: ['Open an app to change it or publish it.', 'Copy one to start a new one from it.', 'Download its code if you want to run it yourself.']},
   '/integrations': {title: 'Connect your systems', what: 'Let agents work with the software you already use.',
@@ -62,7 +65,7 @@ const FIRST = [['Look around safely', 'Run a demo agent on real public data. Not
   ['Make it repeat', 'Build an agent that does it every day or week without being asked.', '/agent-builder', 'Build an agent']];
 
 const WANTS = [['Add records to my ERP, CRM or portal', '/actions'], ['Add many records from Excel or Google Sheets', '/actions'], ['Reach a goal that needs several steps', '/orchestration'],
-  ['Have something done every day', '/agent-builder'], ['Write, research or forecast something', '/tasks'], ['Build an app or a website', '/builder'], ['See what waits for my yes', '/control-tower'],
+  ['Have something done every day', '/agent-builder'], ['Write, research or forecast something', '/tasks'], ['Build an app or a website', '/builder'], ['Make a video from an idea', '/videos'], ['See what waits for my yes', '/control-tower'],
   ['See what went wrong', '/runs'], ['Connect another system', '/integrations'], ['Invite a colleague', '/settings']];
 
 const QUESTIONS = [
@@ -77,6 +80,7 @@ const QUESTIONS = [
 
 const NEWS = [
   ['A guide on every page', 'Press Guide at the top of any page to see how that page works.', ''],
+  ['Video Maker', 'Describe an idea, and get an animated video with music to download and share.', '/videos'],
   ['Orchestration', 'Say one goal, and a team of agents works on it step by step.', '/orchestration'],
   ['Hermes, OpenClaw and n8n', 'Aadhi runs them for you. They join a goal when it needs them, and you approve what they do.', '/orchestration'],
   ['Demo agents', 'Seven agents on real public data, to try without any setup.', '/demo-agents'],
