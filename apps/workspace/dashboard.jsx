@@ -1,6 +1,6 @@
 import React from 'react';
 import {ApprovalsInbox} from './approvals.jsx';
-import {NewGoal} from './orchestration.jsx';
+import {GoalCard, NewGoal} from './orchestration.jsx';
 import {Empty, Status, StepTrack, Tile, useRoute, useSession, useTenantData, when, workTitle} from './ui.jsx';
 
 const HEALTH_TONE = {attention: 'bad', needs_approval: 'warn', active: 'info', ready: 'good', paused: 'muted', planned: 'muted'};
@@ -14,24 +14,30 @@ export function Dashboard() {
   const tower = useTenantData('/agent-tower', {active});
   const connections = useTenantData('/connectors', {active});
   const approvals = useTenantData('/approvals', {active, every: active ? 15000 : 0});
+  const work = useTenantData('/orchestration', {active, every: active ? 10000 : 0});
   if (!ready) return null;
+  const goals = work.data?.missions || [];
   const counts = activity.data?.counts || {};
   const items = activity.data?.items || [];
   const waiting = approvals.data?.items.length || 0;
   const agents = (tower.data?.agents || []).filter(a => a.package?.installed || a.built || a.runs.succeeded + a.runs.failed + a.runs.running + a.runs.queued > 0 || a.awaiting_approval);
   const connected = (connections.data || []).filter(c => c.status === 'active');
   const steps = [
-    ['Connect your system', 'Sign Aadhi in to your ERP, CRM or portal, or start with sample data.', connected.length > 0, '/actions'],
-    ['Say what you need', 'In your own words, for example “Add these 3 customers”.', items.length > 0, '/actions'],
-    ['Check it and see the result', 'Agents wait for your yes before they change anything.', items.some(i => i.status === 'succeeded'), '/control-tower'],
+    ['Say what you need', 'Write it above in your own words and press Start. It works without any setup.', goals.length + items.length > 0, '/orchestration'],
+    ['See the result', 'It is here when it is ready. Agents wait for your yes before they change anything.', goals.some(g => ['done', 'scheduled'].includes(g.status)) || items.some(i => i.status === 'succeeded'), '/orchestration'],
+    ['Connect your own system', 'So that agents can work with your customers, invoices or stock. You can do this later.', connected.length > 0, '/integrations'],
   ];
   const done = steps.filter(s => s[2]).length;
   // Until everything has loaded, zeros and "nothing yet" would be wrong, so show that it is loading.
-  const loaded = Boolean(activity.data && connections.data);
+  const loaded = Boolean(activity.data && connections.data && (work.data || work.error));
   const count = value => activity.data ? value : '…';
 
   return <div className="ax-page">
     {active && <NewGoal tenant={tenant} heading="h1" onCreated={goal => window.aadhiNavigate('/orchestration?goal=' + goal.id)} onBuild={() => window.aadhiNavigate('/orchestration?build=1')} />}
+    {goals.length > 0 && <section className="ax-panel" aria-labelledby="goals-title">
+      <div className="ax-panel-head ax-row"><h2 id="goals-title">What you asked for</h2><a href="/orchestration" data-page className="ax-link">See all</a></div>
+      <ul className="st-cards">{goals.slice(0, 3).map(g => <GoalCard key={g.id} m={g} onOpen={() => window.aadhiNavigate('/orchestration?goal=' + g.id)} />)}</ul>
+    </section>}
     {loaded && done < steps.length && <section className="ax-panel" aria-labelledby="start-title">
       <div className="ax-panel-head ax-row"><h2 id="start-title">Get started</h2><span className="erp-muted">{done} of {steps.length} done</span></div>
       <ol className="ax-start-steps">{steps.map(([title, text, ok, href], i) => <li key={title} data-done={ok}>

@@ -94,7 +94,9 @@ const NEWS_KEY = 'aadhi-guide-seen', NEWS_DATE = '2026-12-26';
 const seen = () => { try { return localStorage.getItem(NEWS_KEY) === NEWS_DATE; } catch { return true; } };
 const markSeen = () => { try { localStorage.setItem(NEWS_KEY, NEWS_DATE); } catch { /* private window */ } };
 
-export const guideFor = path => GUIDES[path.replace(/^(\/agents)\/\d+$/, '$1')];
+// app.js shows these pages under another path; a page that was just opened may still have its own.
+const SAME = {'/control-tower': '/workspace', '/factory': '/applications', '/settings': '/team'};
+export const guideFor = path => GUIDES[SAME[path] || path.replace(/^(\/agents)\/\d+$/, '$1')];
 
 function Entry({guide}) {
   return <>

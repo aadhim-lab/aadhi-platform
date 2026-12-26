@@ -3,14 +3,18 @@ import {PageHeader, Status, api, useRoute, useTenantData, when} from './ui.jsx';
 import {Icon} from './nav.jsx';
 import {Markdown} from './results.jsx';
 
-const IDEAS = [['Overdue reminders, every morning', 'Every morning, check what is overdue in our application, prepare a reminder for each person and give me a short summary', 'day'],
-  ['What will run out this week', 'Read our open orders and stock, tell me what we will run out of this week and write a message to the suppliers', ''],
-  ['Follow up with customers', 'Look at our customers and open leads, and write a follow-up plan for this week', '']];
+const IDEAS = [
+  ['Find suppliers', 'Find 5 suppliers of packing boxes in Pune, with phone number, website and what they offer'],
+  ['Compare before I buy', 'Compare three billing software products for a small shop in India, with prices, and tell me which one to take'],
+  ['Build an app', 'I need an app to book appointments for my clinic'],
+  ['News every morning', 'Every morning, give me the five most important news items for small shops in India, with links', 'day'],
+  ['Overdue reminders', 'Every morning, check what is overdue in our application, prepare a reminder for each person and give me a short summary', 'day'],
+];
 const GOAL = {planning: ['Planning', 'info'], active: ['Working', 'info'], needs_you: ['Needs you', 'warn'], paused: ['Paused', 'muted'], scheduled: ['Waiting for its next time', 'info'],
   done: ['Finished', 'good'], cancelled: ['Stopped', 'muted'], draft: ['Not started', 'muted']};
 const STEP = {waiting: ['Up next', 'muted'], running: ['Working', 'info'], needs_you: ['Needs you', 'warn'], done: ['Done', 'good'], failed: ['Did not work', 'bad'], skipped: ['Skipped', 'muted']};
-const KINDS = {app: 'Your application', outside: 'Outside helper', agent: 'Your agent', expert: 'Aadhi expert', ask: 'You'};
-const ICONS = {app: 'plug', outside: 'flow', agent: 'agent', expert: 'spark', ask: 'user'};
+const KINDS = {app: 'Your application', make: 'Made by Aadhi', outside: 'Outside helper', agent: 'Your agent', expert: 'Aadhi expert', ask: 'You'};
+const ICONS = {app: 'plug', make: 'factory', outside: 'flow', agent: 'agent', expert: 'spark', ask: 'user'};
 const MAX_STEPS = 12;
 const Pill = ({of, value}) => <span className="at-status" data-tone={(of[value] || [])[1] || 'muted'}>{(of[value] || [value])[0]}</span>;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -39,15 +43,15 @@ export function NewGoal({tenant, onCreated, onBuild, heading: Heading = 'h2'}) {
   }
   return <form className="ax-panel st-start" onSubmit={submit} method="post">
     <Heading>What do you want to get done?</Heading>
-    <textarea aria-label="Your goal" rows={3} value={goal} onChange={e => setGoal(e.target.value)} required minLength={8} maxLength={4000} placeholder="Say it in your own words, as you would tell a colleague" />
-    <div className="mk-chips" role="group" aria-label="Examples">{IDEAS.map(([name, text, when_]) => <button key={name} type="button" onClick={() => { setGoal(text); setEvery(when_); }}>{name}</button>)}</div>
+    <textarea aria-label="Your goal" rows={3} value={goal} onChange={e => setGoal(e.target.value)} required minLength={8} maxLength={4000} placeholder="Say it in your own words, for example: find 5 suppliers of cake boxes in Pune with phone numbers" />
+    <div className="mk-chips" role="group" aria-label="Examples">{IDEAS.map(([name, text, when_]) => <button key={name} type="button" onClick={() => { setGoal(text); setEvery(when_ || ''); }}>{name}</button>)}</div>
     <div className="or-when">
       <label>How often<select value={every} onChange={e => setEvery(e.target.value)}><option value="">Once, now</option><option value="day">Every day</option><option value="weekdays">Every weekday</option><option value="week">Every Monday</option></select></label>
       {every && <label>At (India time)<input type="time" value={at} onChange={e => setAt(e.target.value)} required /></label>}
       <button className="ax-primary" value="start" disabled={Boolean(busy)}>{busy === 'start' ? 'Starting…' : 'Start'}</button>
       <button value="plan" disabled={Boolean(busy)}>{busy === 'plan' ? 'Planning…' : 'Show me the plan first'}</button>
     </div>
-    <p className="erp-muted">Aadhi asks you before anything is added, sent or changed. Do you know the steps already? <button type="button" className="ax-link" onClick={onBuild}>Build it myself</button></p>
+    <p className="erp-muted">Aadhi starts at once and asks you before it adds, sends or changes anything in your systems. Do you know the steps already? <button type="button" className="ax-link" onClick={onBuild}>Build it myself</button></p>
     {error && <p className="erp-error" role="alert">{error}</p>}
   </form>;
 }
@@ -104,7 +108,7 @@ function Need({tenant, goal, step, canManage, onChanged}) {
   return <div className="or-need">
     {need.kind === 'answer' ? <form onSubmit={e => { e.preventDefault(); decide('answer', {text}); }}>
       <label>{need.text}<textarea rows={2} required maxLength={2000} value={text} onChange={e => setText(e.target.value)} /></label>
-      <div className="ax-row ax-start"><button className="ax-primary" disabled={busy}>Answer</button>{skip}</div></form>
+      <div className="ax-row ax-start"><button className="ax-primary" disabled={busy}>Answer</button>{/\bconnect\b/i.test(need.text) && <a className="ax-button" data-page href="/integrations">Connect a system</a>}{skip}</div></form>
     : <><p>{need.text}</p>
       {need.invented && <p className="ax-warning">These are made-up examples, because you asked for samples.</p>}
       {need.details && <details><summary>See exactly what is sent</summary><pre className="ax-json">{need.details}</pre></details>}
@@ -194,6 +198,18 @@ function Gap({open, live, onAdd, onDrop, dragging, label}) {
     {open && <button type="button" aria-label={label} title="Add a step here" onClick={onAdd}>+</button>}</li>;
 }
 
+/** What the person wanted: ready to read, copy or keep as a file. */
+function Result({title, text}) {
+  const [copied, setCopied] = useState(false);
+  async function copy() { try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* the text can still be selected */ } }
+  function save() {
+    const link = Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob([text], {type: 'text/markdown'})), download: (title.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60) || 'result') + '.md'});
+    link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  return <section className="or-result" aria-label="Result"><div className="rx-result"><Markdown text={text} /></div>
+    {text.length > 300 && <div className="ax-row ax-start"><button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button><button type="button" onClick={save}>Save as a file</button></div>}</section>;
+}
+
 /** The plan as a picture. `goal` is null while the person builds a new one. */
 function Studio({goal, start, team, teamError, tenant, canManage, onChanged, onClose, onCopy}) {
   const [rows, setRows] = useState(goal ? null : start.steps);
@@ -212,7 +228,7 @@ function Studio({goal, start, team, teamError, tenant, canManage, onChanged, onC
   const known = new Map(server.map(s => [s.id, s]));
   const steps = rows ? rows.map(r => {
     const o = names.get(r.uses);
-    return {status: goal ? 'waiting' : 'draft', ...(known.get(r.id) || {}), ...r, ...(o ? {kind: o.kind, who: o.kind === 'app' || o.kind === 'outside' ? `${o.group}: ${o.name}` : o.name} : {})};
+    return {status: goal ? 'waiting' : 'draft', ...(known.get(r.id) || {}), ...r, ...(o ? {kind: o.kind, who: o.kind === 'app' || o.kind === 'outside' || o.kind === 'make' ? `${o.group}: ${o.name}` : o.name} : {})};
   }) : server;
   const mayEdit = ['draft', 'active', 'needs_you', 'paused', 'scheduled'].includes(status);
   const editable = s => mayEdit && (status === 'scheduled' ? !s.added : !s.status || s.status === 'waiting' || s.status === 'draft');
@@ -222,6 +238,9 @@ function Studio({goal, start, team, teamError, tenant, canManage, onChanged, onC
   const chosen = steps.find(s => s.key === picked);
   const stageOf = key => stages.findIndex(g => g.some(s => s.key === key));
   const needs = status === 'needs_you' ? steps.filter(s => s.status === 'needs_you') : [];
+  const working = steps.find(s => s.status === 'running');
+  const [planOpen, setPlanOpen] = useState(!goal);
+  const showTeam = planOpen || at !== null || status === 'draft' || status === 'paused' && !steps.some(s => s.started_at);
   const now = stages.findIndex(g => g.some(s => ['running', 'needs_you'].includes(s.status)));
   useEffect(() => { // keep the step that is worked on in view
     const box = canvas.current, node = now >= 0 && box?.querySelectorAll('.st-stage')[now + 1];
@@ -296,7 +315,10 @@ function Studio({goal, start, team, teamError, tenant, canManage, onChanged, onC
     {error && <p className="erp-error" role="alert">{error}</p>}
     {status === 'paused' && !steps.some(s => s.started_at) && <p className="ax-note">This is the plan. Change what you like, then press Start.</p>}
     {needs.map(s => <div key={s.id} className="st-need"><strong>{s.title}</strong><Need tenant={tenant} goal={goal} step={s} canManage={canManage} onChanged={onChanged} /></div>)}
+    {goal && ['planning', 'active'].includes(status) && <p className="or-now" role="status"><span className="erp-spinner" aria-hidden="true" /><span><strong>{status === 'planning' ? 'Choosing who does what' : working ? working.title : 'Checking the results'}</strong>
+      <small>{working ? working.who + '. ' : ''}You can leave this page. You get a message when it is done.</small></span></p>}
     {goal?.summary && <div className="or-summary rx-result"><Markdown text={goal.summary} /></div>}
+    {goal?.deliverable && goal.deliverable.trim() !== goal.summary?.trim() && <Result key={goal.deliverable} title={goal.title} text={goal.deliverable} />}
     <div className="st-body">
       <div className="st-canvas" ref={canvas}><ol className="st-flow" aria-label="The plan">
         <li className="st-stage"><div className="st-node st-end" data-state="done"><small>Goal</small>{goal ? <strong>{goal.goal}</strong>
@@ -314,8 +336,9 @@ function Studio({goal, start, team, teamError, tenant, canManage, onChanged, onC
       {chosen ? <StepPanel key={chosen.key} step={chosen} team={team} editable={editable(chosen)} onClose={() => { setPicked(null); if (rows && goal) setRows(null); }}
         place={{earlier: stageOf(chosen.key) > firstOpen || stages[stageOf(chosen.key)].length > 1, later: stageOf(chosen.key) < stages.length - 1 || stages[stageOf(chosen.key)].length > 1, alone: stages[stageOf(chosen.key)].length === 1}}
         onSave={values => change(steps.map(s => s.key === chosen.key ? {...s, ...values} : s))} onMove={move} onRemove={() => change(toSteps(stages.map(g => g.filter(s => s.key !== chosen.key))), null)} />
-        : mayEdit && <Team team={team} error={teamError} at={at} canAdd={canAdd} onAdd={add} onClose={() => setAt(null)} onDrag={setDragging} />}
+        : mayEdit && showTeam && <Team team={team} error={teamError} at={at} canAdd={canAdd} onAdd={add} onClose={() => setAt(null)} onDrag={setDragging} />}
     </div>
+    {goal && mayEdit && !showTeam && !chosen && <button type="button" className="ax-link" onClick={() => setPlanOpen(true)}>Add or change steps</button>}
     {goal && <form className="or-tell" onSubmit={tell}>
       <label>{['done', 'cancelled'].includes(status) ? 'Something missing? Say it in your own words' : 'Or say what to change in your own words'}
         <textarea rows={2} required minLength={3} maxLength={2000} value={message} onChange={e => setMessage(e.target.value)} placeholder="e.g. Leave out the supplier message, and add the totals per month" /></label>
@@ -335,7 +358,7 @@ function Goal({id, tenant, version, onChanged, ...rest}) {
 }
 
 /** A goal in the list, with its steps as a small picture. */
-const GoalCard = ({m, onOpen}) => <li><button type="button" className="st-card" onClick={onOpen} aria-label={`Open ${m.title}`}>
+export const GoalCard = ({m, onOpen}) => <li><button type="button" className="st-card" onClick={onOpen} aria-label={`Open ${m.title}`}>
   <span className="ax-row"><strong>{m.title}</strong><Pill of={GOAL} value={m.status} /></span>
   <span className="st-dots" aria-hidden="true">{m.steps.map(s => <i key={s.id} data-state={s.status} title={s.title} />)}</span>
   <small>{m.total ? `${m.done} of ${plural(m.total, 'step')} done` : 'Planning'}{m.repeats ? ' · ' + m.repeats : ''} · {when(m.updated_at)}</small></button></li>;

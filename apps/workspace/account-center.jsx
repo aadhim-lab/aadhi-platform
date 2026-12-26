@@ -37,6 +37,14 @@ export function useMe() {
     document.addEventListener('aadhi-account-changed', load);
     return () => document.removeEventListener('aadhi-account-changed', load);
   }, [load]);
+  // The link in the email often opens in another tab or app: look again when the person comes back.
+  const waiting = Boolean(me?.verification_required && !me.email_verified);
+  useEffect(() => {
+    if (!waiting) return;
+    const back = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [waiting, load]);
   const org = me?.organizations?.[tenant];
   return {me, org, tenant, ready, reload: load};
 }
@@ -60,10 +68,18 @@ export function AccountBanner() {
     finally { setBusy(false); }
   }
   const notices = [];
-  if (me.verification_required && !me.email_verified) {
-    notices.push(<div key="verify" className="acct-banner" data-tone="warn" role="status">
-      <Icon name="user" /><p><strong>Confirm your email to start your free trial.</strong> We sent a link to {me.email}. Until then you can look around, but not change anything.</p>
-      <button type="button" onClick={resend} disabled={busy}>{busy ? 'Sending…' : 'Resend link'}</button>
+  if (me.mail_failing) notices.push(<div key="mail" className="acct-banner" data-tone="bad" role="alert">
+    <Icon name="tower" /><p><strong>Aadhi’s emails are not going out.</strong> The mail server refuses them, so new people get no confirmation or password links. Check the mail login in the server settings.</p>
+    <a className="acct-cta" href="/admin" data-page>Open operator admin</a></div>);
+  if (me.verification_required && !me.email_verified && sub?.status !== 'expired') {
+    const by = org?.confirm_email_by || 0;
+    const late = me.confirmation_sent && by * 1000 <= Date.now();
+    notices.push(<div key="verify" className="acct-banner" data-tone={late ? 'warn' : 'info'} role="status">
+      <Icon name="user" /><p><strong>{late ? 'Confirm your email to carry on.' : 'Your account is ready.'}</strong> {late
+        ? `Open the link we sent to ${me.email}. Until then you can look around, but not change anything.`
+        : me.confirmation_sent ? `Please open the link we sent to ${me.email} by ${day(by)}, so that you keep access.`
+          : `We will email a link to ${me.email}. Please open it when it arrives. You can start working now.`}</p>
+      <button type="button" onClick={resend} disabled={busy}>{busy ? 'Sending…' : 'Send it again'}</button>
       {message && <small>{message}</small>}
     </div>);
   } else if (sub?.status === 'expired') {

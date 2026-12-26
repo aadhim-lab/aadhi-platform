@@ -42,8 +42,3 @@ window.addEventListener('hashchange',showProduct);
 document.addEventListener('aadhi-session',showProduct);
 showProduct();
 
-// Arriving from the public site with ?signup=1 focuses the create-organization form.
-if(new URLSearchParams(location.search).get('signup')==='1'){
- const register=document.getElementById('register');
- if(register&&!register.closest('[hidden]')){register.scrollIntoView({block:'center'});register.querySelector('input')?.focus();}
-}

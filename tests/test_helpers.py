@@ -180,8 +180,8 @@ class ReadyHelperTests(unittest.TestCase):
         self.assertLessEqual({"tool:ready_n8n:check_website", "tool:ready_hermes:give_task", "tool:ready_openclaw:give_task"}, refs())
         self.assertEqual(made(), [])  # offering them sets nothing up
 
-        def run(use, always=False):
-            goal = self.call("POST", "/goals", {"goal": "Check this for me", "steps": [{"title": "Check", "uses": use, "instruction": "Check https://example.com"}]})
+        def run(use, always=False, instruction="Check https://example.com"):
+            goal = self.call("POST", "/goals", {"goal": "Check this for me", "steps": [{"title": "Check", "uses": use, "instruction": instruction}]})
             for _ in range(3):
                 orchestration.tick(wait=True)
             goal = self.call("GET", f"/goals/{goal['id']}")
@@ -197,10 +197,10 @@ class ReadyHelperTests(unittest.TestCase):
         with patch.object(orchestration, "_model", side_effect=lambda messages, *a, **k: {"arguments": {"url": "https://example.com"}, "decision": "finish", "message": "Done."}):
             self.assertEqual(run("tool:ready_n8n:check_website")["status"], "done")
             self.assertEqual(made(), ["ready_n8n"])
-            step = run("tool:ready_hermes:give_task", always=True)
+            step = run("tool:ready_hermes:give_task", always=True, instruction="Contact the suppliers and send them our list")
             self.assertEqual((step["status"], step["result"]), ("done", "Three suppliers."))
             self.assertEqual(sorted(made()), ["ready_hermes", "ready_n8n"])
-            again = self.call("POST", "/goals", {"goal": "Check this for me", "steps": [{"title": "Check", "uses": "tool:ready_hermes:give_task", "instruction": "Find more"}]})
+            again = self.call("POST", "/goals", {"goal": "Check this for me", "steps": [{"title": "Check", "uses": "tool:ready_hermes:give_task", "instruction": "Call the suppliers"}]})
             for _ in range(3):
                 orchestration.tick(wait=True)
             self.assertEqual(self.call("GET", f"/goals/{again['id']}")["steps"][0]["status"], "done")  # allowed from now on
