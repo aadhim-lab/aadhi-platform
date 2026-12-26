@@ -64,10 +64,18 @@ class AccountTests(unittest.TestCase):
             self.assertFalse(created["email_verified"])
             me = self.client.get("/api/me", headers=headers).json()
             self.assertFalse(me["email_verified"])
-            self.assertEqual(me["organizations"][tenant]["subscription"]["status"], "pending_verification")
-            blocked = self.client.post(f"/api/tenants/{tenant}/jobs", json={"description": "x"}, headers=headers)
-            self.assertEqual(blocked.status_code, 403)
-            self.assertEqual(blocked.json()["code"], "email_unverified")
+            self.assertEqual(me["organizations"][tenant]["subscription"]["status"], "trial")
+            draft = lambda: self.client.post(f"/api/tenants/{tenant}/jobs", json={"description": "x"}, headers=headers)  # noqa: E731
+            self.assertEqual(draft().status_code, 201)  # work starts without waiting for the email
+            invite = self.client.post(f"/api/tenants/{tenant}/invitations", json={"email": "friend@example.test", "role": "member"}, headers=headers)
+            self.assertEqual((invite.status_code, invite.json()["code"]), (403, "email_unverified"))  # nothing goes to others in Aadhi's name
+            with connection() as db:
+                db.execute("UPDATE subscriptions SET started_at=started_at-? WHERE tenant_id=?", (4 * 86400, tenant))
+            self.assertEqual(draft().status_code, 201)  # the link never left the server, so nobody is locked out over it
+            with connection() as db:
+                db.execute("UPDATE email_outbox SET status='sent' WHERE kind='verification'")
+            blocked = draft()
+            self.assertEqual((blocked.status_code, blocked.json()["code"]), (403, "email_unverified"))
             with connection() as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) AS n FROM email_outbox WHERE kind='verification'").fetchone()["n"], 1)
             # Read the token back the way the email link would carry it.
@@ -80,6 +88,43 @@ class AccountTests(unittest.TestCase):
             self.assertEqual(sub["status"], "trial")
             self.assertEqual(sub["days_left"], 7)
             self.assertEqual(self.client.post(f"/api/tenants/{tenant}/jobs", json={"description": "x"}, headers=headers).status_code, 201)
+
+    def test_sign_up_needs_only_an_email_and_a_password(self):
+        with patch.dict(os.environ, {"AADHI_EMAIL_VERIFICATION": "required"}):
+            created = self.client.post("/api/register", json={"email": "asha@example.test", "password": "long-password-asha", "accept_terms": True})
+            self.assertEqual(created.status_code, 201, created.text)
+            token = self.client.post("/api/login", json={"email": "asha@example.test", "password": "long-password-asha"}).json()["access_token"]
+            headers = {"Authorization": "Bearer " + token}
+            # An account from before, which was left waiting for its email, starts its trial at the next visit.
+            with connection() as db:
+                db.execute("UPDATE subscriptions SET status='pending_verification',started_at=NULL,ends_at=NULL WHERE tenant_id=?", (created.json()["tenant_id"],))
+            me = self.client.get("/api/me", headers=headers).json()
+            self.assertEqual(me["tenants"][0]["name"], "asha")
+            self.assertEqual(me["organizations"][created.json()["tenant_id"]]["subscription"]["days_left"], 7)
+        for wanted, target in (("/login", "/workspace"), ("/signup", "/workspace?signup=1"), ("/register", "/workspace?signup=1")):
+            answer = self.client.get(wanted, follow_redirects=False)
+            self.assertEqual((answer.status_code, answer.headers["location"]), (302, target))
+
+    def test_links_that_the_mail_server_refused_are_sent_again(self):
+        with patch.dict(os.environ, {"AADHI_EMAIL_VERIFICATION": "auto", "AADHI_SMTP_HOST": "mail.example.test"}):
+            with patch("services.core.mailer._deliver", side_effect=OSError("(535, b'5.7.8 Authentication failed.')")) as deliver:
+                _, headers = self.signup("first")
+                self.signup("second")
+                self.assertEqual(deliver.call_count, 2)
+                self.assertFalse(self.client.get("/api/me", headers=headers).json()["confirmation_sent"])
+                self.assertEqual(accounts.resend_failed_confirmations(), 0)
+                self.assertEqual(deliver.call_count, 2)  # not again straight away
+                self.assertEqual(accounts.resend_failed_confirmations(time.time() + 3600), 0)
+                self.assertEqual(deliver.call_count, 3)  # one try to see whether mail works again
+                _, ops = self.signup("ops")
+                with connection() as db:
+                    db.execute("UPDATE users SET email_verified_method='link' WHERE email='ops@example.test'")
+                self.assertIn("535", self.client.get("/api/me", headers=ops).json()["mail_failing"])
+            with patch("services.core.mailer._deliver") as deliver:
+                self.assertEqual(accounts.resend_failed_confirmations(time.time() + 7200), 3)
+                self.assertEqual({c.args[0] for c in deliver.call_args_list}, {"first@example.test", "second@example.test", "ops@example.test"})
+                self.assertEqual(accounts.resend_failed_confirmations(time.time() + 9000), 0)
+            self.assertTrue(self.client.get("/api/me", headers=headers).json()["confirmation_sent"])
 
     def test_operator_organization_is_internal(self):
         with patch.dict(os.environ, {"AADHI_EMAIL_VERIFICATION": "required"}):

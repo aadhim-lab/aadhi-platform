@@ -47,7 +47,12 @@ creating an organization; an existing account signs in and joins. Accepting prov
 
 ## Trial lifecycle
 
-1. Sign-up → `pending_verification`; verifying the email starts a `trial` of `AADHI_TRIAL_DAYS` (7).
+1. Sign-up starts a `trial` of `AADHI_TRIAL_DAYS` (7) at once: an email address and a password are enough, and work can begin
+   straight away. The confirmation link is sent in the background. The address must be confirmed within `AADHI_CONFIRM_EMAIL_HOURS`
+   (72); after that the workspace is read-only until it is. Inviting people, publishing an app, changing the environment and mail
+   sent by Aadhi for the organization need a confirmed address from the start. If the mail server refuses the link, nobody is locked
+   out: the worker tries again and sends every missed link once mail works, and operators see a red warning on every page.
+   Accounts from before this change that are still `pending_verification` start their trial at the next visit.
 2. `AADHI_TRIAL_REMINDER_DAYS` (2) before the end, owners and billing contacts get an email and a notification.
 3. At the end the subscription becomes `expired`: reads work, writes return `402 {"code": "subscription_expired"}`.
 4. `AADHI_TRIAL_RESET_GRACE_DAYS` (3) later, workspace data is deleted (`accounts.reset_workspace_data`):

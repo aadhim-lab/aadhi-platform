@@ -1406,6 +1406,7 @@ async function browserPanel(tenant,g,updateOverview){
  try{await load();}catch(e){if(active())output.textContent='Sessions unavailable: '+e.message;}
 }
 
+const busyText={login:'Signing in…',register:'Creating your account…',forgot:'Sending…','reset-password':'Saving…'};
 function form(id,action){
  $(id).addEventListener('submit',async e=>{
  e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');
@@ -1414,15 +1415,16 @@ function form(id,action){
  let problem=f.querySelector('.form-error');
  if(!problem){problem=document.createElement('p');problem.className='form-error';problem.setAttribute('role','alert');b.before(problem);}
  problem.textContent='';
+ const label=b.textContent;b.textContent=busyText[id]||label;
  b.disabled=true;f.setAttribute('aria-busy','true');
- try{await action(Object.fromEntries(new FormData(f)));f.reset();}catch(err){problem.textContent=err.message;}finally{b.disabled=false;f.removeAttribute('aria-busy');}
+ try{await action(Object.fromEntries(new FormData(f)));f.reset();}catch(err){problem.textContent=err.message;}finally{b.textContent=label;b.disabled=false;f.removeAttribute('aria-busy');}
  });
 }
 document.addEventListener('aadhi-agent-draft',event=>{
  const description=$('description');
  if(!token){
   status.textContent='Sign in or create a free account to use this agent.';
-  $('login').elements.email.focus();
+  showAuthCard('login');
  }
  selectedAgent=event.detail.id;
  $('draft-agent').textContent='Selected agent: '+event.detail.name;
@@ -1435,11 +1437,10 @@ form('register',async body=>{
  const invite=pendingInvite();
  const payload={email:body.email,password:body.password,accept_terms:body.accept_terms==='on'};
  if(!payload.accept_terms)throw Error('Please accept the terms of service and privacy policy.');
- if(invite)payload.invite_code=invite;else payload.tenant_name=body.tenant_name;
- rememberChoice=body.remember!==undefined||!$('register').elements.remember;
- const created=await api('register','POST',payload);
+ if(invite)payload.invite_code=invite;else payload.tenant_name=body.tenant_name||null;
+ rememberChoice=true;
+ await api('register','POST',payload);
  if(invite)clearInvite();
- if(created.email_verified===false)status.textContent='Account created. We sent a confirmation link to '+body.email+'; your free trial starts once you confirm.';
  // Sign the new owner straight in instead of asking for the password again.
  try{
   const result=await api('login','POST',{email:body.email,password:body.password});token=result.access_token;
@@ -1448,6 +1449,7 @@ form('register',async body=>{
   if(location.pathname==='/workspace'&&!location.search.includes('install'))window.aadhiNavigate?.('/app');
  }catch{
   const login=$('login');
+  showAuthCard('login');
   login.elements.email.value=body.email;
   login.elements.password.focus();
   status.textContent='Account created. Sign in to continue.';
@@ -1477,7 +1479,7 @@ form('join-team',async body=>{
 const sessionKey='aadhi-session-token';
 async function openSession(focus){
  await loadOrganizations();
- $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='Signed in. Tasks are saved as drafts.';if(focus)$('tenant').focus();await refresh();
+ $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='';if(focus)$('tenant').focus();await refresh();
 }
 // Opens the saved session. Only a refused session signs a person out (apiResponse does that); when Aadhi
 // cannot be reached, for example during an update, it tries again and nobody has to sign in anew.
@@ -1533,7 +1535,7 @@ addEventListener('storage',event=>{
 const params=new URLSearchParams(location.search);
 const inviteKey='aadhi-invite-code';
 function pendingInvite(){try{return sessionStorage.getItem(inviteKey)||'';}catch{return '';}}
-function clearInvite(){try{sessionStorage.removeItem(inviteKey);}catch{}const box=$('invite-info');if(box)box.hidden=true;$('register').classList.remove('joining');const org=$('register').elements.tenant_name;if(org)org.required=true;}
+function clearInvite(){try{sessionStorage.removeItem(inviteKey);}catch{}const box=$('invite-info');if(box)box.hidden=true;$('register').classList.remove('joining');}
 function cleanUrl(...keys){const url=new URL(location.href);for(const k of keys)url.searchParams.delete(k);history.replaceState(null,'',url.pathname+(url.search||'')+url.hash);}
 if(params.get('invite')){
  try{sessionStorage.setItem(inviteKey,params.get('invite'));}catch{}
@@ -1550,17 +1552,27 @@ async function showInvite(){
    const joined=await api('invitations/redeem','POST',{code});clearInvite();await loadOrganizations(joined.tenant_id);await refresh();announce('You joined '+info.organization+'.');return;
   }
   const form=info.has_account?$('login'):$('register');
+  showAuthCard(info.has_account?'login':'register');
   form.elements.email.value=info.email;
-  if(!info.has_account){$('register').classList.add('joining');$('register').elements.tenant_name.required=false;}
+  if(!info.has_account)$('register').classList.add('joining');
   form.elements.password.focus();
  }catch(e){clearInvite();announce('Invitation: '+e.message);}
 }
-// Phones stack the two forms, so these buttons jump to the one you need.
-for(const jump of document.querySelectorAll('[data-auth-jump]'))jump.addEventListener('click',()=>{
- showAuthCard('login');
- const card=$(jump.dataset.authJump);card.scrollIntoView({block:'start',behavior:'smooth'});
- card.querySelector('input:not([type=hidden])').focus({preventScroll:true});
+// One form at a time. "Sign in" and "Create account" buttons anywhere on the site open the right one.
+document.addEventListener('click',event=>{
+ const open=event.target.closest('[data-auth-open]');if(!open)return;
+ if(document.body.dataset.page!=='/workspace')window.aadhiNavigate?.('/workspace');
+ const from=$('login').hidden?$('register'):$('login');
+ const typed=from.elements.email.value;
+ showAuthCard(open.dataset.authOpen);
+ if(typed&&!$(open.dataset.authOpen).elements.email.value)$(open.dataset.authOpen).elements.email.value=typed;
 });
+// Says how many characters are still missing while the new password is typed.
+{
+ const field=$('register').elements.password,hint=$('registration-password-hint'),text=hint.textContent;
+ const count=()=>{const left=12-field.value.length;hint.textContent=!field.value?text:left>0?left+(left===1?' more character':' more characters'):'Good, that is long enough.';hint.dataset.ok=String(Boolean(field.value)&&left<=0);};
+ field.addEventListener('input',count);$('register').addEventListener('reset',()=>setTimeout(count));
+}
 // Let people check what they typed: one "Show password" box for each form that has a password.
 for(const id of ['login','register','reset-password']){
  const card=$(id),fields=[...card.querySelectorAll('input[type=password]')];
@@ -1573,7 +1585,8 @@ for(const id of ['login','register','reset-password']){
 }
 // Forgot password: request a link by email, then set a new password from ?reset=<token>.
 function showAuthCard(id){
- for(const card of ['login','register','forgot','reset-password'])$(card).hidden=id!=='login'?card!==id:(card==='forgot'||card==='reset-password');
+ for(const card of ['login','register','forgot','reset-password'])$(card).hidden=card!==id;
+ for(const tab of document.querySelectorAll('.auth-switch [data-auth-open]'))tab.setAttribute('aria-pressed',String(tab.dataset.authOpen===id));
  const first=$(id).querySelector('input:not([type=hidden])');if(first)first.focus();
 }
 $('forgot-open').addEventListener('click',()=>{$('forgot').elements.email.value=$('login').elements.email.value;$('forgot').querySelector('.auth-note').textContent='';showAuthCard('forgot');});
@@ -1598,11 +1611,12 @@ if(params.get('reset')){
   showAuthCard('reset-password');
  }).catch(e=>{status.textContent=e.message;showAuthCard('forgot');});
 }
+if(params.get('signup')){cleanUrl('signup');showAuthCard('register');}
 if(params.get('forgot')){cleanUrl('forgot');showAuthCard('forgot');}
 if(params.get('verify')){
  const code=params.get('verify');cleanUrl('verify');
  api('verify-email','POST',{token:code}).then(()=>{
-  announce('Email confirmed. Your free trial has started.');
+  announce('Email confirmed. Thank you.');
   document.dispatchEvent(new Event('aadhi-account-changed'));
   }).catch(e=>announce(e.message));
 }

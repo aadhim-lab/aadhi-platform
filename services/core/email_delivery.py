@@ -304,16 +304,23 @@ def as_text(content):
 
 def channel(uid, tenant):
     """How mail leaves: the organization's own provider, Aadhi mail, or the sandbox outbox."""
-    from . import agent_actions, mailer
+    from . import accounts, agent_actions, mailer
     try:
         own = [c for c in agent_actions.email_channels(uid, tenant) if c["enabled"]] if uid else []
     except Exception:  # noqa: BLE001 - fall back to platform mail
         own = []
     if own:
         return own[0]
+    if mailer.configured() and not accounts.owner_confirmed(tenant):
+        return {"connector": "Aadhi outbox (sandbox)", "tool": "outbox", "template": "outbox", "reason": "unconfirmed"}
     if mailer.configured():
         return {"connector": "Aadhi mail", "tool": "platform", "template": "platform"}
     return {"connector": "Aadhi outbox (sandbox)", "tool": "outbox", "template": "outbox"}
+
+
+def platform():
+    """Aadhi's own mailbox, for messages from Aadhi to the person."""
+    return {"connector": "Aadhi mail", "tool": "platform", "template": "platform"}
 
 
 def _daily_limit():
@@ -353,7 +360,10 @@ def send(uid, tenant, to, content, *, key=None, via=None):
     template = via["template"]
     if template == "outbox":
         reason = "the daily email limit for Aadhi mail was reached" if via.get("reason") else "no email provider is connected and Aadhi mail is not set up"
-        result = {"ok": False, "status": "not_sent", "message": f"Not sent to {to}: {reason}. Connect Gmail, Zoho or any mailbox in Integrations.", "via": "outbox"}
+        message = f"Not sent to {to}: {reason}. Connect Gmail, Zoho or any mailbox in Integrations."
+        if via.get("reason") == "unconfirmed":
+            message = f"Not sent to {to}: confirm your own email address first, with the link Aadhi sent you. Then run this again."
+        result = {"ok": False, "status": "not_sent", "message": message, "via": "outbox"}
     elif template == "platform":
         tables = content.get("table")
         status = mailer.send(to, subject, content.get("title") or subject, [html.escape(p) for p in content.get("paragraphs") or []],
