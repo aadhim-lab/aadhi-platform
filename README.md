@@ -14,6 +14,31 @@ and production hosting still tracked for delivery.
 - Application source bundle generation and inspection, with recorded static validation evidence.
 - Tenant-scoped offline browser session reservations and a configurable AI assistant. Live remote navigation remains gated.
 
+## Documentation
+
+Start here:
+
+| I want to… | Read |
+|---|---|
+| Understand how the system fits together | [Architecture](docs/architecture.md) |
+| Deploy, verify, roll back, add a key or a model server | [Operations runbook](docs/operations-runbook.md) |
+| Look up a setting in `/etc/aadhi/platform.env` | [Configuration reference](docs/configuration.md) |
+| See what changed recently | [Changelog](docs/changelog.md) |
+
+By topic:
+
+- [Platform overview](docs/platform-overview.md): surfaces, workspace map, governance, flagship agents, APIs
+- [How agents and App Builder do the work](docs/agents-and-app-builder.md): live data, email, connected systems, the build engine
+- [AI routing and Aadhi Universe](docs/ai-routing.md): modes, providers, the OpenAI-compatible API
+- [Social Media Agent](docs/social-media-agent.md): posts for Facebook, Instagram and YouTube, setup at Meta and Google
+- [Video Maker](docs/video-maker.md): videos from a concept, how they are made and extended
+- [Outside agents: n8n, Hermes Agent and others](docs/external-agents.md)
+- [Ready-made helpers: Hermes, OpenClaw and n8n run by Aadhi](docs/ready-helpers.md)
+- [Integrations and MCP](docs/integrations-and-mcp.md)
+- [Accounts, trials, billing and environments](docs/accounts-and-billing.md)
+- [Deploying on VPS1](docs/deploy-vps1.md): containers, nginx, certificates, rollback
+- [Client demo script](docs/demo-script.md): a 25-minute walkthrough of the ERP Agent and App Builder
+
 ## Start the preview
 
 From the repository root, with Docker and Docker Compose available:
@@ -60,10 +85,13 @@ validation.
 ## Project reference
 
 - [Architecture and runtime boundaries](docs/architecture.md)
+- [Operations runbook](docs/operations-runbook.md)
+- [Configuration reference](docs/configuration.md)
 - [VPS1–VPS5 setup and production acceptance runbook](docs/vps1-5-production-setup.md)
 - [Identity and role permissions](docs/identity-foundation.md)
 - [AI Browser implementation and design](docs/ai-browser-architecture.md)
 - [Staging and production gates](docs/deployment.md)
+- [Integrations and MCP](docs/integrations-and-mcp.md)
 - [Requirements and implementation status](docs/requirements-traceability.md)
 - [Release acceptance criteria](docs/release-acceptance.md)
 

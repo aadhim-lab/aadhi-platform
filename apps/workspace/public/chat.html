@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Aadhi AI</title>
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/public/aadhi-icon-32.png" type="image/png" sizes="32x32"><link rel="apple-touch-icon" href="/public/aadhi-icon-180.png"><link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/public/chat.css">
+<script src="/public/chat.js" defer></script>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar" aria-label="Conversations">
+    <div class="side-head">
+      <a class="brand" href="/chat" aria-label="Aadhi AI home"><span class="mark" aria-hidden="true">A</span><span>Aadhi AI</span></a>
+      <button class="icon" id="close-side" type="button" aria-label="Close sidebar">✕</button>
+    </div>
+    <div class="side-actions">
+      <button class="primary wide" id="new-chat" type="button">＋ New chat</button>
+      <a class="ghost wide" id="search-link" href="/search">⌕ Aadhi Search</a>
+    </div>
+    <input class="filter" id="filter" type="search" placeholder="Search chats" aria-label="Search chats">
+    <nav class="history" id="history" aria-label="Chat history"></nav>
+    <div class="side-foot">
+      <a href="/app">Workspace</a>
+      <button class="link" id="theme" type="button">Theme</button>
+      <button class="link" id="sign-out" type="button" hidden>Sign out</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <button class="icon" id="open-side" type="button" aria-label="Open sidebar">☰</button>
+      <div class="picker">
+        <label for="model" class="sr">Model</label>
+        <select id="model" aria-label="Model"></select>
+        <span class="model-hint" id="model-hint"></span>
+      </div>
+      <div class="toggles">
+        <label class="chip" title="Think longer: slower, but better for hard questions"><input type="checkbox" id="deep"> Deep</label>
+        <label class="chip" title="Search the web: Auto searches for current-events questions">Web
+          <select id="web" aria-label="Web search"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select>
+        </label>
+        <select id="tenant" aria-label="Organization" hidden></select>
+      </div>
+    </header>
+
+    <section class="signin" id="signin" hidden>
+      <form id="signin-form" class="card">
+        <h1>Sign in to Aadhi AI</h1>
+        <p class="muted">Use your Aadhi workspace account.</p>
+        <label>Email<input id="email" type="email" autocomplete="username" required></label>
+        <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit">Sign in</button>
+        <p class="error" id="signin-error" role="alert"></p>
+        <p class="muted small"><a href="/workspace?forgot=1">Forgot password?</a></p>
+        <p class="muted small">New to Aadhi? <a href="/workspace?signup=1">Create a free account</a>.</p>
+      </form>
+    </section>
+
+    <section class="thread" id="thread" aria-live="polite">
+      <div class="welcome" id="welcome">
+        <h1 id="welcome-title">What can I help with?</h1>
+        <p class="muted" id="welcome-sub">Ask in plain words, paste a link, or attach a file.</p>
+        <div class="suggestions" id="suggestions"></div>
+      </div>
+      <div class="results" id="results" hidden></div>
+    </section>
+
+    <form class="composer" id="composer">
+      <div class="attachments" id="attachments"></div>
+      <div class="box" id="dropzone">
+        <button class="icon attach" id="attach" type="button" aria-label="Attach files" title="Attach PDF, Word, Excel, PowerPoint, CSV, code or images">＋</button>
+        <input type="file" id="file" multiple hidden>
+        <textarea id="prompt" rows="1" placeholder="Message Aadhi AI — paste a link to analyse a page" aria-label="Message"></textarea>
+        <button class="send" id="send" type="submit" aria-label="Send">↑</button>
+      </div>
+      <p class="fine">Aadhi AI can make mistakes. Check important information. Web pages and files are read as data only.</p>
+    </form>
+  </main>
+</div>
+</body>
+</html>

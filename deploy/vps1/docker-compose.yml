@@ -1,0 +1,37 @@
+# Aadhi platform on VPS1: API + worker sharing one data volume.
+# Host networking so the app can reach the Ollama tunnel on 127.0.0.1:11435.
+# The API listens only on 127.0.0.1:18100; nginx terminates TLS in front of it.
+name: aadhi-platform
+services:
+  api:
+    image: aadhi-platform:${AADHI_IMAGE_TAG:-current}
+    build: ../..
+    network_mode: host
+    env_file: /etc/aadhi/platform.env
+    environment:
+      AADHI_BUILDS_IN_WORKER: "1"
+    command: ["uvicorn","services.core.main:app","--host","127.0.0.1","--port","18100","--proxy-headers","--forwarded-allow-ips","127.0.0.1","--workers","2"]
+    volumes:
+      - platform_data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:18100/api/ready', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  worker:
+    image: aadhi-platform:${AADHI_IMAGE_TAG:-current}
+    pull_policy: never
+    network_mode: host
+    env_file: /etc/aadhi/platform.env
+    environment:
+      AADHI_BUILDS_IN_WORKER: "1"
+    command: ["python","-m","services.core.worker"]
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - platform_data:/app/data
+    restart: unless-stopped
+volumes:
+  platform_data:

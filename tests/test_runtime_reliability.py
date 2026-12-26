@@ -70,6 +70,35 @@ class RuntimeReliabilityTests(unittest.TestCase):
         self.assertIsNone(row["error"])
         self.assertFalse(runtime.run_once(registry))
 
+    def test_empty_result_is_never_a_success(self):
+        answers = [{"output": "  ", "format": "markdown", "agent": "X"}, {"analysis": ""}, {"output": "Done: 3 rows"}]
+        registry, rid = self.enqueue(lambda task: answers.pop(0))
+        for _ in range(2):
+            self.assertTrue(runtime.run_once(registry))
+            row = self.row(rid)
+            self.assertEqual(row["status"], "queued")
+            self.assertIn("empty result", row["error"])
+            self.due(rid)
+        self.assertTrue(runtime.run_once(registry))
+        self.assertEqual(self.row(rid)["status"], "succeeded")
+
+    def test_structured_results_without_text_still_count(self):
+        runtime._require_output({"scope": "column_projection", "count": 0, "records": []})
+        runtime._require_output({"output": "", "delivered": [{"to": "a@b.com"}]})
+
+    def test_expert_retries_an_answer_that_only_thinks(self):
+        calls = []
+        def model(messages, model=None, **kwargs):
+            calls.append(kwargs.get("think"))
+            return "<think>long reasoning" if len(calls) == 1 else "<think>x</think>## Report\nAll good."
+        with patch("services.core.runtime.generate", side_effect=model), patch("services.core.runtime._live_result", return_value=None):
+            result = runtime.expert({"name": "Business Agent"}, "Write a short status note")
+        self.assertEqual(result["output"], "## Report\nAll good.")
+        self.assertEqual(calls, [None, False])
+        with patch("services.core.runtime.generate", return_value="<think>only thinking</think>  "), \
+                patch("services.core.runtime._live_result", return_value=None), self.assertRaises(ValueError):
+            runtime.expert({"name": "Business Agent"}, "Write a short status note")
+
     def test_permanent_error_stops_after_three_attempts(self):
         calls = []
         def handler(task):

@@ -14,6 +14,11 @@ class BrowserEgressTests(unittest.TestCase):
             with self.subTest(ip=ip),self.assertRaises(ValueError):
                 public_destination("https://example.com",resolver(ip))
 
+    def test_dual_stack_uses_ipv4_only(self):
+        self.assertEqual(public_destination("https://example.com",resolver("2606:4700::6810:1","104.16.1.1"))["addresses"],["104.16.1.1"])
+        with self.assertRaises(ValueError):
+            public_destination("https://example.com",resolver("2606:4700::6810:1","::1","104.16.1.1"))
+
     def test_mixed_dns_fails_closed(self):
         with self.assertRaises(ValueError):
             public_destination("https://example.com",resolver("93.184.215.14","127.0.0.1"))

@@ -23,7 +23,12 @@ def create(uid,tenant,job,catalogue,agent_id=None):
     if agent_id is None:
         result=plan(description,catalogue)
     else:
-        step=manual_step(agent_id,description)
+        from .erp_agent import current_tenant
+        scope=current_tenant.set(tenant)
+        try:
+            step=manual_step(agent_id,description)
+        finally:
+            current_tenant.reset(scope)
         result={"status":"requires_review","steps":[step]}
     pid=str(uuid.uuid4())
     with connection() as db:
@@ -48,13 +53,20 @@ def review(uid,tenant,pid,decision):
     return {"id":pid,"status":decision}
 
 
+def validate_erp(task):
+    from .erp_agent import is_review_task, validate_review_task
+    return validate_review_task(task) if is_review_task(task) else erp_preview(task)
+
 def manual_step(agent_id,task):
-    from .runtime import factory, numeric_analysis, transform_records, forecast
+    from .runtime import factory, numeric_analysis, transform_records, forecast, _looks_structured
+    from .orchestrator import coerce_task
+    task=coerce_task(agent_id,task)
     step={"agent_id":agent_id,"task":task,"status":"proposed"}
     if not task.strip() or factory().prepare({"status":"approved","steps":[step]})["status"]!="ready":
         raise ValueError("Selected agent is unavailable or task is empty")
-    validate={"26":crm_preview,"27":erp_preview,"29":invoice_three_way_match,"30":inventory_reconciliation,"31":purchase_order_receipts,"55":transform_records,"56":numeric_analysis,"57":forecast}.get(agent_id)
-    if validate:
+    validate={"26":crm_preview,"27":validate_erp,"29":invoice_three_way_match,"30":inventory_reconciliation,"31":purchase_order_receipts,"55":transform_records,"56":numeric_analysis,"57":forecast}.get(agent_id)
+    # Structured agents also accept plain-language requests (answered by the agent as an expert).
+    if validate and (agent_id in ("55","56","57") or _looks_structured(task)):
         validate(task)
     return step
 
@@ -79,7 +91,12 @@ def revise(uid,tenant,pid,steps):
         row=db.execute("SELECT job_id FROM plans WHERE id=? AND tenant_id=? AND status='requires_review'",(pid,tenant)).fetchone()
         if not row:
             raise LookupError("Pending plan not found")
-        body=revision_steps(steps)
+        from .erp_agent import current_tenant
+        scope=current_tenant.set(tenant)
+        try:
+            body=revision_steps(steps)
+        finally:
+            current_tenant.reset(scope)
         db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES (?,?,?,?,?)",
                    (revision,row["job_id"],tenant,json.dumps(body),"requires_review"))
     return {"id":revision,"status":"requires_review","steps":body}

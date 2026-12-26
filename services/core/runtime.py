@@ -1,10 +1,14 @@
 """Single-worker preview queue; handlers must be side-effect-free."""
 import json
+import logging
+import os
+import re
 import math
 import statistics
 import time
 import uuid
 from .storage import connection
+_log=logging.getLogger("aadhi.runtime")
 from .identity import require_membership
 from .agent_factory import AgentFactory, Capability
 from .ai_gateway import generate
@@ -59,8 +63,149 @@ def forecast(task):
     slope,intercept=statistics.linear_regression(range(len(values)),values)
     return {"scope":"linear_trend_baseline","history_count":len(values),"forecast":[intercept+slope*i for i in range(len(values),len(values)+periods)],"slope":slope}
 
+def erp_task(task):
+    from .erp_agent import is_review_task, operations_review
+    return operations_review(task) if is_review_task(task) else erp_preview(task)
+
+def _looks_structured(task):
+    """True when the task is JSON (the structured agents' native input)."""
+    if not isinstance(task,str):
+        return False
+    try:
+        json.loads(task)
+        return True
+    except ValueError:
+        return False
+
+WRITE_INTENT=re.compile(r"\b(add|create|insert|enter|post|register|update|upload|new)\b",re.I)
+ACTION_AGENT={"26":"crm","27":"erp","29":"erp","30":"erp","31":"procurement"}
+
+def _expert_prompt(agent):
+    return (f"You are Aadhi's {agent['name']}, an expert in {agent.get('category','business operations')}. "
+            "Produce a complete, practical deliverable for the request, written for a business user. Start with a short summary, "
+            "then use well-structured Markdown: headings, bullet lists, numbered steps and tables where they help. "
+            "When code, markup or configuration is requested, include complete, runnable files in fenced code blocks with the language "
+            "named (for example ```html). When the request asks for a result (a report, summary, list, message, analysis or plan), "
+            "deliver that result itself, not instructions on how someone could produce it. Add a short 'Next steps' section only when "
+            "it genuinely helps. Never invent live figures (prices, exchange rates, weather, stock levels, news): say when such figures "
+            "were not provided. Never claim you have executed actions in any external system.")
+
+def _live_result(task):
+    """Requests for live data (weather, exchange rates, website status, news, records in a connected
+    system) are answered with that data, not with instructions on how to get it."""
+    from . import live_sources
+    from .email_delivery import current_run
+    from .erp_agent import current_tenant
+    run=current_run.get() or {}
+    job=run.get("job")
+    if job and job.strip()!=(task or "").strip() and live_sources.kind(job)!=live_sources.kind(task):
+        # A step of a larger plan ("analyse competitor pricing ... currency ...") is written by the agent;
+        # only a task that itself asks for live data is answered with that data.
+        return None
+    if job and live_sources.kind(task) is None and job.strip()!=(task or "").strip():
+        return None  # records from connected systems only when the task itself is the request
+    try:
+        content=live_sources.fetch(task,run.get("uid"),current_tenant.get())
+    except Exception as error:
+        if live_sources.kind(task):
+            raise ValueError(f"Could not read live data: {str(error)[:200]}") from error
+        _log.info("Live records unavailable for the task",exc_info=True)
+        return None
+    if not content:
+        return None
+    return {"output":live_sources.markdown(content),"format":"markdown","source":content.get("source"),"table":(content.get("table") or [])[:100]}
+
+def expert(agent,task):
+    """Any catalogue role as an expert that writes a deliverable (Markdown, code blocks, tables).
+    A request to send something to a named address is done, not described: the email is sent."""
+    from .email_delivery import wants_any, task_step, current_run
+    if wants_any(task) or wants_any((current_run.get() or {}).get("job") or ""):
+        return task_step(task)
+    live=_live_result(task)
+    if live:
+        return {**live,"agent":agent["name"]}
+    from .ai_plans import model_for
+    try:
+        model=model_for(None)
+    except Exception:
+        model=None
+    messages=[{"role":"system","content":_expert_prompt(agent)},{"role":"user","content":task}]
+    timeout=float(os.environ.get("AADHI_AGENT_TIMEOUT","240"))
+    text=_answer_text(generate(messages,model,timeout=timeout,max_tokens=8000))
+    if not text:
+        # A reasoning model can spend its whole budget thinking and answer nothing: ask again without thinking.
+        _log.info("Empty answer from the model; retrying without thinking")
+        text=_answer_text(generate(messages,model,timeout=timeout,max_tokens=8000,think=False))
+    if not text:
+        raise ValueError("The AI model returned an empty answer. The run will be retried.")
+    return {"output":text,"format":"markdown","agent":agent["name"]}
+
+def _answer_text(text):
+    """The answer without any reasoning block ("<think>...</think>"), or "" when there is none."""
+    text=str(text or "")
+    if "<think>" in text and "</think>" not in text:
+        return ""  # cut off while still thinking
+    return text.split("</think>")[-1].strip()
+
+def _require_output(result):
+    """A step that succeeds must have produced something: an empty result is a failure, retried like any other."""
+    def meaningful(value):
+        if isinstance(value,str):
+            return bool(value.strip())
+        if isinstance(value,(list,dict)):
+            return bool(value)
+        return value is not None
+    labels={"format","agent","source","model","next_action"}
+    if isinstance(result,dict):
+        empty=not any(meaningful(v) for k,v in result.items() if k not in labels)
+    else:
+        empty=not meaningful(result)
+    if empty or (isinstance(result,dict) and "output" in result and not meaningful(result["output"])
+                 and not any(meaningful(result.get(k)) for k in ("structured","data","records","items","table","delivered","files"))):
+        raise ValueError("The agent returned an empty result. The run will be retried.")
+    return result
+
+def _structured_or_expert(agent_id,handler):
+    """Structured agents take JSON; plain-language requests get an expert answer and, for
+    write requests, a hand-off to the agent working inside the customer's own system."""
+    def run(task):
+        if _looks_structured(task):
+            return handler(task)
+        from .email_delivery import wants_any, task_step, current_run
+        if wants_any(task) or wants_any((current_run.get() or {}).get("job") or ""):
+            return task_step(task)
+        agent=_catalogue().get(agent_id,{"name":"Agent "+agent_id})
+        result=expert(agent,task)
+        if agent_id in ACTION_AGENT and WRITE_INTENT.search(task or ""):
+            result["next_action"]={"kind":"agent_action","agent":ACTION_AGENT[agent_id],"instruction":task[:2000],
+                                   "label":"Do this in your connected system","path":"/actions"}
+        return result
+    return run
+
+_CATALOGUE=None
+def _catalogue():
+    global _CATALOGUE
+    if _CATALOGUE is None:
+        from pathlib import Path
+        path=Path(__file__).resolve().parents[2]/"agents"/"catalogue.json"
+        try:
+            _CATALOGUE={str(a["id"]):a for a in json.loads(path.read_text(encoding="utf-8"))}
+        except (OSError,ValueError):
+            _CATALOGUE={}
+    return _CATALOGUE
+
+# Agent 1 is the planner itself ("Let AI choose the agents"); it never runs as a step.
+NOT_A_STEP={"1"}
+
 def factory():
-    return AgentFactory([Capability("26",crm_preview), Capability("27",erp_preview), Capability("29",invoice_three_way_match), Capability("30",inventory_reconciliation), Capability("31",purchase_order_receipts), Capability("57",forecast), Capability("55",transform_records), Capability("56",numeric_analysis), Capability("2",analyze), *[Capability(str(i), lambda task, role=role: {"output":generate([{"role":"system","content":role+". Produce advisory text only; do not execute actions."},{"role":"user","content":task}])}) for i,role in [(3,"Business analysis"),(4,"Solution architecture"),(5,"Task decomposition"),(18,"UI UX design"),(20,"Code review recommendations"),(22,"Software refactoring recommendations"),(23,"API design"),(24,"Database design"),(98,"QA orchestration planning"),(99,"Functional test design")]]])
+    structured={"26":crm_preview,"27":erp_task,"29":invoice_three_way_match,"30":inventory_reconciliation,"31":purchase_order_receipts}
+    capabilities=[*(Capability(k,_structured_or_expert(k,v)) for k,v in structured.items()),
+                  Capability("57",forecast),Capability("55",transform_records),Capability("56",numeric_analysis)]
+    taken={c.agent_id for c in capabilities}
+    for agent_id,agent in _catalogue().items():
+        if agent_id not in taken and agent_id not in NOT_A_STEP:
+            capabilities.append(Capability(agent_id,lambda task,agent=agent:expert(agent,task)))
+    return AgentFactory(capabilities)
 
 def initialize():
     with connection() as db:
@@ -72,6 +217,13 @@ def initialize():
         attempts INTEGER NOT NULL DEFAULT 0, available_at REAL NOT NULL,
         lease_until REAL, lease_token TEXT, results TEXT NOT NULL DEFAULT '[]',
         error TEXT)""")
+        if os.environ.get("AADHI_DATABASE_URL"):
+            columns={r["column_name"] for r in db.execute("SELECT column_name FROM information_schema.columns WHERE table_name='execution_queue'")}
+        else:
+            columns={r[1] for r in db.execute("PRAGMA table_info(execution_queue)")}
+        for column in ("enqueued_at","finished_at"):
+            if column not in columns:
+                db.execute(f"ALTER TABLE execution_queue ADD COLUMN {column} BIGINT")
 
 def enqueue(uid,tenant,pid,registry=None):
     registry=registry or factory()
@@ -91,7 +243,7 @@ def enqueue(uid,tenant,pid,registry=None):
         if existing:
             return dict(existing)
         rid=str(uuid.uuid4())
-        db.execute("INSERT INTO execution_queue(id,plan_id,tenant_id,body,available_at) VALUES (?,?,?,?,?)",(rid,pid,tenant,json.dumps(body),time.time()))
+        db.execute("INSERT INTO execution_queue(id,plan_id,tenant_id,body,available_at,enqueued_at) VALUES (?,?,?,?,?,?)",(rid,pid,tenant,json.dumps(body),time.time(),int(time.time()*1000)))
         return {"id":rid,"status":"queued"}
 
 def claim():
@@ -138,7 +290,18 @@ def run_once(registry=None):
     try:
         body=json.loads(row["body"])
         previous=json.loads(row["results"])
-        result=registry.execute_step(resolve_task(body,row["step"],previous),row["step"])
+        from .erp_agent import current_tenant
+        from .ai_plans import use_tenant, _tenant
+        from .email_delivery import current_run
+        scope=current_tenant.set(row["tenant_id"])
+        model_scope=use_tenant(row["tenant_id"])
+        run_scope=current_run.set(_run_context(row))
+        try:
+            result=_require_output(registry.execute_step(resolve_task(body,row["step"],previous),row["step"]))
+        finally:
+            current_tenant.reset(scope)
+            _tenant.reset(model_scope)
+            current_run.reset(run_scope)
         results=previous+[result]
         encoded=json.dumps(results)
         if len(encoded)>2_000_000:
@@ -146,12 +309,50 @@ def run_once(registry=None):
         step=row["step"]+1
         status="succeeded" if step==len(body["steps"]) else "queued"
         with connection() as db:
-            db.execute("UPDATE execution_queue SET status=?,step=?,results=?,attempts=0,available_at=?,lease_until=NULL,lease_token=NULL,error=NULL WHERE id=? AND lease_token=? AND status='running'",(status,step,encoded,time.time(),row["id"],row["lease_token"]))
-    except Exception:
+            updated=db.execute("UPDATE execution_queue SET status=?,step=?,results=?,attempts=0,available_at=?,lease_until=NULL,lease_token=NULL,error=NULL,finished_at=? WHERE id=? AND lease_token=? AND status='running'",(status,step,encoded,time.time(),int(time.time()*1000) if status=="succeeded" else None,row["id"],row["lease_token"]))
+            if status=="succeeded" and updated.rowcount:
+                _notify_finished(db,row,"succeeded")
+    except Exception as exc:
         status="failed" if row["attempts"]>=3 else "queued"
+        error=_error_message(exc)
         with connection() as db:
-            db.execute("UPDATE execution_queue SET status=?,available_at=?,lease_until=NULL,lease_token=NULL,error='Capability execution failed' WHERE id=? AND lease_token=?",(status,time.time()+min(60,2**row["attempts"]),row["id"],row["lease_token"]))
+            updated=db.execute("UPDATE execution_queue SET status=?,available_at=?,lease_until=NULL,lease_token=NULL,error=?,finished_at=? WHERE id=? AND lease_token=?",(status,time.time()+min(60,2**row["attempts"]),error,int(time.time()*1000) if status=="failed" else None,row["id"],row["lease_token"]))
+            if status=="failed" and updated.rowcount:
+                _notify_finished(db,row,"failed",error)
     return True
+
+def _run_context(row):
+    """Who approved this run and what the task asked for (emails are sent on their behalf, once per run)."""
+    try:
+        with connection() as db:
+            job=db.execute("SELECT j.description,j.created_by,p.reviewed_by FROM plans p JOIN jobs j ON j.id=p.job_id WHERE p.id=?",(row["plan_id"],)).fetchone()
+    except Exception:
+        job=None
+    return {"run":row["id"],"uid":(job["reviewed_by"] or job["created_by"]) if job else None,"job":job["description"] if job else None}
+
+def _error_message(exc):
+    """A short, safe reason for the run log (no stack traces or internal details)."""
+    import socket
+    if isinstance(exc,(TimeoutError,socket.timeout)) or "timed out" in str(exc).lower():
+        return "The AI model did not answer in time. The run will be retried; a premium model is faster."
+    if isinstance(exc,(ValueError,KeyError,TypeError)) and str(exc) and len(str(exc))<200 and "Traceback" not in str(exc):
+        return "Capability execution failed: "+str(exc).strip("'")
+    if isinstance(exc,(ConnectionError,OSError)):
+        return "The AI model could not be reached. The run will be retried."
+    return "Capability execution failed"
+
+def _notify_finished(db,row,status,error=None):
+    """Tell the organization a task finished; scheduled runs say which schedule ran."""
+    from . import notifications
+    try:
+        job=db.execute("SELECT j.id,j.description,j.source FROM plans p JOIN jobs j ON j.id=p.job_id WHERE p.id=?",(row["plan_id"],)).fetchone()
+        if not job or job["source"]!="tasks":
+            return
+        title=("Task finished: " if status=="succeeded" else "Task failed: ")+job["description"][:80]
+        body="Open the task to see the result." if status=="succeeded" else (error or "The run failed.")
+        notifications.notify(db,row["tenant_id"],"success" if status=="succeeded" else "failure",title,body,"/tasks?task="+job["id"])
+    except Exception:
+        logging.getLogger("aadhi.runtime").exception("Could not record the task notification")
 
 def list_runs(uid,tenant,*,status=None):
     with connection() as db:
@@ -180,3 +381,11 @@ def control(uid,tenant,action,rid=None):
         else:
             raise ValueError("Invalid action")
     return {"action":action}
+
+def get_run(uid,tenant,rid):
+    with connection() as db:
+        require_membership(db,uid,tenant)
+        row=db.execute("SELECT id,plan_id,status,step,attempts,error,results FROM execution_queue WHERE tenant_id=? AND id=?",(tenant,rid)).fetchone()
+    if not row:
+        raise LookupError("Run not found")
+    return {**dict(row),"results":json.loads(row["results"])}

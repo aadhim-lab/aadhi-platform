@@ -6,8 +6,18 @@ document.addEventListener('aadhi-route',({detail})=>{
  if(detail.signedIn&&detail.path==='/runs')void refreshMonitor?.();
 });
 const draftAgents=new Map();
-function setSession(signedIn){document.body.dataset.signedIn=String(signedIn);document.dispatchEvent(new Event('aadhi-session'));}
+function setSession(signedIn){delete document.body.dataset.opening;document.body.dataset.signedIn=String(signedIn);document.dispatchEvent(new Event('aadhi-session'));}
 const status=$('account-status');
+// The status line is only visible on the sign-in page, so signed-in people get a short pop-up message.
+let toastTimer;
+function announce(text){
+ status.textContent=text;
+ if(document.body.dataset.signedIn!=='true')return;
+ let toast=$('toast');
+ if(!toast){toast=document.createElement('div');toast.id='toast';toast.className='toast';toast.setAttribute('role','status');document.body.append(toast);}
+ toast.textContent=text;toast.hidden=false;
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>{toast.hidden=true;},8000);
+}
 function downloadFile(name, content, type){
  const url=URL.createObjectURL(new Blob([content],{type}));
  const link=document.createElement('a');
@@ -19,22 +29,36 @@ async function apiResponse(path,method='GET',body){
  const requestToken=token;
  const headers={};
  if(token)headers.Authorization='Bearer '+token;
- if(body!==undefined)headers['Content-Type']='application/json';
- const r=await fetch('/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
- if(r.status===422||r.status===502){
+ const file=body instanceof Blob;
+ if(body!==undefined)headers['Content-Type']=file?body.type||'application/octet-stream':'application/json';
+ const r=await fetch('/api/'+path,{method,headers,body:body===undefined||file?body:JSON.stringify(body),cache:'no-store'})
+  .catch(()=>{throw Error('Aadhi could not be reached. Check your internet connection and try again.');});
+ if([400,402,403,404,409,422,429,502].includes(r.status)){
   const error=await r.json().catch(()=>null);
-  if(typeof error?.detail==='string')throw Error(error.detail);
+  if(typeof error?.detail==='string')throw Object.assign(Error(error.detail),{status:r.status});
  }
- if(!r.ok){if(r.status===401&&requestToken&&token===requestToken)reset();throw Error(r.status===403?'Access denied':r.status===401?'Authentication required or invalid credentials':r.status===409?'Request conflicts with current state or limits':'Request failed ('+r.status+')');}
+ if(!r.ok){
+  if(r.status===401&&requestToken&&token===requestToken){reset();status.textContent='You were signed out. Sign in again to continue.';}
+  const text=r.status===403?'You do not have permission to do this. Ask an owner or admin of your organization.'
+   :r.status===401?(path==='login'?'That email and password do not match. Check them, or select “Forgot password?”.':'You were signed out. Sign in again to continue.')
+   :r.status===409?'This changed or is already in use. Reload the page and try again.'
+   :r.status===422?'Something in the form is missing or not valid. Check it and try again.'
+   :r.status===429?'Too many tries. Wait a minute, then try again.'
+   :r.status===503?'Aadhi is busy right now. Try again in a minute.'
+   :'Something went wrong on our side. Try again in a minute.';
+  throw Object.assign(Error(text),{status:r.status,generic:true});
+ }
  return r;
 }
 async function api(path,method='GET',body){
  const response=await apiResponse(path,method,body);
  return response.status===204?null:response.json();
 }
-function reset(){generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='Sign in to access your organization, AI Browser sessions, and task drafts.';}
+window.aadhiSession={api:(path,method,body)=>api(path,method,body),tenant:()=>$('tenant').value,role:()=>$('tenant').selectedOptions[0]?.dataset.role||'',signedIn:()=>Boolean(token),response:(path,method,body)=>apiResponse(path,method,body)};
+function reset(){forgetToken();document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:null}));generation++;refreshOverview=null;refreshMonitor=null;token=null;selectedAgent='';draftAgents.clear();setSession(false);$('auth-forms').hidden=false;$('tenant-workspace').hidden=true;$('tenant').replaceChildren();for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);$('draft').reset();$('join-team').reset();$('join-team').parentElement.open=false;status.textContent='';}
 async function refresh(){
  const g=++generation, tenant=$('tenant').value;
+ document.dispatchEvent(new Event('aadhi-tenant'));
  for(const id of ['jobs','tower-content','schedule-content','run-content','application-content','team-content'])$(id).replaceChildren();$('browser-workspace').replaceChildren();$('assistant-tools').replaceChildren();$('browser-signin').hidden=Boolean(token);
  if(!tenant)return;
  $('workspace-summary-metrics').replaceChildren();
@@ -45,7 +69,8 @@ async function refresh(){
  const updateOverview=refreshOverview=controlPanel(tenant,g);
  const role=$('tenant').selectedOptions[0]?.dataset.role;
  const canManage=['owner','admin'].includes(role);
- if(canManage)teamPanel(tenant,g,role==='owner');
+ document.dispatchEvent(new CustomEvent('aadhi-tenant',{detail:{tenant,role,api,current:()=>g===generation}}));
+ if(canManage)teamPanel(tenant,g,role);
  const schedules=schedulePanel(tenant,g,canManage,updateOverview);
  const applications=applicationPanel(tenant,g,updateOverview,canManage);
  await Promise.all([
@@ -57,10 +82,12 @@ async function refresh(){
  ]);
 }
 
-function teamPanel(tenant,g,canEdit){
+function teamPanel(tenant,g,actorRole){
+ const canEdit=actorRole==='owner',canInvite=['owner','admin'].includes(actorRole);
+ const invitable=actorRole==='owner'?['member','admin','billing','viewer']:['member','viewer'];
  const path='tenants/'+encodeURIComponent(tenant)+'/members';
  const panel=document.createElement('section');panel.className='agent team-panel';
- const title=document.createElement('h3');title.textContent='Organization team';
+ const title=document.createElement('h3');title.textContent='People';
  const layout=document.createElement('div');layout.className='access-layout';
  const roster=document.createElement('div');roster.className='access-card access-roster';
  const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Refresh team';
@@ -82,19 +109,31 @@ function teamPanel(tenant,g,canEdit){
     const role=document.createElement('strong');role.className='access-role';role.dataset.role=member.role;role.textContent=member.role;
     item.append(email,role);
     if(canEdit&&member.role!=='owner'){
-     const nextRole=member.role==='admin'?'member':'admin';
-     const change=document.createElement('button');
-     change.type='button';change.textContent='Change to '+nextRole;
-     change.setAttribute('aria-label','Change '+member.email+' to '+nextRole);
-     change.onclick=async()=>{
-      if(g!==generation||change.disabled)return;
-      if(!confirm('Change '+member.email+' to '+nextRole+'?'))return;
+     const change=document.createElement('select');
+     change.setAttribute('aria-label','Role for '+member.email);
+     for(const value of ['admin','member','billing','viewer']){const o=document.createElement('option');o.value=value;o.textContent=value[0].toUpperCase()+value.slice(1);change.append(o);}
+     change.value=member.role;
+     change.onchange=async()=>{
+      if(g!==generation)return;
+      if(!confirm('Change '+member.email+' to '+change.value+'?')){change.value=member.role;return;}
       change.disabled=true;
-      try{await api(path,'PATCH',{email:member.email,role:nextRole});await load();}
-      catch(e){if(g===generation)message.textContent='Role change failed: '+e.message;}
+      try{await api(path,'PATCH',{email:member.email,role:change.value});await load();}
+      catch(e){if(g===generation){message.textContent='Role change failed: '+e.message;change.value=member.role;}}
       finally{change.disabled=false;}
      };
      item.append(change);
+    }
+    if(member.role!=='owner'&&invitable.includes(member.role)){
+     const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';
+     remove.setAttribute('aria-label','Remove '+member.email+' from the organization');
+     remove.onclick=async()=>{
+      if(g!==generation||remove.disabled||!confirm('Remove '+member.email+' from this organization? They lose access straight away.'))return;
+      remove.disabled=true;
+      try{await api(path+'/remove','POST',{email:member.email});await load();}
+      catch(e){if(g===generation)message.textContent='Removal failed: '+e.message;}
+      finally{remove.disabled=false;}
+     };
+     item.append(remove);
     }
     list.append(item);
    }
@@ -104,7 +143,7 @@ function teamPanel(tenant,g,canEdit){
  }
  refresh.onclick=load;
  roster.append(title,refresh,message,list);layout.append(roster);panel.append(layout);
- if(canEdit){
+ if(canInvite){
   const path='tenants/'+encodeURIComponent(tenant)+'/invitations';
   const heading=document.createElement('h4');heading.textContent='Pending invitations';
   const invitations=document.createElement('section');invitations.className='access-card access-invites';
@@ -127,7 +166,7 @@ function teamPanel(tenant,g,canEdit){
     for(const row of rows){
      const item=document.createElement('li');
      const details=document.createElement('span');
-     details.textContent=row.email+' · Expires '+new Date(row.expires_at*1000).toLocaleString();
+     details.textContent=row.email+' · '+(row.role||'member')+' · Expires '+new Date(row.expires_at*1000).toLocaleString();
      const revoke=document.createElement('button');revoke.type='button';revoke.textContent='Revoke';
      revoke.setAttribute('aria-label','Revoke invitation for '+row.email);
      revoke.onclick=async()=>{
@@ -148,30 +187,42 @@ function teamPanel(tenant,g,canEdit){
   }
   refreshInvites.onclick=loadInvitations;
   const invite=document.createElement('form');
+  const help=document.createElement('p');help.className='field-hint';
+  help.textContent=actorRole==='owner'?'They get an email with a link to join. Choose Member for most people.':'As an admin you can invite members and viewers. Ask the owner for admin or billing invitations.';
   const label=document.createElement('label');label.textContent='Teammate email';
   const input=document.createElement('input');input.type='email';input.required=true;input.maxLength=254;
-  const submit=document.createElement('button');submit.textContent='Create invitation';
+  const roleLabel=document.createElement('label');roleLabel.textContent='Role';
+  const roleSelect=document.createElement('select');
+  for(const value of invitable){const o=document.createElement('option');o.value=value;o.textContent={member:'Member: create and run work',admin:'Admin: approve, manage team',billing:'Billing: plan and invoices',viewer:'Viewer: read-only'}[value];roleSelect.append(o);}
+  roleLabel.append(roleSelect);
+  const submit=document.createElement('button');submit.textContent='Send invitation';
   const feedback=document.createElement('p');feedback.setAttribute('role','status');
-  const result=document.createElement('label');result.textContent='Invitation code';
+  const result=document.createElement('label');result.textContent='Invitation link (also works as a code)';
   const code=document.createElement('input');code.readOnly=true;result.append(code);result.hidden=true;
-  label.append(input);invite.append(label,submit,feedback,result);
+  const copy=document.createElement('button');copy.type='button';copy.textContent='Copy link';copy.hidden=true;
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(code.value);copy.textContent='Copied';setTimeout(()=>copy.textContent='Copy link',1500);}catch{code.select();}};
+  label.append(input);invite.append(help,label,roleLabel,submit,feedback,result,copy);
   invite.onsubmit=async e=>{
    e.preventDefault();
    if(g!==generation||submit.disabled)return;
    submit.disabled=true;result.hidden=true;code.value='';feedback.textContent='';
    try{
     const email=input.value.trim().toLowerCase();
-    const invitation=await api(path,'POST',{email});
+    const invitation=await api(path,'POST',{email,role:roleSelect.value});
     if(g===generation){
      issuedEmail=email;
-     code.value=invitation.code;result.hidden=false;
+     code.value=invitation.link||invitation.code;result.hidden=false;copy.hidden=false;
      void loadInvitations();
-     feedback.textContent='Share this one-time code with the teammate. It expires in 24 hours.';
+     const days=Math.round((invitation.expires_at*1000-Date.now())/86400000);
+     feedback.textContent=(invitation.email_sent?'Invitation emailed to '+email+'. ':'Email delivery is not set up yet, so share this link with '+email+' yourself. ')+'It works once, for '+days+' days, and only for that email address. They sign in or create an account with it and join as '+invitation.role+'.';
     }
    }catch(e){if(g===generation)feedback.textContent=e.message;}
    finally{submit.disabled=false;}
   };
   invitations.append(invitationTitle,invite,heading,refreshInvites,pendingStatus,pending);layout.append(invitations);
+  void loadInvitations();
+ }
+ if(canEdit){
   const audit=document.createElement('details');audit.className='access-card access-audit';
   const auditTitle=document.createElement('summary');auditTitle.textContent='Team access history';
   const auditStatus=document.createElement('p');auditStatus.setAttribute('role','status');
@@ -185,10 +236,10 @@ function teamPanel(tenant,g,canEdit){
     const events=await api('tenants/'+encodeURIComponent(tenant)+'/team-audit');
     if(g!==generation)return;
     auditStatus.textContent=events.length?'Latest '+events.length+' events':'No team access changes recorded.';
-    const labels={invitation_issued:'Invitation issued',invitation_accepted:'Invitation accepted',invitation_revoked:'Invitation revoked',role_changed:'Role changed'};
+    const labels={invitation_issued:'Invitation issued',invitation_accepted:'Invitation accepted',invitation_revoked:'Invitation revoked',role_changed:'Role changed',member_removed:'Member removed',ownership_transferred:'Ownership transferred'};
     for(const event of events){
      const item=document.createElement('li');
-     const roles=event.action==='role_changed'?' ('+event.previous_role+' → '+event.new_role+')':'';
+     const roles=event.action==='role_changed'||event.action==='ownership_transferred'?' ('+event.previous_role+' → '+event.new_role+')':event.new_role?' ('+event.new_role+')':'';
      item.textContent=labels[event.action]+': '+event.target_email+roles+' · By '+event.actor_email+' · '+new Date(event.occurred_at).toLocaleString();
      auditList.append(item);
     }
@@ -199,7 +250,6 @@ function teamPanel(tenant,g,canEdit){
   auditRefresh.onclick=loadAudit;
   audit.append(auditTitle,auditRefresh,auditStatus,auditList);
   layout.append(audit);
-  void loadInvitations();
  }
  $('team-content').append(panel);
  void load();
@@ -722,7 +772,7 @@ function applicationPanel(tenant,g,updateOverview,canManage){
     const evidence=document.createElement('p');evidence.textContent='SHA-256 '+bundle.digest;
     const checks=document.createElement('p');
     checks.textContent=reports.length?'Recorded static checks':'No static checks recorded.';
-    const stored=document.createElement('p');stored.textContent='Saved in this organization’s Application Factory.';
+    const stored=document.createElement('p');stored.textContent='Saved in this organization’s apps.';
     output.replaceChildren(stored,evidence);
     if(bundle.base_id){
      const origin=document.createElement('p');origin.textContent='Revised from '+bundle.base_id;
@@ -1002,13 +1052,19 @@ async function monitorPanel(tenant,g,updateOverview,canManage){
  await runs();
 }
 
+// Work started from pasted data (JSON) has no sentence to show.
+function readable(text){
+ const value=String(text||'').trim();
+ return /^[[{]/.test(value)?'Task with pasted data':value.length>120?value.slice(0,117)+'…':value;
+}
+
 function controlPanel(tenant,g){
- const panel=document.createElement('section');panel.className='agent control-panel';
- const heading=document.createElement('h3');heading.textContent='Customer Control Tower';
+ const panel=document.createElement('details');panel.className='agent control-panel';
+ const heading=document.createElement('summary');heading.textContent='Numbers for all agents, schedules and AI use';panel.append(heading);
  const masthead=document.createElement('div');masthead.className='tower-header';
  const intro=document.createElement('div');
- const description=document.createElement('p');description.textContent='Monitor organization runs, approvals, schedules and AI usage.';
- intro.append(heading,description);
+ const description=document.createElement('p');description.textContent='How your agents, schedules and AI use are doing.';
+ intro.append(description);
  const output=document.createElement('div');output.className='tower-overview';
  const live=document.createElement('p');live.className='tower-live';live.setAttribute('role','status');
  const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.className='control-refresh';refreshButton.textContent='Refresh overview';
@@ -1044,7 +1100,7 @@ function controlPanel(tenant,g){
    $('workspace-summary-status').textContent='';
    output.replaceChildren();
    const state=document.createElement('p');state.className='tower-state';state.dataset.stopped=String(data.automation_stopped);
-   state.textContent=data.automation_stopped?'Automation stopped':'Automation enabled';output.append(state);
+   state.textContent=data.automation_stopped?'All agents are stopped':'Agents are on';output.append(state);
    function openRuns(runStatus,runId=''){
     if(g!==generation)return;
     navigate('/runs');
@@ -1071,7 +1127,7 @@ function controlPanel(tenant,g){
     recent.replaceChildren();
     for(const entry of data.recent_runs){
      const row=document.createElement('li');
-     const label=document.createElement('strong');label.textContent=entry.description.length>120?entry.description.slice(0,117)+'…':entry.description;
+     const label=document.createElement('strong');label.textContent=readable(entry.description);
      const link=document.createElement('button');link.type='button';link.className='run-state';
      link.dataset.status=entry.status;link.textContent=entry.status;
      link.setAttribute('aria-label','Inspect run '+entry.id);
@@ -1109,26 +1165,26 @@ function controlPanel(tenant,g){
    }
    $('workspace-execution-chart').style.background=segments.length?'conic-gradient('+segments.join(',')+')':'var(--line)';
    const performance=document.createElement('section');performance.className='tower-performance';
-   const performanceTitle=document.createElement('h4');performanceTitle.textContent='Execution success rate';
+   const performanceTitle=document.createElement('h4');performanceTitle.textContent='Success rate';
    const rate=document.createElement('strong');
    const outcomes=data.execution_outcomes;
-   rate.textContent=outcomes.decided?new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(outcomes.succeeded/outcomes.decided):'No outcomes yet';
+   rate.textContent=outcomes.decided?new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(outcomes.succeeded/outcomes.decided):'Nothing finished yet';
    const caption=document.createElement('p');caption.textContent=outcomes.decided
-    ?outcomes.succeeded+' succeeded out of '+outcomes.decided+' succeeded or failed runs.'
-    :'The rate appears after a run succeeds or fails.';
+    ?outcomes.succeeded+' of '+outcomes.decided+' finished runs succeeded.'
+    :'This appears after an agent finishes its first task.';
    performance.append(performanceTitle,rate,caption);
    const distribution=document.createElement('section');distribution.className='tower-distribution';
-   const distributionTitle=document.createElement('h4');distributionTitle.textContent='Agent execution status';
+   const distributionTitle=document.createElement('h4');distributionTitle.textContent='All runs';
    const chart=document.createElement('div');chart.className='tower-chart';
    if(segments.length)chart.style.backgroundImage='conic-gradient('+segments.join(',')+')';
    const center=document.createElement('div');center.className='tower-chart-center';
    const totalValue=document.createElement('strong');totalValue.textContent=new Intl.NumberFormat().format(total);
-   const totalLabel=document.createElement('span');totalLabel.textContent='Recorded runs';
+   const totalLabel=document.createElement('span');totalLabel.textContent='Runs';
    center.append(totalValue,totalLabel);chart.append(center);
    const breakdown=document.createElement('div');breakdown.className='tower-breakdown';breakdown.append(chart,runGrid);
    distribution.append(distributionTitle,breakdown);
    const grid=document.createElement('div');grid.className='control-metrics';
-   for(const [key,label] of Object.entries({jobs:'Requests',plans:'Plans',schedules:'Schedules',artifacts:'Applications',browser_sessions:'Browser sessions (all)'})){
+   for(const [key,label] of Object.entries({jobs:'Tasks',plans:'Plans',schedules:'Schedules',artifacts:'App versions'})){
     const metric=document.createElement('article');const number=document.createElement('strong');number.textContent=String(data.counts[key]);const caption=document.createElement('p');caption.textContent=label;metric.append(number,caption);grid.append(metric);
    }
    const execution=document.createElement('div');execution.className='tower-execution';execution.append(distribution,performance);
@@ -1138,7 +1194,7 @@ function controlPanel(tenant,g){
    const usageTitle=document.createElement('h4');usageTitle.textContent='AI assistant daily usage';
    const usageText=document.createElement('p');usageText.textContent=usage.used+' of '+usage.limit+' requests used · '+usage.remaining+' remaining';
    const meter=document.createElement('progress');meter.max=usage.limit;meter.value=Math.min(usage.used,usage.limit);meter.setAttribute('aria-label','AI assistant daily allowance consumed');
-   const reset=document.createElement('p');reset.textContent='Resets: '+new Date(usage.reset_at*1000).toISOString().replace('T',' ').slice(0,16)+' UTC';
+   const reset=document.createElement('p');reset.textContent='Starts again '+new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(usage.reset_at*1000);
    usagePanel.append(usageTitle,usageText,meter,reset);
    const schedulePanel=document.createElement('section');schedulePanel.className='tower-schedules';
    const scheduleTitle=document.createElement('h4');scheduleTitle.textContent='Upcoming schedules';
@@ -1157,49 +1213,35 @@ function controlPanel(tenant,g){
     schedulePanel.append(empty);
    }
    const details=document.createElement('div');details.className='tower-details';
-   const approvals=document.createElement('section');approvals.className='tower-approvals';
-   const approvalTitle=document.createElement('h4');approvalTitle.textContent='Plans awaiting review';approvals.append(approvalTitle);
-   if(data.pending_approval_count>data.pending_approvals.length){
-    const summary=document.createElement('p');
-    summary.textContent='Showing '+data.pending_approvals.length+' of '+data.pending_approval_count+' plans awaiting review.';
-    approvals.append(summary);
-   }
-   for(const plan of data.pending_approvals){
-    const action=document.createElement('button');action.type='button';action.className='approval-link';
-    action.textContent=plan.description;action.onclick=()=>{
-     navigate('/tasks');
-     const card=$('jobs').querySelector('[data-job-id="'+CSS.escape(plan.job_id)+'"]');
-     const view=card?.querySelector('[data-view-plans]');
-     if(view){view.focus();view.click();}
-     else status.textContent='Find the draft in Tasks & schedules and select View plans.';
-    };
-    approvals.append(action);
-   }
-   if(!data.pending_approvals.length){
-    const empty=document.createElement('p');empty.textContent='No plans awaiting review.';approvals.append(empty);
-   }
    const activity=document.createElement('section');activity.className='tower-activity';
-   const activityTitle=document.createElement('h4');activityTitle.textContent='Execution alerts';
+   const activityTitle=document.createElement('h4');activityTitle.textContent='Needs a look';
    activity.append(activityTitle);
    if(!data.attention_runs.length){
-    const empty=document.createElement('p');empty.textContent='No failed, running, or queued executions.';activity.append(empty);
+    const empty=document.createElement('p');empty.textContent='Nothing is running, waiting or failed.';activity.append(empty);
    }
    for(const row of data.attention_runs){
     const item=document.createElement('button');item.type='button';item.className='tower-activity-row';
     const information=document.createElement('span');
-    const id=document.createElement('strong');id.textContent=row.id;
-    const steps=document.createElement('small');steps.textContent=row.step+' completed steps';
+    const id=document.createElement('strong');id.textContent=readable(row.description);
+    const steps=document.createElement('small');steps.textContent=row.step+(row.step===1?' step done':' steps done');
     information.append(id,steps);
     const state=document.createElement('span');state.className='run-state';state.dataset.status=row.status;state.textContent=row.status;
     item.append(information,state);item.onclick=()=>openRuns(row.status,row.id);
     activity.append(item);
    }
    const recentPanel=document.createElement('section');recentPanel.className='tower-recent';
-   const recentTitle=document.createElement('h4');recentTitle.textContent='Recent executions';
+   const recentTitle=document.createElement('h4');recentTitle.textContent='Recent work';
    const recentList=document.createElement('ul');
    renderRecentRuns(recentList);
    recentPanel.append(recentTitle,recentList);
-   details.append(activity,approvals,recentPanel);output.append(details,execution);
+   const built=data.built_agents||{total:0,active:0,paused:0,pending_approvals:0};
+   const builtPanel=document.createElement('section');builtPanel.className='tower-recent tower-built-agents';
+   const builtTitle=document.createElement('h4');builtTitle.textContent='Agents you built';
+   const builtText=document.createElement('p');
+   builtText.textContent=built.total?built.total+' agents ('+built.active+' active, '+built.paused+' paused). '+built.pending_approvals+' runs awaiting approval.':'No agents built yet.';
+   const builtLink=document.createElement('a');builtLink.href='/agent-builder';builtLink.dataset.page='';builtLink.textContent=built.total?'Open your agents':'Build an agent';
+   builtPanel.append(builtTitle,builtText,builtLink);
+   details.append(activity,recentPanel,builtPanel);output.append(details,execution);
    const operations=document.createElement('div');operations.className='tower-details tower-operations';
    operations.append(schedulePanel,usagePanel);output.append(operations);
    live.textContent='Last updated '+new Intl.DateTimeFormat(undefined,{timeStyle:'short'}).format(new Date());
@@ -1311,26 +1353,7 @@ async function browserPanel(tenant,g,updateOverview){
  const headline=document.createElement('h2');headline.textContent='Your AI browsing workspace';
  const detail=document.createElement('p');detail.textContent='Manage isolated sessions below. External navigation will be available after network security validation.';
  welcome.append(headline,detail);viewport.append(toolbar,welcome);
- const assistant=document.createElement('dialog');assistant.className='assistant-dialog';assistant.setAttribute('aria-labelledby','assistant-title');
- const assistantTitle=document.createElement('h3');assistantTitle.textContent='AI assistant';assistantTitle.id='assistant-title';
- const assistantNote=document.createElement('p');assistantNote.textContent='Contextual assistance and model selection are not available in this offline preview.';
- assistant.append(assistantTitle,assistantNote);
- const assistantForm=document.createElement('form');assistantForm.hidden=true;
- const promptLabel=document.createElement('label');promptLabel.textContent='Ask AADHI';
- const prompt=document.createElement('textarea');prompt.required=true;prompt.maxLength=4000;prompt.rows=4;promptLabel.append(prompt);
- const send=document.createElement('button');send.textContent='Send';send.type='submit';
- const answer=document.createElement('p');answer.className='assistant-answer';answer.setAttribute('role','status');
  const assistantPath='tenants/'+encodeURIComponent(tenant)+'/assistant';
- const modelLabel=document.createElement('label');modelLabel.textContent='AI model';
- const modelSelect=document.createElement('select');modelLabel.append(modelSelect);
- assistantForm.append(modelLabel,promptLabel,send);assistant.append(assistantForm,answer);
- assistantForm.addEventListener('submit',async e=>{
-  e.preventDefault();if(g!==generation||send.disabled)return;
-  send.disabled=true;answer.textContent='Waiting for model response…';
-  try{const result=await api(assistantPath,'POST',{prompt:prompt.value,model:modelSelect.value});if(g===generation)answer.textContent=result.answer;}
-  catch(e){if(g===generation)answer.textContent=e.message;}
-  finally{send.disabled=false;void updateOverview();}
- });
  const hubStatus=$('hub-model-status');
  const hubModels=$('hub-model-list');
  const hubOpen=$('hub-open-assistant');
@@ -1340,30 +1363,15 @@ async function browserPanel(tenant,g,updateOverview){
  api(assistantPath).then(config=>{
   if(g!==generation)return;
   const models=config.models||[];
-  for(const model of models){
-   const option=document.createElement('option');
-   option.value=model;option.textContent=model;modelSelect.append(option);
-   const card=document.createElement('li');card.className='agent';card.textContent=model;hubModels.append(card);
-  }
-  assistantForm.hidden=!config.enabled;
-  assistantNote.textContent=config.enabled?'Text assistance only. No access to browser pages or execution tools.':'AI assistant is disabled by the administrator.';
   hubOpen.hidden=!config.enabled;
   hubStatus.textContent=config.enabled
-   ?(models.length?'Select a model in the assistant to start a text conversation.':'No models are currently available.')
-   :'AI assistant is disabled by the administrator.';
+   ?(models.length?'Ask a question in plain words and see how it answers.':'The assistant is not available right now. Try again later.')
+   :'The assistant is turned off for this workspace.';
  }).catch(()=>{
   if(g!==generation)return;
-  assistantNote.textContent='AI assistant unavailable.';
-  hubStatus.textContent='Model availability could not be loaded.';
+  hubStatus.textContent='The assistant could not be reached. Try again later.';
  });
- hubOpen.onclick=()=>assistant.showModal();
- const launcher=document.createElement('button');launcher.type='button';launcher.className='assistant-launcher';launcher.textContent='AI assistant';
- const close=document.createElement('button');close.type='button';close.textContent='Close assistant';
- launcher.onclick=()=>assistant.showModal();
- close.onclick=()=>assistant.close();
- assistant.append(close);
- $('assistant-tools').append(launcher,assistant);
- if(new URLSearchParams(location.search).get('open-assistant')==='1')assistant.showModal();
+ hubOpen.onclick=()=>document.dispatchEvent(new Event('aadhi-open-assistant'));
  shell.append(viewport);
  const controls=document.createElement('div');controls.className='browser-controls';
  const output=document.createElement('div');output.setAttribute('aria-live','polite');
@@ -1399,19 +1407,25 @@ async function browserPanel(tenant,g,updateOverview){
  try{await load();}catch(e){if(active())output.textContent='Sessions unavailable: '+e.message;}
 }
 
+const busyText={login:'Signing in…',register:'Creating your account…',forgot:'Sending…','reset-password':'Saving…'};
 function form(id,action){
  $(id).addEventListener('submit',async e=>{
  e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');
  if(b.disabled)return;
+ // Show problems inside the form, next to the button that was pressed.
+ let problem=f.querySelector('.form-error');
+ if(!problem){problem=document.createElement('p');problem.className='form-error';problem.setAttribute('role','alert');b.before(problem);}
+ problem.textContent='';
+ const label=b.textContent;b.textContent=busyText[id]||label;
  b.disabled=true;f.setAttribute('aria-busy','true');
- try{await action(Object.fromEntries(new FormData(f)));f.reset();}catch(err){status.textContent=err.message;}finally{b.disabled=false;f.removeAttribute('aria-busy');}
+ try{await action(Object.fromEntries(new FormData(f)));f.reset();}catch(err){problem.textContent=err.message;}finally{b.textContent=label;b.disabled=false;f.removeAttribute('aria-busy');}
  });
 }
 document.addEventListener('aadhi-agent-draft',event=>{
  const description=$('description');
  if(!token){
-  status.textContent='Sign in or create an account to try this agent.';
-  $('login').elements.email.focus();
+  status.textContent='Sign in or create a free account to use this agent.';
+  showAuthCard('login');
  }
  selectedAgent=event.detail.id;
  $('draft-agent').textContent='Selected agent: '+event.detail.name;
@@ -1421,11 +1435,26 @@ document.addEventListener('aadhi-agent-draft',event=>{
  if(token)description.focus();
 });
 form('register',async body=>{
- await api('register','POST',body);
- const login=$('login');
- login.elements.email.value=body.email;
- login.elements.password.focus();
- status.textContent='Account created. Sign in to continue.';
+ const invite=pendingInvite();
+ const payload={email:body.email,password:body.password,accept_terms:body.accept_terms==='on'};
+ if(!payload.accept_terms)throw Error('Please accept the terms of service and privacy policy.');
+ if(invite)payload.invite_code=invite;else payload.tenant_name=body.tenant_name||null;
+ rememberChoice=true;
+ await api('register','POST',payload);
+ if(invite)clearInvite();
+ // Sign the new owner straight in instead of asking for the password again.
+ try{
+  const result=await api('login','POST',{email:body.email,password:body.password});token=result.access_token;
+  storeToken(token);
+  await openSession(false);
+  if(location.pathname==='/workspace'&&!location.search.includes('install'))window.aadhiNavigate?.('/app');
+ }catch{
+  const login=$('login');
+  showAuthCard('login');
+  login.elements.email.value=body.email;
+  login.elements.password.focus();
+  status.textContent='Account created. Sign in to continue.';
+ }
 });
 async function loadOrganizations(selected){
  const me=await api('me');
@@ -1439,31 +1468,188 @@ async function loadOrganizations(selected){
  if(selected)select.value=selected;
 }
 form('join-team',async body=>{
- const result=await api('invitations/redeem','POST',{code:body.code.trim()});
+ // Accept the emailed link as well as the bare code.
+ const raw=body.code.trim();const code=(raw.match(/[?&]invite=([A-Za-z0-9_-]+)/)||[])[1]||raw;
+ const result=await api('invitations/redeem','POST',{code});
  await loadOrganizations(result.tenant_id);
  $('join-team').parentElement.open=false;
- status.textContent='Organization joined.';
+ announce('You joined the organization.');
  $('tenant').focus();
  await refresh();
 });
+const sessionKey='aadhi-session-token';
+async function openSession(focus){
+ await loadOrganizations();
+ $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='';if(focus)$('tenant').focus();await refresh();
+}
+// Opens the saved session. Only a refused session signs a person out (apiResponse does that); when Aadhi
+// cannot be reached, for example during an update, it tries again and nobody has to sign in anew.
+async function reopenSession(){
+ const mine=token;
+ document.body.dataset.opening='true';
+ for(let wait=2;token===mine;wait=Math.min(wait*2,30)){
+  try{await openSession(false);return;}
+  catch(err){
+   if(token!==mine||document.body.dataset.signedIn==='true')return;
+   if(err.status&&err.status<500&&err.status!==429){reset();return;}
+   $('session-opening').lastChild.textContent=' Aadhi cannot be reached just now. Trying again…';
+   await new Promise(done=>setTimeout(done,wait*1000));
+  }
+ }
+}
 form('login',async body=>{
- const result=await api('login','POST',body);token=result.access_token;
- try{await loadOrganizations();
- $('auth-forms').hidden=true;$('tenant-workspace').hidden=false;setSession(true);status.textContent='Signed in. Tasks are saved as drafts.';$('tenant').focus();await refresh();}catch(err){reset();throw err;}
+ rememberChoice=body.remember!==undefined||!$('login').elements.remember;
+ const result=await api('login','POST',{email:body.email,password:body.password});token=result.access_token;
+ storeToken(token);
+ try{await openSession(true);}catch(err){reset();throw err;}
+ const invite=pendingInvite();
+ if(invite){
+  try{const joined=await api('invitations/redeem','POST',{code:invite});clearInvite();await loadOrganizations(joined.tenant_id);await refresh();announce('You joined the organization.');}
+  catch(e){announce('You are signed in, but the invitation could not be used: '+e.message);}
+ }
+ if(location.pathname==='/workspace'&&!location.search.includes('install'))window.aadhiNavigate?.('/app');
 });
+// Sign-in persistence. "Keep me signed in" keeps the session in this browser (all tabs, across restarts);
+// otherwise it lasts for this tab. The server ends a session after 12 idle hours or 30 days, and
+// every request renews it, so active people are never signed out mid-work.
+let rememberChoice=true;
+function storeToken(value){
+ try{(rememberChoice?localStorage:sessionStorage).setItem(sessionKey,value);(rememberChoice?sessionStorage:localStorage).removeItem(sessionKey);}catch{}
+}
+function forgetToken(){try{sessionStorage.removeItem(sessionKey);localStorage.removeItem(sessionKey);}catch{}}
+function savedToken(){try{return localStorage.getItem(sessionKey)||sessionStorage.getItem(sessionKey);}catch{return null;}}
+let lastRenewal=Date.now();
+async function renewSession(){
+ if(!token||document.visibilityState==='hidden'||Date.now()-lastRenewal<5*60*1000)return;
+ lastRenewal=Date.now();
+ try{await api('session/refresh','POST');}catch{/* a 401 signs out through reset() */}
+}
+setInterval(renewSession,10*60*1000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void renewSession();});
+addEventListener('storage',event=>{
+ if(event.key!==sessionKey)return;
+ if(!event.newValue&&token){token=null;reset();status.textContent='Signed out in another tab.';}
+ else if(event.newValue&&!token){token=event.newValue;void reopenSession();}
+});
+
+// Links from email: ?verify=<token> confirms the address, ?invite=<code> joins a team.
+const params=new URLSearchParams(location.search);
+const inviteKey='aadhi-invite-code';
+function pendingInvite(){try{return sessionStorage.getItem(inviteKey)||'';}catch{return '';}}
+function clearInvite(){try{sessionStorage.removeItem(inviteKey);}catch{}const box=$('invite-info');if(box)box.hidden=true;$('register').classList.remove('joining');}
+function cleanUrl(...keys){const url=new URL(location.href);for(const k of keys)url.searchParams.delete(k);history.replaceState(null,'',url.pathname+(url.search||'')+url.hash);}
+if(params.get('invite')){
+ try{sessionStorage.setItem(inviteKey,params.get('invite'));}catch{}
+ cleanUrl('invite');
+}
+async function showInvite(){
+ const code=pendingInvite();if(!code)return;
+ try{
+  const info=await api('invitations/peek','POST',{code});
+  const box=$('invite-info');
+  box.querySelector('p').textContent='You are invited to join '+info.organization+' as '+info.role+'. '+(info.has_account?'Sign in with '+info.email+' to accept.':'Create your account with '+info.email+' to accept; you will not need to set up a new organization.');
+  box.hidden=false;
+  if(token){
+   const joined=await api('invitations/redeem','POST',{code});clearInvite();await loadOrganizations(joined.tenant_id);await refresh();announce('You joined '+info.organization+'.');return;
+  }
+  const form=info.has_account?$('login'):$('register');
+  showAuthCard(info.has_account?'login':'register');
+  form.elements.email.value=info.email;
+  if(!info.has_account)$('register').classList.add('joining');
+  form.elements.password.focus();
+ }catch(e){clearInvite();announce('Invitation: '+e.message);}
+}
+// One form at a time. "Sign in" and "Create account" buttons anywhere on the site open the right one.
+document.addEventListener('click',event=>{
+ const open=event.target.closest('[data-auth-open]');if(!open)return;
+ if(document.body.dataset.page!=='/workspace')window.aadhiNavigate?.('/workspace');
+ const from=$('login').hidden?$('register'):$('login');
+ const typed=from.elements.email.value;
+ showAuthCard(open.dataset.authOpen);
+ if(typed&&!$(open.dataset.authOpen).elements.email.value)$(open.dataset.authOpen).elements.email.value=typed;
+});
+// Says how many characters are still missing while the new password is typed.
+{
+ const field=$('register').elements.password,hint=$('registration-password-hint'),text=hint.textContent;
+ const count=()=>{const left=12-field.value.length;hint.textContent=!field.value?text:left>0?left+(left===1?' more character':' more characters'):'Good, that is long enough.';hint.dataset.ok=String(Boolean(field.value)&&left<=0);};
+ field.addEventListener('input',count);$('register').addEventListener('reset',()=>setTimeout(count));
+}
+// Let people check what they typed: one "Show password" box for each form that has a password.
+for(const id of ['login','register','reset-password']){
+ const card=$(id),fields=[...card.querySelectorAll('input[type=password]')];
+ const row=document.createElement('label');row.className='auth-check';
+ const box=document.createElement('input');box.type='checkbox';
+ const show=on=>{for(const field of fields)field.type=on?'text':'password';};
+ box.addEventListener('change',()=>show(box.checked));
+ card.addEventListener('submit',()=>show(false));card.addEventListener('reset',()=>show(false));
+ row.append(box,' Show password');fields.at(-1).closest('label').after(row);
+}
+// Forgot password: request a link by email, then set a new password from ?reset=<token>.
+function showAuthCard(id){
+ for(const card of ['login','register','forgot','reset-password'])$(card).hidden=card!==id;
+ for(const tab of document.querySelectorAll('.auth-switch [data-auth-open]'))tab.setAttribute('aria-pressed',String(tab.dataset.authOpen===id));
+ const first=$(id).querySelector('input:not([type=hidden])');if(first)first.focus();
+}
+$('forgot-open').addEventListener('click',()=>{$('forgot').elements.email.value=$('login').elements.email.value;$('forgot').querySelector('.auth-note').textContent='';showAuthCard('forgot');});
+for(const back of document.querySelectorAll('[data-auth-back]'))back.addEventListener('click',()=>showAuthCard('login'));
+form('forgot',async body=>{
+ const email=body.email.trim();
+ await api('password/forgot','POST',{email});
+ $('forgot').querySelector('.auth-note').textContent='If '+email+' has an Aadhi account, a reset link is on its way. Check your inbox and spam folder.';
+});
+form('reset-password',async body=>{
+ if(body.password!==body.confirm)throw Error('The two passwords do not match.');
+ const result=await api('password/reset','POST',{token:body.token,password:body.password});
+ showAuthCard('login');$('login').elements.email.value=result.email;$('login').elements.password.focus();
+ status.textContent='Password updated. Sign in with your new password.';
+});
+if(params.get('reset')){
+ const code=params.get('reset');cleanUrl('reset');
+ forgetToken();
+ api('password/reset/peek','POST',{token:code}).then(info=>{
+  $('reset-password').elements.token.value=code;
+  $('reset-password').querySelector('.reset-for').textContent='Choose a new password for '+info.email+'.';
+  showAuthCard('reset-password');
+ }).catch(e=>{status.textContent=e.message;showAuthCard('forgot');});
+}
+if(params.get('signup')){cleanUrl('signup');showAuthCard('register');}
+if(params.get('forgot')){cleanUrl('forgot');showAuthCard('forgot');}
+if(params.get('verify')){
+ const code=params.get('verify');cleanUrl('verify');
+ api('verify-email','POST',{token:code}).then(()=>{
+  announce('Email confirmed. Thank you.');
+  document.dispatchEvent(new Event('aadhi-account-changed'));
+  }).catch(e=>announce(e.message));
+}
+(async()=>{
+ // Opened from the workspace on an agent address: redeem the one-time sign-in code from the URL fragment.
+ const handoff=location.hash.match(/aadhi-handoff=([A-Za-z0-9_-]{20,100})/);
+ if(handoff&&!token){
+  history.replaceState(null,'',location.pathname+location.search);
+  try{const result=await api('session/handoff/redeem','POST',{code:handoff[1]});token=result.access_token;rememberChoice=false;storeToken(token);await openSession(false);return;}
+  catch(err){token=null;status.textContent=err.message||'Sign in to continue.';}
+ }
+ const saved=savedToken();
+ if(saved&&!token){
+  rememberChoice=(()=>{try{return Boolean(localStorage.getItem(sessionKey));}catch{return false;}})();
+  token=saved;
+  await reopenSession();
+ }
+ await showInvite();
+})();
 form('draft',async body=>{const tenant=$('tenant').value;if(!tenant)throw Error('Select an organization');const draft=await api('tenants/'+encodeURIComponent(tenant)+'/jobs','POST',body);
  if(selectedAgent)draftAgents.set(draft.id,selectedAgent);
  selectedAgent='';$('draft-agent').textContent='';$('description').placeholder='Describe the work you want to do';await refresh();});
 $('tenant').addEventListener('change',()=>refresh().catch(e=>status.textContent=e.message));
-$('logout').addEventListener('click',async()=>{try{await api('logout','POST');reset();}catch(e){reset();status.textContent='Signed out locally; server session revocation could not be confirmed.';}});
+$('logout').addEventListener('click',async()=>{try{await api('logout','POST');reset();}catch(e){reset();status.textContent='You are signed out on this device.';}});
 
 const factoryPage=document.querySelector('#application-page');
 const factorySections=factoryPage.querySelectorAll('.factory-navigation [data-factory-section]');
 const factoryTemplates={
- CRM:'Plan a CRM application for accounts, contacts, leads, opportunities, and pipeline reporting. Define roles and acceptance criteria.',
- ERP:'Plan an ERP application for purchasing, inventory, orders, and financial reporting. Define roles, approvals, and acceptance criteria.',
- Helpdesk:'Plan a helpdesk application for service requests, ticket assignment, SLA tracking, and knowledge articles. Define roles and acceptance criteria.',
- Analytics:'Plan an analytics application for data imports, dashboards, and scheduled reporting. Define data sources, roles, and acceptance criteria.',
+ CRM:['SalesDesk CRM','A sales CRM: companies with industry and city, contacts linked to companies, leads with source and status, opportunities with value, stage (lead, qualified, proposal, negotiation, won, lost) and expected close date on a kanban board, activities (calls, meetings, emails) with due dates, and a dashboard of pipeline value, win rate and deals closing this month.'],
+ ERP:['OpsCore ERP','An ERP for a small manufacturer: suppliers, items with SKU, category, unit cost and reorder level, purchase orders with supplier, amount, status (draft, approved, received, closed) and due date, sales orders with customer, amount and status, invoices with due date and payment status, and a dashboard of stock value, open purchase orders, receivables and orders by month.'],
+ Helpdesk:['ServiceHub','A helpdesk: customers, tickets with subject, priority (low, medium, high, urgent), status (new, open, waiting, resolved), assigned agent, SLA due date and channel on a kanban board, agents with team, knowledge articles with category, and a dashboard of open tickets, SLA breaches and tickets by priority.'],
+ Analytics:['InsightBoard','A business analytics app: data sources with type and refresh schedule, KPIs with target, actual and owner, monthly results per KPI with month and value, reports with audience and frequency, and a dashboard of KPIs on target, results by month and KPIs by owner.'],
 };
 factoryPage.addEventListener('click',event=>{
  const section=event.target.closest('[data-factory-section]');
@@ -1479,13 +1665,10 @@ factoryPage.addEventListener('click',event=>{
  }
  const template=event.target.closest('[data-factory-template]');
  if(!template)return;
- const description=document.getElementById('description');
- if(description.value.trim()&&!window.confirm('Replace the current task description with this template?'))return;
- selectedAgent='';
- document.getElementById('draft-agent').textContent='';
- navigate('/tasks');
- description.value=factoryTemplates[template.dataset.factoryTemplate];
- description.focus();
+ const [name,requirement]=factoryTemplates[template.dataset.factoryTemplate];
+ navigate('/builder');
+ document.dispatchEvent(new CustomEvent('aadhi-builder-idea',{detail:{name,requirement}}));
+ window.scrollTo(0,0);
 });
 
 const workflowTemplates={

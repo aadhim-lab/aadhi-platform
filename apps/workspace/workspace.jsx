@@ -1,42 +1,30 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-
-const iconPaths = {
-  "home": "M3 10l9-7 9 7M5 9v11h5v-6h4v6h5V9",
-  "workspace": "M3 4h18v16H3zM3 9h18M9 9v11",
-  "browser": "M3 5h18v14H3zM3 9h18M7 7h.01M10 7h.01M9 14h6",
-  "hub": "M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3z",
-  "agents": "M8 4h8v5H8zM4 15h6v5H4zM14 15h6v5h-6zM12 9v3M7 15v-3h10v3",
-  "schedule": "M4 6h16v14H4zM8 4v4M16 4v4M4 10h16M8 14h2M14 14h2",
-  "factory": "M12 3l9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5",
-  "tower": "M3 18h18M6 18v-7M12 18V6M18 18v-4",
-  "runs": "M3 12h4l3-6 4 12 3-6h4",
-  "team": "M14 19v-2c0-2-2-3-5-3s-5 1-5 3v2M16 14c2 0 4 1 4 3v2M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM16 5a3 3 0 0 1 0 6",
-  "agent": "M6 7h12v12H6zM12 4v3M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4"
-};
-
-function Icon({name, className}) {
-  return <svg className={className} aria-hidden="true" focusable="false" viewBox="0 0 24 24"
-    fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-    <path d={iconPaths[name]} />
-  </svg>;
-}
-
-const navigationGroups = [
-  ['Workspace', [
-    ['/', 'Overview', 'home'], ['/app', 'Workspace', 'workspace', '/app', true],
-    ['/browser', 'AI Browser', 'browser'], ['/ai-hub', 'AI Hub', 'hub', '/ai-hub', true],
-  ]],
-  ['Build', [
-    ['/agents', 'Agent Studio', 'agents'], ['/automation', 'Tasks & schedules', 'schedule', '/tasks', true],
-    ['/factory', 'Application Factory', 'factory', '/applications', true],
-  ]],
-  ['Operate', [
-    ['/control-tower', 'Control Tower', 'tower', '/workspace'],
-    ['/runs', 'Execution Monitoring', 'runs', '/runs', true],
-    ['/settings', 'Team', 'team', '/team', true],
-  ]],
-];
+import {ErpAgent} from './erp.jsx';
+import {AppBuilder} from './builder.jsx';
+import {FactoryApps} from './factory.jsx';
+import {Marketplace} from './marketplace.jsx';
+import {AgentTower} from './agent-tower.jsx';
+import {MyAgents} from './my-agents.jsx';
+import {DemoAgents} from './demo-agents.jsx';
+import {Orchestration} from './orchestration.jsx';
+import {VideoMaker} from './videos.jsx';
+import {SocialAgent} from './social.jsx';
+import {AgentBuilder} from './agentbuilder.jsx';
+import {Dashboard} from './dashboard.jsx';
+import {GuideButton, GuidePage} from './guide.jsx';
+import {Monitor} from './monitor.jsx';
+import {ModelPlans} from './plans.jsx';
+import {Tasks} from './tasks.jsx';
+import {AgentActions} from './actions.jsx';
+import {ControlTowerApprovals} from './approvals.jsx';
+import {NotificationBell} from './bell.jsx';
+import {Icon, moreNavigation, navigationGroups} from './nav.jsx';
+import {MobileShell} from './mobile.jsx';
+import {AgentHostBanner} from './agenthost.jsx';
+import {AccountBanner, Billing, WorkspaceSettings, OperatorAdmin} from './account-center.jsx';
+import {AssistantPanel} from './assistant.jsx';
+import {ErrorBoundary, PageHeader} from './ui.jsx';
 
 function Navigation() {
   const [route, setRoute] = useState({path: location.pathname, signedIn: false});
@@ -46,20 +34,33 @@ function Navigation() {
     showProduct();
     return () => document.removeEventListener('aadhi-route', onRoute);
   }, []);
-  return <nav aria-label="Workspace">
-    {navigationGroups.map(([group, links]) => (
-      <div className="nav-group" key={group} role="group" aria-label={group}>
-        <span className="nav-group-title" aria-hidden="true">{group}</span>
-        {links.filter(link => !link[4] || route.signedIn).map(([path, name, icon, routePath = path]) => {
-          const active = routePath === route.path ||
-            (routePath === '/agents' && route.path.startsWith('/agents/'));
-          return <a key={path} data-page href={path} aria-current={active ? 'page' : undefined}>
-            <Icon name={icon} className="nav-icon" /><span>{name}</span>
-          </a>;
-        })}
-      </div>
-    ))}
-  </nav>;
+  useEffect(() => {
+    if (!matchMedia('(max-width:760px)').matches) return;
+    const nav = document.querySelector('#workspace-sidebar nav');
+    const current = nav?.querySelector('a[aria-current=page]');
+    if (nav && current) nav.scrollLeft = current.offsetLeft - 12;
+  }, [route.path]);
+  const [more, setMore] = useState(false);
+  const isCurrent = ([path, , , routePath = path]) => routePath === route.path || (routePath === '/agents' && route.path.startsWith('/agents/'));
+  const groups = all => all.map(([group, links]) => [group, links.filter(link => (!link[4] || route.signedIn) && !(link[5] && route.signedIn) &&
+    (!link[6] || document.body.dataset.platformAdmin === 'true'))]).filter(([, links]) => links.length).map(([group, links]) => (
+    <div className="nav-group" key={group || 'home'} role="group" aria-label={group || 'Home'}>
+      {group && <span className="nav-group-title" aria-hidden="true">{group}</span>}
+      {links.map(link => <a key={link[0]} data-page href={link[0]} aria-current={isCurrent(link) ? 'page' : undefined}>
+        <Icon name={link[2]} className="nav-icon" /><span>{link[1]}</span></a>)}
+    </div>));
+  const inMore = moreNavigation.some(([, links]) => links.some(isCurrent));
+  const open = more || inMore;
+  return <><div className="drawer-head">
+    <img src="/public/aadhi-mark-96.png" alt="Aadhi" width="32" height="32" />
+    <button type="button" className="icon-button" aria-label="Close menu"
+      onClick={() => document.dispatchEvent(new Event('aadhi-close-panels'))}><Icon name="close" /></button>
+  </div><nav aria-label="Workspace">
+    {groups(navigationGroups)}
+    {!route.signedIn ? groups(moreNavigation) : <>
+      <button type="button" className="nav-more" aria-expanded={open} disabled={inMore} onClick={() => setMore(!more)}><Icon name="menu" className="nav-icon" /><span>More</span></button>
+      {open && groups(moreNavigation)}</>}
+  </nav></>;
 }
 
 async function loadJson(path, signal) {
@@ -92,9 +93,8 @@ function Studio() {
   const [catalogue, setCatalogue] = useState(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
-  const [availability, setAvailability] = useState('');
-  const [sort, setSort] = useState('catalogue');
-  const [view, setView] = useState('grid');
+  const [availability, setAvailability] = useState('ready');
+  const [all, setAll] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
 
@@ -126,7 +126,7 @@ function Studio() {
       (availability === 'ready' && availabilityOf(agent) === 'sample')) &&
     [agent.name, agent.category, agentDescriptions[agent.id]].join(' ').toLowerCase()
       .includes(query.trim().toLowerCase())) ?? [];
-  if (sort === 'name') matches.sort((a, b) => a.name.localeCompare(b.name));
+  const shown = all ? matches : matches.slice(0, 24);
 
   function tryAgent(agent) {
     const id = String(agent.id);
@@ -142,42 +142,28 @@ function Studio() {
     const available = catalogue?.supported.has(detailId);
     return <>
       <a data-page className="agent-library-back" href="/agents">← Agent library</a>
-      {failed && <p role="alert">Agent catalogue unavailable. Reload to retry.</p>}
-      {!failed && !catalogue && <p role="status">Loading role…</p>}
-      {catalogue && !agent && <p role="status">Agent role not found.</p>}
+      {failed && <p role="alert">The agent list could not be loaded. Reload the page to try again.</p>}
+      {!failed && !catalogue && <p role="status">Loading agent…</p>}
+      {catalogue && !agent && <p role="status">This agent was not found.</p>}
       {agent && <>
         <div className="studio-intro"><p>{agent.category}</p><h1>{agent.name}</h1></div>
         <section className="agent agent-detail" aria-labelledby="agent-capabilities">
-          <h2 id="agent-capabilities">Execution capability</h2>
+          <h2 id="agent-capabilities">Use this agent</h2>
           {available ? <>
-            <p>Prepare a task draft with this agent selected. Review the plan before queuing or scheduling it.</p>
+            <p>Describe a task for this agent in your own words. You check its plan before anything runs.</p>
             {businessSamples[detailId] && <>
-              <h3>Read-only sample input</h3>
+              <h3>Sample data you can try</h3>
               <pre>{JSON.stringify(businessSamples[detailId], null, 2)}</pre>
             </>}
-            <button className="agent-action" type="button" onClick={() => tryAgent(agent)}>Prepare agent task</button>
-          </> : <p>This role is registered in the catalogue. Execution support is pending.</p>}
+            <button className="agent-action" type="button" onClick={() => tryAgent(agent)}>Give it a task</button>
+          </> : <p>This agent is not available yet.</p>}
         </section>
       </>}
     </>;
   }
 
   return <>
-    <div className="studio-reference-header">
-      <span className="studio-agent-icon"><Icon name="agent" /></span>
-      <div><h1>Agent Studio</h1><p>Find a specialist for your task, then prepare a run for review.</p></div>
-      <a className="cta" href="/automation" data-page>Start a task</a>
-    </div>
-    <nav className="studio-sections" aria-label="Agent Studio sections">
-      <a data-page href="/agents" aria-current="page"><Icon name="agents" />Agent Library</a>
-      <a data-page href="/automation"><Icon name="schedule" />Workflows</a>
-      <a data-page href="/runs"><Icon name="runs" />Execution &amp; Logs</a>
-    </nav>
-    {catalogue && <dl className="studio-counts">
-      <div><dt>Registered roles</dt><dd>{catalogue.agents.length}</dd></div>
-      <div><dt>Available to run</dt><dd>{catalogue.supported.size}</dd></div>
-      <div><dt>Categories</dt><dd>{categories.length}</dd></div>
-    </dl>}
+    <PageHeader title="Agent library">Pick a specialist and give it a task. Not sure which one? Say what you need on <a data-page href="/app">Home</a>, and Aadhi picks for you. You can also <a data-page href="/demo-agents">try a demo agent</a>.</PageHeader>
     <div className="studio-toolbar">
       <label htmlFor="search">Search agents
         <input id="search" type="search" placeholder="Name or category" value={query}
@@ -192,35 +178,22 @@ function Studio() {
       <label className="studio-category">Availability
         <select value={availability} onChange={event => setAvailability(event.target.value)}>
           <option value="">All statuses</option>
-          <option value="ready">Available to run</option>
-          <option value="sample">Sample data preview</option>
-          <option value="planned">Planned capability</option>
-        </select>
-      </label>
-      <div className="studio-view-switch" role="group" aria-label="Agent library layout">
-        <button type="button" aria-pressed={view === 'grid'} onClick={() => setView('grid')}>Grid view</button>
-        <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>List view</button>
-      </div>
-    </div>
-    <div className="studio-library-heading">
-      <h2>Agent Library</h2>
-      <label>Sort agents
-        <select value={sort} onChange={event => setSort(event.target.value)}>
-          <option value="catalogue">Catalogue order</option>
-          <option value="name">Name A–Z</option>
+          <option value="ready">Ready to use</option>
+          <option value="sample">With sample data</option>
+          <option value="planned">Coming later</option>
         </select>
       </label>
     </div>
-    <p id="status" role="status">{failed ? 'Catalogue unavailable.' :
-      catalogue ? matches.length + ' of ' + catalogue.agents.length + ' registered roles' : 'Loading catalogue…'}</p>
-    {failed && <button type="button" onClick={() => {setFailed(false);setAttempt(attempt + 1);}}>Retry catalogue</button>}
+    <p id="status" role="status">{failed ? 'The agent list could not be loaded.' :
+      catalogue ? matches.length + ' of ' + catalogue.agents.length + ' agents' : 'Loading agents…'}</p>
+    {failed && <button type="button" onClick={() => {setFailed(false);setAttempt(attempt + 1);}}>Try again</button>}
     {catalogue && !matches.length && <button type="button" onClick={() => {
       setQuery('');
       setCategory('');
       setAvailability('');
     }}>Clear filters</button>}
-    <div id="agents" className="cards" data-view={view}>
-      {matches.map(agent => {
+    <div id="agents" className="cards">
+      {shown.map(agent => {
         const available = catalogue.supported.has(String(agent.id));
         return <article className="agent studio-card" key={agent.id} data-available={available}>
           <div className="studio-card-heading">
@@ -228,18 +201,49 @@ function Studio() {
             <div><h3>{agent.name || agent.id}</h3><small>{agent.category || 'Agent'}</small></div>
           </div>
           {agentDescriptions[agent.id] && <p className="studio-description">{agentDescriptions[agent.id]}</p>}
-          <p className="studio-status" data-state={availabilityOf(agent)}>{businessSamples[agent.id] ? 'Sample data preview · read-only' : available ? 'Available for approved runs' : 'Planned capability'}</p>
+          <p className="studio-status" data-state={availabilityOf(agent)}>{businessSamples[agent.id] ? 'Ready · sample data included' : available ? 'Ready to use' : 'Coming later'}</p>
           <div className="studio-card-actions">
             <a data-page className="agent-detail-link" href={'/agents/' + agent.id}
               aria-label={'View ' + agent.name}>View details</a>
             {available && <button className="agent-action" type="button"
-              aria-label={'Try ' + (agent.name || agent.id)} onClick={() => tryAgent(agent)}>Try in workspace</button>}
+              aria-label={'Try ' + (agent.name || agent.id)} onClick={() => tryAgent(agent)}>Give it a task</button>}
           </div>
         </article>;
       })}
     </div>
+    {matches.length > shown.length && <button type="button" className="studio-more" onClick={() => setAll(true)}>Show all {matches.length} agents</button>}
   </>;
 }
 
-createRoot(document.getElementById('workspace-sidebar')).render(<Navigation />);
-createRoot(document.getElementById('studio-root')).render(<Studio />);
+const mount = (id, node, quiet = false) =>
+  createRoot(document.getElementById(id)).render(<ErrorBoundary quiet={quiet}>{node}</ErrorBoundary>);
+
+mount('workspace-sidebar', <Navigation />);
+mount('studio-root', <Studio />);
+mount('erp-root', <ErpAgent />);
+mount('builder-root', <AppBuilder />);
+mount('factory-apps-root', <FactoryApps />);
+mount('marketplace-root', <Marketplace />);
+mount('agent-tower-root', <AgentTower />);
+mount('agent-builder-root', <AgentBuilder />);
+mount('my-agents-root', <MyAgents />);
+mount('demo-agents-root', <DemoAgents />);
+mount('orchestration-root', <Orchestration />);
+mount('videos-root', <VideoMaker />);
+mount('social-root', <SocialAgent />);
+mount('dashboard-root', <Dashboard />);
+mount('monitor-root', <Monitor />);
+mount('tasks-root', <Tasks />);
+mount('actions-root', <AgentActions />);
+mount('ct-approvals-root', <ControlTowerApprovals />);
+mount('bell-root', <NotificationBell />, true);
+mount('guide-button-root', <GuideButton />, true);
+mount('guide-root', <GuidePage />);
+mount('plans-root', <ModelPlans />);
+mount('mobile-root', <MobileShell />, true);
+mount('agent-host-root', <AgentHostBanner />, true);
+mount('account-banner-root', <AccountBanner />, true);
+mount('billing-root', <Billing />);
+mount('security-root', <WorkspaceSettings />);
+mount('admin-root', <OperatorAdmin />);
+mount('assistant-root', <AssistantPanel />, true);

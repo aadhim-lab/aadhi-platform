@@ -3,16 +3,68 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AADHI Marketplace</title>
+<title>Aadhi Marketplace | Agents and solutions</title>
+<meta name="description" content="Discover, install and deploy Aadhi agents, tools and solution packs.">
+<meta name="theme-color" content="#050913">
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/public/aadhi-icon-32.png" type="image/png" sizes="32x32"><link rel="apple-touch-icon" href="/public/aadhi-icon-180.png"><link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/public/site.css">
+<script src="/public/site.js" defer></script>
+<script src="/public/shop.js" defer></script>
 </head>
 <body>
-<header><a href="https://aadhi.io" aria-label="AADHI home"><img src="/aadhi-wordmark.webp" width="180" height="50" alt="AADHI"></a><nav aria-label="AADHI products"><a href="https://aadhi.online">Workspace</a></nav></header>
-<main>
-<section class="hero">
-<div><h1>AADHI Marketplace</h1><p>Marketplace listings and installation are in development. Explore the agent catalogue in Agent Studio.</p><a class="action" href="https://aadhi.online/agents">Open Agent Studio</a></div>
-<img src="/aadhi-stacked.webp" width="220" height="251" alt="">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar"><div class="wrap">
+<a class="logo" href="https://aadhi.io/" aria-label="Aadhi home"><img src="/public/aadhi-mark-96.png" width="32" height="32" alt="">Aadhi<sup>®</sup></a>
+<nav class="menu" id="menu" aria-label="Main"><a href="https://aadhi.io/#platform">Platform</a><a href="https://aadhi.io/#agents">Agents</a><a href="https://aadhi.io/#solutions">Solutions</a><a href="https://aadhi.shop" aria-current=page>Marketplace</a><a href="https://aadhi.io/#pricing">Pricing</a></nav>
+<div class="top-actions"><a class="btn btn-sm" href="https://aadhi.online/workspace">Sign in</a><a class="btn btn-gold btn-sm" href="https://aadhi.online/workspace?signup=1">Get started</a></div>
+<button class="btn btn-sm menu-toggle" type="button" aria-controls="menu" aria-expanded="false"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class="visually-hidden">Menu</span></button>
+</div></header>
+<main id="main" tabindex="-1">
+<section class="shop-hero"><div class="wrap">
+<span class="eyebrow">Aadhi Marketplace</span>
+<h1>Agents and solutions, ready to deploy.</h1>
+<p class="lead">Discover Aadhi-managed agents, tools and solution packs. Install live packages into your workspace in one click, or request early access to previews.</p>
+</div></section>
+<div class="wrap shop-layout">
+<nav class="cats" id="cats" aria-label="Categories"></nav>
+<section aria-labelledby="results-title">
+<h2 id="results-title" class="visually-hidden">Packages</h2>
+<div class="shop-tools">
+<label class="visually-hidden" for="q">Search the marketplace</label><input id="q" type="search" placeholder="Search agents, tools and solutions" autocomplete="off">
+<label class="visually-hidden" for="status">Availability</label><select id="status"><option value="">All availability</option><option value="available">Live now</option><option value="preview">Preview</option></select>
+</div>
+<p id="count" class="note flat" role="status" aria-live="polite"></p>
+<div class="pkgs" id="pkgs"><p class="empty">Loading the catalogue…</p></div>
 </section>
+</div>
+<dialog id="detail" aria-labelledby="d-title">
+<div class="dlg-head"><div><span id="d-tag" class="tag"></span><h2 id="d-title"></h2></div><button class="close" type="button" data-close aria-label="Close">×</button></div>
+<div class="dlg-body">
+<p id="d-summary" class="lead"></p>
+<div><h3>What's included</h3><ul class="checks" id="d-features"></ul></div>
+<dl><dt>Publisher</dt><dd>Aadhi</dd><dt>Type</dt><dd id="d-kind"></dd><dt>Category</dt><dd id="d-cat"></dd><dt>Version</dt><dd id="d-ver"></dd><dt>Requirements</dt><dd id="d-req"></dd><dt>Support</dt><dd id="d-sup"></dd></dl>
+<div id="d-actions" class="hero-cta"></div>
+<form class="form" id="access-form" hidden novalidate>
+<h3>Request early access</h3>
+<div class="row"><label>Full name<input name="name" autocomplete="name" required maxlength="120"></label><label>Work email<input name="email" type="email" autocomplete="email" required maxlength="254"></label></div>
+<label>Organisation<input name="company" autocomplete="organization" required maxlength="160"></label>
+<label>How would you use it? <span class="opt">(optional)</span><textarea name="message" maxlength="2000"></textarea></label>
+<label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+<div><button class="btn btn-gold" type="submit">Request access</button></div>
+<p class="form-msg" role="status" aria-live="polite"></p>
+</form>
+</div>
+</dialog>
+<template id="icons"><i data-icon="erp"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V9l8-5 8 5v11M9 20v-6h6v6M4 12h16"/></svg></i><i data-icon="code"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/></svg></i><i data-icon="browser"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3zM3 9h18M7 7h.01M10 7h.01M9 14h6"/></svg></i><i data-icon="flow"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h5v4H5zM14 14h5v4h-5zM7.5 10v3a1 1 0 0 0 1 1H14"/></svg></i><i data-icon="crm"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6M18 14l2 2-4 4h-2v-2z"/></svg></i><i data-icon="cart"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2l2 11h11l2-8H6M9 20h.01M17 20h.01"/></svg></i><i data-icon="edu"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-5 9 5-9 5zM7 11v5c3 2 7 2 10 0v-5"/></svg></i><i data-icon="health"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg></i><i data-icon="iot"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg></i><i data-icon="drone"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12h6M12 9v6M5 5h4M15 5h4M5 19h4M15 19h4M7 5v2l3 3M17 5v2l-3 3M7 19v-2l3-3M17 19v-2l-3-3"/></svg></i><i data-icon="check"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4 10-10"/></svg></i><i data-icon="arrow"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></i><i data-icon="shop"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16l-1.5 12h-13zM9 7a3 3 0 0 1 6 0"/></svg></i></template>
 </main>
+<footer><div class="wrap">
+<div class="foot">
+<div><a class="logo" href="https://aadhi.io/"><img src="/public/aadhi-mark-96.png" width="32" height="32" alt="">Aadhi</a><p>One Agent. Everything Connected.<br>The enterprise agentic AI platform to build, automate and run your business.</p></div>
+<div><h4>Platform</h4><ul><li><a href="https://aadhi.online/workspace">Workspace</a></li><li><a href="https://aadhi.online/erp">ERP Agent</a></li><li><a href="https://aadhi.online/builder">App Builder</a></li><li><a href="https://aadhi.online/control-tower">Control Tower</a></li></ul></div>
+<div><h4>Marketplace</h4><ul><li><a href="https://aadhi.shop">All solutions</a></li><li><a href="https://aadhi.shop/#cat=ERP">ERP</a></li><li><a href="https://aadhi.shop/#cat=Website">Website</a></li><li><a href="https://aadhi.shop/#cat=Productivity">Productivity</a></li></ul></div>
+<div><h4>Company</h4><ul><li><a href="https://aadhi.io/#demo">Request a demo</a></li><li><a href="https://aadhi.io/#pricing">Pricing</a></li></ul></div><div><h4>Legal</h4><ul><li><a href="https://aadhi.io/privacy">Privacy policy</a></li><li><a href="https://aadhi.io/data-policy">Data policy</a></li><li><a href="https://aadhi.io/terms">Terms of service</a></li><li><a href="https://aadhi.io/refunds">Refunds &amp; cancellation</a></li></ul></div>
+</div>
+<div class="legal"><span>© 2026 Aadhi. All rights reserved.</span><span class="site-domains"><a href="https://aadhi.io/">aadhi.io · company</a><a href="https://aadhi.online/workspace">aadhi.online · workspace</a><a href="https://aadhi.shop/">aadhi.shop · marketplace</a></span></div>
+</div></footer>
 </body>
 </html>
