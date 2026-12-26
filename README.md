@@ -30,6 +30,7 @@ By topic:
 - [Platform overview](docs/platform-overview.md): surfaces, workspace map, governance, flagship agents, APIs
 - [How agents and App Builder do the work](docs/agents-and-app-builder.md): live data, email, connected systems, the build engine
 - [AI routing and Aadhi Universe](docs/ai-routing.md): modes, providers, the OpenAI-compatible API
+- [Social Media Agent](docs/social-media-agent.md): posts for Facebook, Instagram and YouTube, setup at Meta and Google
 - [Video Maker](docs/video-maker.md): videos from a concept, how they are made and extended
 - [Outside agents: n8n, Hermes Agent and others](docs/external-agents.md)
 - [Ready-made helpers: Hermes, OpenClaw and n8n run by Aadhi](docs/ready-helpers.md)

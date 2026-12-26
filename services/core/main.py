@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat, helpers, support, followups, app_agent, orchestration
 from .ai_providers import ProviderError
-from . import videos
+from . import videos, social
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -44,6 +44,7 @@ async def lifespan(app):
     billing.initialize()
     support.initialize()
     videos.initialize()
+    social.initialize()
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
@@ -1160,7 +1161,7 @@ class ApprovalDecision(BaseModel):
 
 @app.post("/api/tenants/{tenant_id}/approvals/{kind}/{item_id}")
 def decide_approval(tenant_id: str, kind: str, item_id: str, body: ApprovalDecision, uid=Depends(current_user)):
-    if kind not in ("plan", "agent_run", "action"):
+    if kind not in ("plan", "agent_run", "action", "social"):
         raise HTTPException(404, "Unknown approval type")
     return _views_call(platform_views.decide, uid, tenant_id, kind, item_id, body.approve, body.always)
 
@@ -1935,6 +1936,113 @@ def video_delete(tenant_id:str,video_id:str,uid=Depends(current_user)):
     connector_call(videos.delete,uid,tenant_id,video_id)
     return Response(status_code=204)
 
+class SocialSource(BaseModel):
+    connector_id: str = Field(max_length=80)
+    tool: str = Field(max_length=128)
+
+class SocialRequest(BaseModel):
+    brief: str = Field(min_length=3,max_length=3000)
+    networks: list[Literal["facebook","instagram","youtube"]] = Field(min_length=1,max_length=3)
+    use: list[SocialSource] = Field(default=[],max_length=5)
+    tz_offset_minutes: int = Field(default=330,ge=-720,le=840)
+
+class SocialEdit(BaseModel):
+    title: str | None = Field(default=None,max_length=200)
+    text: str | None = Field(default=None,max_length=10000)
+    privacy: Literal["public","unlisted","private"] | None = None
+    kids: bool | None = None
+    shape: Literal["wide","tall"] | None = None
+    publish_at: int | None = None
+    account_id: str | None = Field(default=None,max_length=80)
+    picture: dict[str,Any] | None = None
+    media: Literal["drawn","own","none"] | None = None
+    media_id: str | None = Field(default=None,max_length=80)
+
+class SocialDecision(BaseModel):
+    action: Literal["approve","take_back","discard","was_posted","not_posted"]
+    version: int | None = None
+
+class SocialCode(BaseModel):
+    state: str = Field(min_length=20,max_length=200)
+    code: str = Field(min_length=5,max_length=4000)
+
+class SocialLogin(BaseModel):
+    provider: Literal["meta","google"] = "meta"
+
+class SocialPages(BaseModel):
+    state: str = Field(min_length=20,max_length=200)
+    pages: list[str] = Field(min_length=1,max_length=50)
+
+@app.get("/api/tenants/{tenant_id}/social")
+def social_overview(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(social.overview,uid,tenant_id)
+
+@app.get("/api/tenants/{tenant_id}/social/sources")
+def social_sources(tenant_id:str,uid=Depends(current_user)):
+    return connector_call(social.sources,uid,tenant_id)
+
+@app.post("/api/tenants/{tenant_id}/social/login")
+def social_login(tenant_id:str,body:SocialLogin,uid=Depends(current_user)):
+    return connector_call(social.start_login,uid,tenant_id,body.provider)
+
+@app.post("/api/tenants/{tenant_id}/social/login/finish")
+def social_login_finish(tenant_id:str,body:SocialCode,uid=Depends(current_user)):
+    return connector_call(social.finish_login,uid,tenant_id,body.state,body.code)
+
+@app.post("/api/tenants/{tenant_id}/social/login/choose")
+def social_login_choose(tenant_id:str,body:SocialPages,uid=Depends(current_user)):
+    return connector_call(social.choose_accounts,uid,tenant_id,body.state,body.pages)
+
+@app.delete("/api/tenants/{tenant_id}/social/accounts/{account_id}")
+def social_disconnect(tenant_id:str,account_id:str,uid=Depends(current_user)):
+    return connector_call(social.disconnect,uid,tenant_id,account_id)
+
+@app.post("/api/tenants/{tenant_id}/social/requests",status_code=202)
+def social_create(tenant_id:str,body:SocialRequest,uid=Depends(current_user)):
+    return connector_call(social.create,uid,tenant_id,body.brief,body.networks,[u.model_dump() for u in body.use],body.tz_offset_minutes)
+
+@app.get("/api/tenants/{tenant_id}/social/requests/{request_id}")
+def social_request(tenant_id:str,request_id:str,uid=Depends(current_user)):
+    return connector_call(social.get,uid,tenant_id,request_id)
+
+@app.post("/api/tenants/{tenant_id}/social/requests/{request_id}/rewrite",status_code=202)
+def social_rewrite(tenant_id:str,request_id:str,body:VideoRewrite,uid=Depends(current_user)):
+    return connector_call(social.rewrite,uid,tenant_id,request_id,body.change)
+
+@app.delete("/api/tenants/{tenant_id}/social/requests/{request_id}",status_code=204)
+def social_delete(tenant_id:str,request_id:str,uid=Depends(current_user)):
+    connector_call(social.delete,uid,tenant_id,request_id)
+    return Response(status_code=204)
+
+@app.patch("/api/tenants/{tenant_id}/social/posts/{post_id}")
+def social_edit(tenant_id:str,post_id:str,body:SocialEdit,uid=Depends(current_user)):
+    return connector_call(social.edit,uid,tenant_id,post_id,body.model_dump(exclude_unset=True))
+
+@app.post("/api/tenants/{tenant_id}/social/posts/{post_id}/decision")
+def social_decide(tenant_id:str,post_id:str,body:SocialDecision,uid=Depends(current_user)):
+    return connector_call(social.decide,uid,tenant_id,post_id,body.action,body.version)
+
+@app.post("/api/tenants/{tenant_id}/social/media",status_code=201)
+async def social_media_add(tenant_id:str,request:Request,uid=Depends(current_user)):
+    data=bytearray()
+    async for part in request.stream():
+        data+=part
+        if len(data)>social.MAX_VIDEO:
+            raise HTTPException(422,"A picture can have up to 8 MB, and a video up to 40 MB")
+    return await run_in_threadpool(connector_call,social.add_media,uid,tenant_id,bytes(data))
+
+@app.get("/api/tenants/{tenant_id}/social/media/{media_id}")
+def social_media_get(tenant_id:str,media_id:str,uid=Depends(current_user)):
+    data,kind=connector_call(social.media,uid,tenant_id,media_id)
+    return Response(data,media_type=kind)
+
+@app.api_route("/social-media/{name}",methods=["GET","HEAD"],include_in_schema=False)
+def social_media_public(name:str):
+    """Facebook and Instagram fetch the picture of a post from here while it is going out."""
+    data,kind=connector_call(social.public_media,name.rpartition(".")[0])
+    return Response(data,media_type=kind,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
+
+@app.get("/social",include_in_schema=False)
 @app.get("/videos",include_in_schema=False)
 @app.get("/actions",include_in_schema=False)
 @app.get("/dashboard",include_in_schema=False)

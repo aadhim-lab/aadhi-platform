@@ -118,6 +118,18 @@ marked 🔒 are secrets.
 | `AADHI_CONNECTOR_CA_BUNDLE` | unset | Extra CA bundle for connector TLS |
 | `AADHI_CONNECTOR_ALLOW_PRIVATE` | unset | `1` allows private addresses and plain HTTP. Use it only for development and tests. |
 
+## Social media
+
+Setup and reviews: [Social Media Agent](social-media-agent.md#turning-it-on). The redirect address is `AADHI_PUBLIC_URL` + `/social`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AADHI_META_APP_ID`, `AADHI_META_APP_SECRET` 🔒 | unset | Meta app. Both are needed to connect Facebook and Instagram. |
+| `AADHI_META_CONFIG_ID` | unset | Configuration of Facebook Login for Business, if the app uses it |
+| `AADHI_META_API_VERSION` | see `meta_api.py` | Graph API version |
+| `AADHI_GOOGLE_CLIENT_ID`, `AADHI_GOOGLE_CLIENT_SECRET` 🔒 | unset | Google OAuth client. Both are needed to connect YouTube. |
+| `AADHI_META_GRAPH_URL`, `AADHI_GOOGLE_API_URL` | unset | Only for tests |
+
 ## Outside agents (vps2)
 
 `/etc/aadhi/agents.env` (`root:aadhi-agent`, mode 640) holds `AADHI_TOKEN` 🔒,

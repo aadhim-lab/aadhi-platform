@@ -36,7 +36,7 @@ export async function prepare(board, W, H) {
     if (ready.has(i)) return ready.get(i);
     const scene = scenes[i], where = scene.kind === 'words' || scene.kind === 'change' ? 'shapes' : scene.place;
     const turned = scene.kind === 'story' && i % 2 === 0, look = place(where, scene.time, board.look, W, H, seed + i * 17, turned), start = look.wall ? 0 : i * W * .23, speed = W * 1.9;
-    const s = {W, H, unit, scene, length: scene.length, seed: seed + i, place: look, colors: look.colors, ...areas(W, H, turned),
+    const s = {W, H, unit, scene, length: scene.length, seed: seed + i, place: look, colors: look.colors, ...areas(W, H, turned, look.name),
       scroll: t => {
         if (scene.kind !== 'journey') return start + t * unit * 2.2;
         const q = t / scene.length, u = clamp(q - .72, 0, .22);

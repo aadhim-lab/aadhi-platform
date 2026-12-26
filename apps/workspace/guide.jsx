@@ -34,6 +34,9 @@ export const GUIDES = {
   '/videos': {title: 'Video Maker', what: 'Describe an idea in your own words, and Aadhi makes an animated video with music.',
     steps: ['Write your idea, or start from an example.', 'Choose the shape and the length, and press “Make my video”.', 'Watch it. Ask for changes in your own words, or edit the text of a scene.', 'Download it, and share it where you like.'],
     example: 'A video for my bakery: fresh bread every morning, cakes to order, come and visit us', tip: 'You can write in any language. Prices and other figures appear only when you wrote them yourself.'},
+  '/social': {title: 'Social Media Agent', what: 'Say what you want to post. The agent writes it for Facebook, Instagram and YouTube, makes the picture or the video, and posts it after your yes.',
+    steps: ['Connect your Facebook Page once. An Instagram professional account that is linked to it comes along. For YouTube, sign in to Google and choose your channel.', 'Say what you want to post, and when. Press “Write my posts”.', 'Check the text and the picture or video. Change them yourself, or say what should be different.', 'Approve. The post goes out now or at the time you chose.'],
+    example: 'Post our Diwali offer, 20% off all sweets until Sunday, every evening at 6 this week', tip: 'Tick a list from a connected system, such as your products, and the agent writes from it. Lists about customers and payments are never offered.'},
   '/applications': {title: 'My apps', what: 'The apps you have built.',
     steps: ['Open an app to change it or publish it.', 'Copy one to start a new one from it.', 'Download its code if you want to run it yourself.']},
   '/integrations': {title: 'Connect your systems', what: 'Let agents work with the software you already use.',
@@ -65,7 +68,7 @@ const FIRST = [['Look around safely', 'Run a demo agent on real public data. Not
   ['Make it repeat', 'Build an agent that does it every day or week without being asked.', '/agent-builder', 'Build an agent']];
 
 const WANTS = [['Add records to my ERP, CRM or portal', '/actions'], ['Add many records from Excel or Google Sheets', '/actions'], ['Reach a goal that needs several steps', '/orchestration'],
-  ['Have something done every day', '/agent-builder'], ['Write, research or forecast something', '/tasks'], ['Build an app or a website', '/builder'], ['Make a video from an idea', '/videos'], ['See what waits for my yes', '/control-tower'],
+  ['Have something done every day', '/agent-builder'], ['Write, research or forecast something', '/tasks'], ['Build an app or a website', '/builder'], ['Make a video from an idea', '/videos'], ['Post on Facebook, Instagram or YouTube', '/social'], ['See what waits for my yes', '/control-tower'],
   ['See what went wrong', '/runs'], ['Connect another system', '/integrations'], ['Invite a colleague', '/settings']];
 
 const QUESTIONS = [
@@ -79,6 +82,7 @@ const QUESTIONS = [
 ];
 
 const NEWS = [
+  ['Social Media Agent', 'Say what you want to post. The agent writes it for Facebook, Instagram and YouTube, and posts it after your approval.', '/social'],
   ['A guide on every page', 'Press Guide at the top of any page to see how that page works.', ''],
   ['Video Maker', 'Describe an idea, and get an animated video with music to download and share.', '/videos'],
   ['Orchestration', 'Say one goal, and a team of agents works on it step by step.', '/orchestration'],
@@ -86,7 +90,7 @@ const NEWS = [
   ['Demo agents', 'Seven agents on real public data, to try without any setup.', '/demo-agents'],
   ['Missing details are asked for', 'Say “add 20 books”, and Aadhi asks for the details: type them in, use a list, or let it make up examples.', '/actions'],
 ];
-const NEWS_KEY = 'aadhi-guide-seen', NEWS_DATE = '2026-12-25';
+const NEWS_KEY = 'aadhi-guide-seen', NEWS_DATE = '2026-12-26';
 const seen = () => { try { return localStorage.getItem(NEWS_KEY) === NEWS_DATE; } catch { return true; } };
 const markSeen = () => { try { localStorage.setItem(NEWS_KEY, NEWS_DATE); } catch { /* private window */ } };
 

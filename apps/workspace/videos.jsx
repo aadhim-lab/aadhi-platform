@@ -16,7 +16,7 @@ const RATIO = {wide: 16 / 9, tall: 9 / 16, square: 1};
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 let engine; // the studio is a separate file, fetched the first time someone opens this page
-const studio = () => engine || (engine = new Promise((done, fail) => {
+export const studio = () => engine || (engine = new Promise((done, fail) => {
   const script = document.createElement('script');
   script.src = '/workspace-video.js';
   script.onload = () => done(window.aadhiVideo);
@@ -52,7 +52,7 @@ function NewVideo({tenant, onCreated}) {
 }
 
 /** Plays the storyboard on a canvas, with its music. */
-function Player({board, shape, seek}) {
+export function Player({board, shape, seek}) {
   const box = useRef(null), el = useRef(null), film = useRef(null), sound = useRef({}), at = useRef(0), frame = useRef(0);
   const [state, setState] = useState('loading'); // loading, ready, playing
   const [error, setError] = useState('');

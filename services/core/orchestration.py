@@ -5,6 +5,7 @@ A step is done by one of:
 - a connected application (`tool:<connector>:<tool>`): lists are read, new records and emails are prepared
   through agent_actions, with its checks, approvals and lasting permissions;
 - an agent the organization built (`agent:<id>`);
+- the Social Media Agent (`social:posts`), which writes posts and publishes them after a yes;
 - one of Aadhi's own experts (`expert:<id>`), which writes: analysis, a report, a message, a plan;
 - an outside agent or workflow the organization connected: n8n, Hermes, OpenClaw or any MCP tool (`tool:` too);
 - the person (`ask`), when only they know the answer.
@@ -21,7 +22,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from . import agent_actions, agent_builder, ai_plans, connectors, notifications, scheduling
+from . import agent_actions, agent_builder, ai_plans, connectors, notifications, scheduling, social
 from .connector_catalogue import BY_ID, OUTSIDE
 from .identity import require_membership
 from .storage import connection
@@ -95,6 +96,8 @@ def options(uid, tenant):
     for a in agent_builder.list_agents(uid, tenant):
         if a["status"] == "active":
             found.append({"ref": "agent:" + a["id"], "kind": "agent", "group": "Agents you built", "name": a["name"], "access": "work", "enabled": True, "about": _short(a["purpose"], 160)})
+    found.append({"ref": "social:posts", "kind": "agent", "group": "Aadhi agents", "name": "Social Media Agent", "access": "work", "enabled": True,
+                  "about": "writes posts for Facebook and Instagram and makes videos for YouTube, asks the person to approve them, and publishes them now or at a set time. It can use what earlier steps found."})
     from .runtime import NOT_A_STEP, _catalogue
     for aid, a in _catalogue().items():
         if aid not in NOT_A_STEP:
@@ -295,6 +298,9 @@ def _run_step(mission, step, steps):
         elif kind == "agent":
             run = agent_builder.start_run(uid, tenant, target, trigger="orchestration", channel="workspace", background=True)
             _set_step(sid, "running", ref="run:" + run["id"], lease=_now() + LEASE_MS)
+        elif kind == "social":
+            made = social.create(uid, tenant, _short(step["instruction"], 3000), context=_said(mission) + "\n\n" + context, background=False)
+            _set_step(sid, "running", ref="social:" + made["id"], lease=_now() + LEASE_MS)
         elif kind == "tool":
             option = next((o for o in options(uid, tenant) if o["ref"] == step["uses"]), None)
             if option is None:
@@ -478,6 +484,14 @@ def _follow(mission, step):
                 _set_step(sid, "failed", expect=both, need=None, error="You said no to this.")
             elif run["status"] in ("failed", "cancelled"):
                 _set_step(sid, "failed", expect=both, need=None, error=_short(run["summary"], 500))
+        elif kind == "social":
+            state, text = social.progress(uid, tenant, ref)
+            if state == "settled":
+                _set_step(sid, "done", expect=both, need=None, result=_short(text, 20000))
+            elif state == "waiting" and step["status"] == "running":
+                _set_step(sid, "needs_you", need=json.dumps({"kind": "run", "text": text, "link": "/social?request=" + ref}))
+            elif state in ("failed", "refused"):
+                _set_step(sid, "failed", expect=both, need=None, error=_short(text, 500))
     except LookupError:
         _set_step(sid, "failed", expect=both, need=None, error="The work of this step was removed.")
 

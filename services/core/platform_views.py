@@ -4,7 +4,7 @@ App Builder, built agents and agents acting in connected systems)."""
 import json
 import time
 
-from . import agent_actions, agent_builder, plans
+from . import agent_actions, agent_builder, plans, social
 from .identity import require_membership
 from .storage import connection
 
@@ -103,6 +103,18 @@ def activity(uid, tenant, names, limit=60):
                       "status": status, "started_at": action["created_at"], "finished_at": action["finished_at"],
                       "error": action["error"] or action["note"], "steps": steps, "posted": action["posted"], "total": action["total"],
                       "detail_url": f"/api/tenants/{tenant}/agent-actions/{action['id']}", "link": "/actions?open=" + action["id"]})
+    for request in social.overview(uid, tenant)["requests"]:
+        posts = [p for p in request["posts"] if p["status"] != "cancelled"]
+        states = {p["status"] for p in posts}
+        status = "running" if request["status"] == "writing" else "failed" if request["status"] == "failed" or states & {"failed", "check"} else "needs_approval" if "draft" in states \
+            else "queued" if states & {"approved", "publishing"} else "succeeded" if posts else "cancelled"
+        step = {"draft": "waiting", "approved": "waiting", "publishing": "running", "published": "done", "failed": "failed", "check": "failed"}
+        items.append({"kind": "social", "id": request["id"], "title": request["title"], "source": " and ".join(social.NAMES[n] for n in request["networks"]), "agent": "Social Media Agent", "status": status,
+                      "started_at": request["created_at"], "finished_at": max([p["published_at"] or 0 for p in posts], default=0) or None,
+                      "error": next((p["error"] for p in posts if p["error"]), None),
+                      "steps": [{"label": "Write the posts", "state": "running" if status == "running" else "done"}] +
+                               [{"label": social.NAMES[p["network"]], "state": step[p["status"]], "message": p["error"]} for p in posts],
+                      "detail_url": f"/api/tenants/{tenant}/social/requests/{request['id']}", "link": "/social?request=" + request["id"]})
     items.sort(key=lambda i: i["started_at"] or 0, reverse=True)
     counts = {}
     for item in items:
@@ -142,6 +154,10 @@ def approvals(uid, tenant, names):
                                     else f"Post {action['total']} records to {action['connector_name']}"), "records": action["records"][:10], "total": action["total"], "can_always_allow": action["can_always_allow"],
                         "invented": action["invented"], "place": action["connector_name"], "work": action["tool_title"],
                         "link": "/actions?open=" + action["id"]})
+    for request in social.waiting(uid, tenant):
+        drafts = [p for p in request["posts"] if p["status"] in social.EDITABLE]
+        pending.append({"kind": "social", "id": request["id"], "title": request["title"], "agent": "Social Media Agent", "source": " and ".join(social.NAMES[n] for n in request["networks"]), "created_at": request["created_at"],
+                        "summary": f"{len(drafts)} post{'s' if len(drafts) != 1 else ''} to check", "link": "/social?request=" + request["id"], "open_to_decide": True})
     return {"items": pending, "can_decide": role in ("owner", "admin")}
 
 
@@ -171,4 +187,11 @@ def decide(uid, tenant, kind, item_id, approve, always=False):
         return agent_builder.decide(uid, tenant, item_id, ids if approve else [], reject=not approve)
     if kind == "action":
         return agent_actions.decide(uid, tenant, item_id, approve, always)
+    if kind == "social":
+        if approve:
+            raise ValueError("Open the posts to see their text and pictures, and approve them there")
+        for post in social.get(uid, tenant, item_id)["posts"]:
+            if post["status"] in social.EDITABLE:
+                social.decide(uid, tenant, post["id"], "discard")
+        return social.get(uid, tenant, item_id)
     raise ValueError("Unknown approval type")
