@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {api, Empty, toMs, useRoute, useSession, useTenantData, when, workTitle} from './ui.jsx';
 
-const KIND = {plan: 'Plan', agent_run: 'Your agent', action: 'Connected system'};
+const KIND = {plan: 'Plan', agent_run: 'Your agent', action: 'Connected system', social: 'Posts'};
 
 /** One approval inbox for every agent: plans, built-agent runs and actions in connected systems. */
 export function ApprovalsInbox({limit, compact, active = true, onChange}) {
@@ -51,11 +51,11 @@ export function ApprovalsInbox({limit, compact, active = true, onChange}) {
             <span>From now on, do “{item.work}” in {item.place} without asking me</span></label>}
         </div>
         <div className="ax-approval-actions">
-          {canDecide ? <>
+          {item.open_to_decide ? null : canDecide ? <>
             <button type="button" className="ax-primary" disabled={Boolean(busy)} onClick={() => decide(item, true)}>{busy === item.kind + item.id ? 'Working…' : item.runs_on_approval ? 'Approve and run' : 'Approve'}</button>
             <button type="button" disabled={Boolean(busy)} onClick={() => decide(item, false)}>Reject</button>
           </> : <span className="erp-muted">Owner or admin approves</span>}
-          <a href={item.link} data-page className="ax-link">Open</a>
+          <a href={item.link} data-page className={item.open_to_decide ? 'ax-button' : 'ax-link'}>{item.open_to_decide ? 'Check the posts' : 'Open'}</a>
         </div>
       </li>)}
     </ul>

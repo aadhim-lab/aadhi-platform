@@ -5,6 +5,12 @@ vps1. Newest first. Each entry links its pull request.
 
 ## 26 December 2026
 
+**Social Media Agent** (`/social`)
+- Say what to post, and Aadhi writes it for Facebook, Instagram and YouTube, with a picture or a video. Check it, change it, approve it, and it goes out at once or at the chosen time. Nothing is posted without an approval. It can use a list from a connected system, and take part in Orchestration.
+- Connecting accounts needs an app at Meta and one at Google. Until then, people can copy the text and save the picture. See [Social Media Agent](social-media-agent.md).
+- In square pictures and videos of a shop, the headline is below the awning.
+- nginx accepts uploads up to 45 MB (was 25 MB), for videos.
+
 **Sign up and sign in without getting stuck**
 - A new workspace starts at once. The confirmation email is sent in the background and must be answered within 72 hours, so a mail problem no longer locks anyone out. Inviting people, publishing and mail in the organization's name still need a confirmed address. See [accounts and billing](accounts-and-billing.md).
 - **Sign in** and **Sign up free** are in the header, one form shows at a time, and `/login`, `/signin`, `/signup` and `/register` work. The company name is optional.

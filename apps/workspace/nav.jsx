@@ -15,6 +15,7 @@ export const iconPaths = {
   "shop": "M4 7h16l-1.5 12h-13zM9 7a3 3 0 0 1 6 0",
   "agent": "M6 7h12v12H6zM12 4v3M9 12h.01M15 12h.01M9 16h6M3 11v4M21 11v4",
   "plug": "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
+  "post": "M4 10v4h3l9 4V6l-9 4zM19 9.5a4 4 0 010 5M8 14l1.5 5",
   "video": "M3 6h12v12H3zM15 10.5l6-3.5v10l-6-3.5",
   "menu": "M4 7h16M4 12h16M4 17h16",
   "close": "M6 6l12 12M18 6L6 18",
@@ -43,6 +44,7 @@ export const navigationGroups = [
   ['Work', [
     ['/actions', 'Give an agent work', 'spark', '/actions', true],
     ['/orchestration', 'Orchestration', 'flow', '/orchestration', true],
+    ['/social', 'Social Media Agent', 'post', '/social', true],
     ['/control-tower', 'Approvals', 'check', '/workspace', true],
     ['/runs', 'Activity', 'runs', '/runs', true],
   ]],

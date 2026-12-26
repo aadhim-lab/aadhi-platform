@@ -5,7 +5,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from services.core import agent_actions, connector_http, connectors, orchestration, storage, webapp_connector
+from services.core import agent_actions, connector_http, connectors, orchestration, social, storage, webapp_connector
 from tests.test_agent_work import FakeApp, WorkTests
 
 
@@ -110,6 +110,27 @@ class GoalTests(WorkTests):
         with patch.object(orchestration, "_model", model):
             asked = self.go(self.give("Order more of the book we have least of"))
         self.assertEqual(asked["steps"][1]["need"], {"kind": "answer", "text": "How many copies of Dune should we order?"})
+
+    def test_the_social_media_agent_writes_from_what_was_found_and_waits_for_a_yes(self):
+        FakeApp.books = [("Dune", "Herbert")]
+        self.brain.plan = [{"title": "Read", "use": "City Library: Books", "instruction": "List books"},
+                           {"title": "Post", "use": "Social Media Agent", "instruction": "Post about one of our books on Facebook"}]
+        asked = []
+
+        def write(messages):
+            asked.append(messages[1]["content"])
+            return {"title": "A book", "posts": [{"when": "now", "facebook": "Read Dune this week.", "picture": {"line": "Read Dune", "things": ["open-book"]}}]}
+        with patch.object(social, "_ask", write):
+            waiting = self.go(self.give("Post about one of our books on Facebook"))
+        step = waiting["steps"][1]
+        self.assertEqual((waiting["status"], step["need"]["kind"]), ("needs_you", "run"), waiting)
+        self.assertIn("Dune", asked[0])
+        request = self.call("GET", "/social")["requests"][0]
+        self.assertEqual((step["need"]["link"], [p["network"] for p in request["posts"]]), ("/social?request=" + request["id"], ["facebook"]))
+        with storage.connection() as db:
+            db.execute("UPDATE social_posts SET status='approved',publish_at=1")
+        done = self.go(waiting, until=("done",))
+        self.assertIn("Read Dune this week.", done["steps"][1]["result"])
 
     def test_only_the_person_can_ask_for_made_up_records(self):
         self.brain.plan = [{"title": "Add", "use": "City Library: Add Book", "instruction": "Generate 5 sample example books"}]

@@ -4,13 +4,13 @@ import {TAU, clamp, drawText, ease, fade, glow, hasPicture, lerp, light, mix, pa
 // `s` holds the frame size, the place, the pictures and where lettering and figures may go.
 
 /** Lettering goes on top, figures below it; a wide video puts them side by side. */
-export function areas(W, H, turned) {
+export function areas(W, H, turned, place) {
   if (W > H * 1.2) {
     const text = {x: W * (turned ? .5 : .07), y: H * .12, w: W * .43, h: H * .46};
     return {wide: true, text, figure: {x: W * (turned ? .05 : .5), w: W * .45, y: H * .1, h: H * .74}};
   }
-  const tall = H > W * 1.2;
-  return {wide: false, tall, text: {x: W * .08, y: H * (tall ? .1 : .07), w: W * .84, h: H * (tall ? .24 : .28)}, figure: {x: W * .06, w: W * .88, y: H * (tall ? .37 : .37), h: H * (tall ? .47 : .47)}};
+  const tall = H > W * 1.2, top = tall ? .1 : place === 'shop' ? .12 : .07; // below the awning of a shop
+  return {wide: false, tall, text: {x: W * .08, y: H * top, w: W * .84, h: H * (tall ? .24 : .35 - top)}, figure: {x: W * .06, w: W * .88, y: H * (tall ? .37 : .37), h: H * (tall ? .47 : .47)}};
 }
 
 function heading(c, s, t, {from = .3, box = s.text, align = s.wide ? 'left' : 'center', max = s.unit * (s.wide ? 13.5 : 11.5), line = s.scene.line, sub = s.scene.words} = {}) {

@@ -29,8 +29,9 @@ async function apiResponse(path,method='GET',body){
  const requestToken=token;
  const headers={};
  if(token)headers.Authorization='Bearer '+token;
- if(body!==undefined)headers['Content-Type']='application/json';
- const r=await fetch('/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'})
+ const file=body instanceof Blob;
+ if(body!==undefined)headers['Content-Type']=file?body.type||'application/octet-stream':'application/json';
+ const r=await fetch('/api/'+path,{method,headers,body:body===undefined||file?body:JSON.stringify(body),cache:'no-store'})
   .catch(()=>{throw Error('Aadhi could not be reached. Check your internet connection and try again.');});
  if([400,402,403,404,409,422,429,502].includes(r.status)){
   const error=await r.json().catch(()=>null);

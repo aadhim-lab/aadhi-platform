@@ -9,4 +9,4 @@ proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection $aadhi_connection_upgrade;
 proxy_read_timeout 330s;
 proxy_send_timeout 330s;
-client_max_body_size 25m;  # AI file uploads: 15 MB files arrive base64-encoded (~20 MB)
+client_max_body_size 45m;  # Social Media Agent: videos up to 40 MB; AI files: 15 MB arrive base64-encoded (~20 MB)

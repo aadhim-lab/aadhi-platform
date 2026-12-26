@@ -2,7 +2,7 @@ import os
 import time
 import logging
 import threading
-from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing, support, followups, app_agent, orchestration
+from . import storage, plans, runtime, scheduling, erp_agent, agent_builder, agent_actions, notifications, artifacts, mailer, accounts, billing, support, followups, app_agent, orchestration, social
 
 def keep_model_warm():
     """Reload the Aadhi-hosted model if Ollama dropped it (restart, memory pressure), every few minutes,
@@ -36,6 +36,16 @@ def orchestrate():
             busy = 0
         time.sleep(0.5 if busy else 2)
 
+def publish_posts():
+    """Posts go out at their time, also while a long task or build is running."""
+    while True:
+        try:
+            busy = social.tick()
+        except Exception:
+            logging.exception("Publishing posts failed")
+            busy = 0
+        time.sleep(1 if busy else 5)
+
 def main():
     logging.basicConfig(level=logging.INFO)
     storage.initialize()
@@ -56,9 +66,11 @@ def main():
     followups.initialize()
     app_agent.initialize()
     orchestration.initialize()
+    social.initialize()
     if os.environ.get("AADHI_OLLAMA_WARM_SECONDS") != "0":
         threading.Thread(target=keep_model_warm, name="model-warmup", daemon=True).start()
     threading.Thread(target=orchestrate, name="orchestration", daemon=True).start()
+    threading.Thread(target=publish_posts, name="social-posts", daemon=True).start()
     next_sweep = 0
     while True:
         try:

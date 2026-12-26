@@ -1759,6 +1759,18 @@ body[data-opening] main>:not(#session-opening){display:none!important}
 #session-opening .erp-spinner{display:inline-block;vertical-align:-4px;margin-right:6px}
 body[data-opening] #workspace-sidebar nav{visibility:hidden}
 
+/* Social Media Agent */
+.sm-chips,.sm-posts,.sm-rows{list-style:none;margin:0;padding:0}
+.sm-chips{display:flex;flex-wrap:wrap;gap:10px}.sm-chips li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);overflow-wrap:anywhere}
+.sm-accounts p{margin:0}.sm-pages{border:0;margin:0;padding:0;display:grid;gap:12px;min-width:0}.sm-pages legend{font-weight:700;padding:0;margin-bottom:10px}
+.sm-lists,.sm-change{display:grid;gap:12px}.sm-lists p{margin:0}.sm-change button{justify-self:start}
+.sm-posts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;align-items:start}
+.sm-post{display:grid;gap:12px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--bg)}.sm-post p{margin:0}.sm-post input,.sm-post select,.sm-post textarea{background:var(--panel)}
+.sm-head{justify-content:space-between}.sm-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.sm-picture{display:grid;place-items:center;min-height:180px;border-radius:12px;overflow:hidden;background:#0b1020;color:#e2e8f0}.sm-picture img{display:block;width:100%;height:auto}.sm-none{padding:20px;text-align:center;border:1px dashed var(--line);border-radius:12px}
+.sm-rows{display:grid;gap:10px}.sm-row{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;width:100%;height:auto;text-align:left;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);font-weight:400}
+.sm-row>span:first-child{display:grid;gap:4px;min-width:0;flex:1 1 220px}.sm-row strong{overflow-wrap:anywhere}.sm-row small{color:var(--muted)}.sm-tags{display:flex;flex-wrap:wrap;gap:6px}.sm-delete{justify-self:start}
+
 /* One sign-in card in the middle of the page, and sign-in buttons on every public page. */
 .auth-entry{width:min(100%,480px);margin-inline:auto}
 .auth-entry .auth-brand{display:grid;gap:4px;padding:0;border:0;background:none;color:var(--ink);text-align:center;justify-items:center}
