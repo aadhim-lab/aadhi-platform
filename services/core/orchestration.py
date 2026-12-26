@@ -44,8 +44,9 @@ USUAL_EXPERTS = ("3", "5", "28", "29", "30", "31", "32", "33", "34", "35", "36",
 # up for the person needs no approval; acting in the world, or taking the organization's records outside, does.
 RESEARCH = ("ready_hermes", "ready_openclaw")
 ACTS = re.compile(r"\b((buy|pay|purchase) (it|them|the|a|an|for|from|\d+)\b|order (it|them|the|a|an|from)|book (a|an|the|it)|reserve|sign ?up|log ?in|sign ?in|register (for|on|at|with)|submit|post (it|this|them|on|to)|publish|"
-                  r"upload|deploy|delete|(send|write to|reply to|forward|contact|call|phone|message|email|e-mail|whatsapp) "
-                  r"(?!me\b|numbers?\b|details?\b|address|info|persons?\b|pages?\b|forms?\b|cent|and\b|or\b|if\b|is\b|as\b)\w)", re.I)
+                  r"upload|deploy|delete|(send|write to|reply to|forward|contact|call|phone|message|email|e-mail) "
+                  r"(?!me\b|numbers?\b|details?\b|address|info|persons?\b|pages?\b|forms?\b|cent|and\b|or\b|if\b|is\b|as\b)\w|whatsapp (them|him|her|each|every|all|the|a|my|our|\+?\d))", re.I)
+HOW_TO = re.compile(r"\bhow to \w+( (or|and) (order|buy|contact|call|book|reach|email|message|register))?( it| them)?\b", re.I)  # asks for advice, does nothing
 LOOK_ONLY = "\n\nOnly look things up and write the answer. Do not contact anyone, sign in, fill in or send forms, buy or publish anything. If the task needs that, say so in your answer."
 TO_ME = re.compile(r"\b(e-?mail|mail)\s+(it\s+|them\s+|this\s+)?(to\s+)?me\b|\bto my (e-?mail|mail|inbox)\b", re.I)
 TELL_ME = re.compile(r"\b(send|tell|give|show|remind|notify|alert|message)\s+(it\s+to\s+)?me\b", re.I)
@@ -139,6 +140,7 @@ Return only JSON: {"title": short name of the goal, "repeat": true only when the
 "instruction": complete order for that member, "together": true when it can run at the same time as the step before it, "arguments": {} only for members that show "arguments"}]}.
 Rules:
 - Do the work, do not ask first. Where a detail is missing, choose what fits most people like this one and have the assumption named in the result; the person can then change it. When no country is named, assume India: rupees, Indian prices, sources and rules. A plan, a text, a comparison, an app or research never starts with a question.
+- A message, letter, reminder, post or template never needs the records first: an expert writes it at once, ready to copy, with places to fill in such as [customer name] and [amount]. Ask for a list only when the person wants it sent or filled in for each one.
 - Use "ask" only when nothing useful can be done without the answer: records that no member can read, or a choice with real cost.
 - Anything about the outside world (suppliers, prices, news, rules, other companies, a website) goes to Hermes when it is in the team. It searches the web, reads pages and writes the finished answer by itself, with links: one step is enough. Never let an expert write such facts from memory.
 - "I need an app, a website, a shop, a tool" goes to the App Builder in one step, with everything the person said and the features such an app usually needs. A video goes to the Video Maker in one step. Nobody else builds them.
@@ -463,7 +465,7 @@ def _in_app(uid, tenant, mission, step, option, connector_id, tool, context):
 def _only_research(uid, tenant, step, place, steps):
     """Whether one of Aadhi's own research agents may start without a yes: it only looks things up, for someone who could
     approve it anyway, and gets nothing from the organization's systems or from the person's answers with contact details."""
-    if place not in RESEARCH or ACTS.search(step["instruction"]):
+    if place not in RESEARCH or ACTS.search(HOW_TO.sub(" ", step["instruction"])):
         return False
     for s in steps:
         if s["position"] < step["position"] and s["status"] == "done" and s["result"]:

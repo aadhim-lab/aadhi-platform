@@ -250,9 +250,12 @@ class GoalTests(WorkTests):
             uid = db.execute("SELECT user_id FROM memberships WHERE tenant_id=?", (self.tenant,)).fetchone()["user_id"]
         free = lambda text, steps=(), place="ready_hermes": orchestration._only_research(uid, self.tenant, step(text), place, steps)  # noqa: E731
         self.assertTrue(free("Find 5 suppliers in Pune with phone numbers and the page each number is from"))
+        self.assertTrue(free("Find 5 suppliers. Include a short note on how to order or contact them, and the date"))
+        self.assertTrue(free("Find channels that work for a bakery (WhatsApp Business broadcast and catalogue, Instagram)"))
         self.assertTrue(free("Compare prices", before("expert:39")))
         self.assertTrue(free("Compare prices", before("ask", "for a small bakery in Pune")))
-        for text in ("Buy the cheapest one", "Send the suppliers our list", "Sign up on the site and submit the form", "Email the owner"):
+        for text in ("Buy the cheapest one", "Send the suppliers our list", "Sign up on the site and submit the form", "Email the owner", "WhatsApp them the list",
+                     "Find out how to contact them and email the owner"):
             self.assertFalse(free(text), text)
         self.assertFalse(free("Find news about them", before("tool:abc:customers")))
         self.assertFalse(free("Find news about them", before("ask", "Ravi, 98765 43210")))
