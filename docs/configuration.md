@@ -92,6 +92,7 @@ marked 🔒 are secrets.
 | `AADHI_SESSION_IDLE_HOURS` | `12` | Sign-in ends after this much inactivity |
 | `AADHI_SESSION_MAX_DAYS` | `30` | Maximum sign-in age |
 | `AADHI_EMAIL_VERIFICATION` | `auto` | `auto` (enforced once SMTP is set), `required` or `off` |
+| `AADHI_CONFIRM_EMAIL_HOURS` | `72` | How long a new workspace may work before its owner confirms the email address |
 | `AADHI_INVITATION_DAYS` | `7` | Invitation lifetime |
 | `AADHI_TRIAL_DAYS`, `AADHI_TRIAL_REMINDER_DAYS`, `AADHI_TRIAL_RESET_GRACE_DAYS` | `7`, `2`, `3` | Trial lifecycle |
 | `AADHI_PLATFORM_ADMINS` | empty | Staff emails with `/admin` access (each must confirm their mailbox) |

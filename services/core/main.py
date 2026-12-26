@@ -3,9 +3,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import json
 import sqlite3
-from fastapi import FastAPI, Depends, HTTPException, Response, Request
+from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, JSONResponse, StreamingResponse
 from typing import Any
 import os
@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from . import identity, jobs, storage, plans, runtime, scheduling, artifacts, browser_sessions, assistant, ai_gateway, ai_sources, ai_search, control_tower, erp_agent, erp_sample, sites, marketplace, connectors, mcp_server, agent_tower, agent_builder, notifications, agent_actions, platform_views, ai_plans, agent_hosts, task_center, builder_apps, connector_http, accounts, billing, mailer, ai_compat, helpers, support, followups, app_agent, orchestration
 from .ai_providers import ProviderError
-from . import videos
+from . import videos, web_assets
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -47,6 +47,7 @@ async def lifespan(app):
     yield
 
 app = FastAPI(title="AADHI Foundation", version="0.2.0", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)  # lists and pages; live streams are left alone
 bearer = HTTPBearer(auto_error=False)
 
 def _site_host(request):
@@ -111,8 +112,9 @@ def _account_guard(request):
         return None  # the endpoint answers 403 itself
     if not identity.can(row["role"], "write") and not rest.startswith("/assistant"):
         return JSONResponse({"detail": "Your role in this organization is read-only", "code": "read_only_role"}, status_code=403)
-    if accounts.verification_required() and not accounts.is_verified(uid):
-        return JSONResponse({"detail": "Verify your email address to continue. Check your inbox or resend the link.", "code": "email_unverified"}, status_code=403)
+    unconfirmed = accounts.needs_confirmed_email(uid, tenant, rest)
+    if unconfirmed:
+        return JSONResponse({"detail": unconfirmed, "code": "email_unverified"}, status_code=403)
     if not accounts.writable(tenant):
         return JSONResponse({"detail": "This workspace is read-only because the trial or plan has ended. Choose a plan on the Billing page to continue.", "code": "subscription_expired"}, status_code=402)
     return None
@@ -217,7 +219,7 @@ def agent_capabilities():
     }
 
 @app.post("/api/register", status_code=201)
-def register(body: Registration):
+def register(body: Registration, tasks: BackgroundTasks):
     if body.accept_terms is False:
         raise HTTPException(400,"Accept the terms of service and privacy policy to create an account")
     terms=accounts.TERMS_VERSION if body.accept_terms else None
@@ -228,13 +230,13 @@ def register(body: Registration):
             if invite["email"]!=body.email.strip().lower():
                 raise HTTPException(409,"This invitation was sent to a different email address")
             created=identity.register(body.email,body.password,None,accepted_terms=terms,create_tenant=False)
-            accounts.on_registered(created["user_id"],None,body.email)
+            accounts.on_registered(created["user_id"],None,body.email,later=tasks.add_task)
             joined=identity.accept_invitation(created["user_id"],body.invite_code)
             return {"user_id":created["user_id"],"tenant_id":joined["tenant_id"],"email_verified":True}
-        if not body.tenant_name or not body.tenant_name.strip():
-            raise HTTPException(400,"Invalid registration")
-        created=identity.register(body.email,body.password,body.tenant_name,accepted_terms=terms)
-        accounts.on_registered(created["user_id"],created["tenant_id"],body.email)
+        # The company name can wait: without one, the workspace is named after the person's address.
+        name=(body.tenant_name or "").strip() or body.email.split("@")[0].strip()[:120]
+        created=identity.register(body.email,body.password,name,accepted_terms=terms)
+        accounts.on_registered(created["user_id"],created["tenant_id"],body.email,later=tasks.add_task)
         return {**created,"email_verified":accounts.is_verified(created["user_id"])}
     except LookupError as exc:
         raise HTTPException(404,str(exc))
@@ -303,6 +305,7 @@ def logout(auth: HTTPAuthorizationCredentials = Depends(bearer), uid=Depends(cur
 
 @app.get("/api/me")
 def me(uid=Depends(current_user)):
+    accounts.start_waiting_trials(uid)
     with storage.connection() as db:
         rows=[dict(row) for row in db.execute("SELECT t.id,t.name,m.role FROM tenants t JOIN memberships m ON t.id=m.tenant_id WHERE m.user_id=?",(uid,))]
     details={}
@@ -310,8 +313,12 @@ def me(uid=Depends(current_user)):
         sub=accounts.describe(row["id"])
         details[row["id"]]={"permissions":sorted(identity.PERMISSIONS.get(row["role"],())),
             "subscription":{k:sub.get(k) for k in ("plan","status","ends_at","days_left","read_only","reset_on")},
+            "confirm_email_by":accounts.confirm_by(row["id"]),
             "environment":accounts.environment(row["id"])["environment"]}
-    return {"user_id":uid,**accounts.profile(uid),"tenants":rows,"organizations":details}
+    profile=accounts.profile(uid)
+    if profile.get("platform_admin"):
+        profile["mail_failing"]=mailer.failing()
+    return {"user_id":uid,**profile,"tenants":rows,"organizations":details}
 
 @app.get("/api/tenants/{tenant_id}/members")
 def organization_members(tenant_id:str,uid=Depends(current_user)):
@@ -1369,7 +1376,7 @@ def create_access_request(body:AccessRequest,request:Request):
 def public_home(request:Request):
     """aadhi.io is the company site, aadhi.online is the app, aadhi.shop is the marketplace."""
     if _agent_host(request):
-        return FileResponse(ROOT / "apps/workspace/index.html")
+        return web_assets.page(request, ROOT / "apps/workspace/index.html")
     if _is_shop_host(request):
         return FileResponse(ROOT / "apps/workspace/public/marketplace.html")
     if _app_host(request):
@@ -1966,13 +1973,27 @@ def video_delete(tenant_id:str,video_id:str,uid=Depends(current_user)):
 @app.get("/billing",include_in_schema=False)
 @app.get("/admin",include_in_schema=False)
 @app.get("/security",include_in_schema=False)
-def workspace_page():
-    return FileResponse(ROOT / "apps/workspace/index.html")
+def workspace_page(request: Request):
+    return web_assets.page(request, ROOT / "apps/workspace/index.html")
+
+@app.get("/login",include_in_schema=False)
+@app.get("/signin",include_in_schema=False)
+@app.get("/sign-in",include_in_schema=False)
+@app.get("/log-in",include_in_schema=False)
+def sign_in_address():
+    return RedirectResponse("/workspace", status_code=302)
+
+@app.get("/signup",include_in_schema=False)
+@app.get("/sign-up",include_in_schema=False)
+@app.get("/register",include_in_schema=False)
+@app.get("/join",include_in_schema=False)
+def sign_up_address():
+    return RedirectResponse("/workspace?signup=1", status_code=302)
 
 @app.get("/agents/{agent_id:int}",include_in_schema=False)
-def agent_detail_page(agent_id:int):
+def agent_detail_page(agent_id:int, request: Request):
     if not any(agent["id"] == agent_id for agent in agents()):
         raise HTTPException(404,"Agent role not found")
-    return workspace_page()
+    return workspace_page(request)
 
-app.mount("/",StaticFiles(directory=ROOT / "apps/workspace",html=True),name="workspace")
+app.mount("/",web_assets.Assets(directory=ROOT / "apps/workspace",html=True),name="workspace")

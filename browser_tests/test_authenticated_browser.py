@@ -61,7 +61,7 @@ class AuthenticatedBrowserTests(unittest.TestCase):
         register.locator("[name=password]").fill(password)
         register.locator("[name=accept_terms]").check()
         with page.expect_response(lambda response: response.url.endswith("/api/register")) as registration:
-            register.get_by_role("button").click()
+            register.get_by_role("button", name="Create account").click()
         account = registration.value.json()
 
         # Registration signs in and opens the dashboard.

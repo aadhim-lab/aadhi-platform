@@ -3,6 +3,23 @@
 Changes merged into `claude/monday-demo-erp-appfactory`, the branch deployed on
 vps1. Newest first. Each entry links its pull request.
 
+## 26 December 2026
+
+**Sign up and sign in without getting stuck**
+- A new workspace starts at once. The confirmation email is sent in the background and must be answered within 72 hours, so a mail problem no longer locks anyone out. Inviting people, publishing and mail in the organization's name still need a confirmed address. See [accounts and billing](accounts-and-billing.md).
+- **Sign in** and **Sign up free** are in the header, one form shows at a time, and `/login`, `/signin`, `/signup` and `/register` work. The company name is optional.
+- Operators see a red warning when the mail server refuses Aadhi's mail, and missed confirmation links are sent once it works again.
+
+**Faster pages**
+- Pages, scripts and styles are compressed, and the browser keeps them until they change (`web_assets.py`). The font is 64 KB instead of 352 KB.
+
+**Agents finish what you ask for**
+- A goal starts with the work and not with questions. Aadhi assumes what is usual, says so in the result, and asks only for records it cannot see, with a button to connect the system or a place to paste them.
+- Looking something up on the internet no longer waits for approval. Anything that changes or sends something still does.
+- A goal can build an app or a video in one step and finishes with the thing itself: **Copy**, **Save**, or a button that opens it.
+- "Every morning" sets the repeat, and "mail it to me" sends the result to your own confirmed address.
+- The dashboard shows **What you asked for** with the progress of each goal.
+
 ## 25 December 2026
 
 **Video Maker** (`/videos`)

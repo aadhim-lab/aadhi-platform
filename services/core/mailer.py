@@ -146,3 +146,20 @@ def recent(limit=100):
     with connection() as db:
         return [dict(r) for r in db.execute(
             "SELECT id,recipient,subject,kind,status,error,created_at FROM email_outbox ORDER BY created_at DESC LIMIT ?", (limit,))]
+
+
+def failing():
+    """Why mail does not go out just now (the newest messages were all refused), or None. For the operators' warning."""
+    if not configured():
+        return None
+    with connection() as db:
+        rows = db.execute("SELECT status,error FROM email_outbox WHERE status<>'logged' ORDER BY created_at DESC LIMIT 3").fetchall()
+    if rows and all(r["status"] == "failed" for r in rows):
+        return rows[0]["error"] or "unknown error"
+    return None
+
+
+def reached(recipient, kind):
+    """Whether a message of this kind has ever left for this address."""
+    with connection() as db:
+        return bool(db.execute("SELECT 1 FROM email_outbox WHERE recipient=? AND kind=? AND status='sent' LIMIT 1", (recipient, kind)).fetchone())

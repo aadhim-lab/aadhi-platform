@@ -200,6 +200,43 @@ class GoalTests(WorkTests):
         self.assertEqual(self.call("POST", f"/goals/{other['id']}/cancel")["status"], "cancelled")
         self.assertEqual(orchestration.tick(wait=True), 0)
 
+    def test_every_morning_repeats_by_itself(self):
+        self.brain.plan = [{"title": "Write it", "use": "Reporting Agent", "instruction": "Write the news"}]
+        plan, self.brain.model = self.brain.model, None
+        with patch.object(orchestration, "_model", side_effect=lambda *a, **k: {**plan(*a, **k), "repeat": True}):
+            now = self.go(self.give("Every morning at 7:30 am, give me the news for small shops"))
+            once = self.go(self.give("Write the news for small shops"))
+        self.assertEqual((now["status"], now["repeats"]), ("scheduled", "Every day at 7:30 AM IST"))
+        self.assertEqual(now["deliverable"], "A short report.")
+        self.assertEqual((once["status"], once["repeats"]), ("done", None))  # only the person's own words make it repeat
+
+    def test_an_app_is_built_by_the_app_builder(self):
+        self.brain.plan = [{"title": "Build it", "use": "Build an app", "instruction": "Booking, reminders and a calendar"}]
+        with patch("services.core.artifacts.start_build", return_value={"id": "b1"}) as build, \
+                patch("services.core.artifacts.build_status", side_effect=[{"status": "running"}, {"status": "succeeded", "plan_id": "p1"}]):
+            now = self.go(self.give("I need an app to book appointments for my clinic"))
+        self.assertEqual(now["status"], "done", now["steps"])
+        self.assertIn("/builder?app=p1", now["deliverable"])
+        with storage.connection() as db:
+            row = db.execute("SELECT p.status,j.description,j.source FROM plans p JOIN jobs j ON j.id=p.job_id WHERE p.id=?", (build.call_args.args[2],)).fetchone()
+        self.assertEqual((row["status"], row["source"]), ("approved", "builder"))
+        self.assertIn("Booking, reminders", row["description"])
+
+    def test_looking_things_up_needs_no_yes_but_acting_and_own_records_do(self):
+        step = lambda text: {"position": 2, "instruction": text}  # noqa: E731
+        before = lambda uses, result="x": [{"position": 1, "status": "done", "uses": uses, "result": result}]  # noqa: E731
+        with storage.connection() as db:
+            uid = db.execute("SELECT user_id FROM memberships WHERE tenant_id=?", (self.tenant,)).fetchone()["user_id"]
+        free = lambda text, steps=(), place="ready_hermes": orchestration._only_research(uid, self.tenant, step(text), place, steps)  # noqa: E731
+        self.assertTrue(free("Find 5 suppliers in Pune with phone numbers and the page each number is from"))
+        self.assertTrue(free("Compare prices", before("expert:39")))
+        self.assertTrue(free("Compare prices", before("ask", "for a small bakery in Pune")))
+        for text in ("Buy the cheapest one", "Send the suppliers our list", "Sign up on the site and submit the form", "Email the owner"):
+            self.assertFalse(free(text), text)
+        self.assertFalse(free("Find news about them", before("tool:abc:customers")))
+        self.assertFalse(free("Find news about them", before("ask", "Ravi, 98765 43210")))
+        self.assertFalse(free("Find suppliers", place="abc"))  # an agent the organization connected itself
+
     def test_stop_all_agents_also_stops_goals(self):
         self.give()
         self.call("POST", "/control/stop")

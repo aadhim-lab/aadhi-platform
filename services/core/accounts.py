@@ -65,6 +65,11 @@ def verification_required():
     return mailer.configured()
 
 
+def confirm_hours():
+    """How long a new account may work before its email address must be confirmed."""
+    return max(0, _int_env("AADHI_CONFIRM_EMAIL_HOURS", "72"))
+
+
 DEFAULT_PLATFORM_ADMINS = "admin@aadhi.io,ops@aadhi.io,finance@aadhi.io"
 
 
@@ -158,8 +163,11 @@ def record(db, tenant, user, action, detail=""):
 
 # ---------------------------------------------------------------- sign-up and verification
 
-def on_registered(user_id, tenant_id, email):
-    """Start the organization's trial (or wait for verification) and send the verification email."""
+def on_registered(user_id, tenant_id, email, later=None):
+    """Start the organization's trial and ask for the email address to be confirmed.
+
+    The trial starts straight away, so a new person can get something done before opening their mailbox.
+    `later` runs the email after the answer has been sent: a slow mail server must not hold up sign-up."""
     now = _now()
     needs = verification_required()
     with connection() as db:
@@ -168,17 +176,94 @@ def on_registered(user_id, tenant_id, email):
         else:
             db.execute("UPDATE users SET email_verified_at=?,email_verified_method='auto' WHERE id=? AND email_verified_at IS NULL", (now, user_id))
         if tenant_id:
-            if needs:
-                db.execute("INSERT INTO subscriptions(tenant_id,plan,status,updated_at) VALUES (?,?,?,?)",
-                           (tenant_id, "trial", "pending_verification", now))
-            else:
-                db.execute("INSERT INTO subscriptions(tenant_id,plan,status,started_at,ends_at,updated_at) VALUES (?,?,?,?,?,?)",
-                           (tenant_id, "trial", "trial", now, now + trial_days() * DAY, now))
+            db.execute("INSERT INTO subscriptions(tenant_id,plan,status,started_at,ends_at,updated_at) VALUES (?,?,?,?,?,?)",
+                       (tenant_id, "trial", "trial", now, now + trial_days() * DAY, now))
             db.execute("INSERT INTO tenant_settings(tenant_id,environment,updated_at) VALUES (?,?,?)",
                        (tenant_id, "sandbox", now))
             record(db, tenant_id, user_id, "organization_created")
     if needs:
-        send_verification(user_id)
+        (later or (lambda task, *args: task(*args)))(send_verification, user_id)
+
+
+def start_waiting_trials(user_id):
+    """Accounts from before trials started at sign-up were left waiting for the email: start theirs at the next visit."""
+    now = _now()
+    with connection() as db:
+        waiting = [r["tenant_id"] for r in db.execute(
+            """SELECT s.tenant_id FROM subscriptions s JOIN memberships m ON m.tenant_id=s.tenant_id
+               WHERE m.user_id=? AND m.role='owner' AND s.status='pending_verification'""", (user_id,))]
+        for tenant in waiting:
+            if db.execute("""UPDATE subscriptions SET status='trial',started_at=?,ends_at=?,updated_at=?
+                             WHERE tenant_id=? AND status='pending_verification'""",
+                          (now, now + trial_days() * DAY, now, tenant)).rowcount:
+                record(db, tenant, user_id, "trial_started")
+
+
+def confirmation_reached(user_id):
+    with connection() as db:
+        row = db.execute("SELECT email FROM users WHERE id=?", (user_id,)).fetchone()
+    return bool(row and mailer.reached(row["email"], "verification"))
+
+
+def resend_failed_confirmations(now=None):
+    """Send confirmation links again that the mail server refused. While nothing goes out, one address
+    is tried every half hour; as soon as mail works again, everyone who missed their link gets it."""
+    if not mailer.configured():
+        return 0
+    now = (now or _now()) * 1000
+    with connection() as db:
+        missed = db.execute("""SELECT u.id,MAX(o.created_at) AS tried,
+                                      SUM(CASE WHEN o.error NOT LIKE '%uthentication%' THEN 1 ELSE 0 END) AS refused
+                               FROM users u JOIN email_outbox o ON o.recipient=u.email AND o.kind='verification'
+                               WHERE u.email_verified_at IS NULL AND u.suspended_at IS NULL AND o.created_at>?
+                               GROUP BY u.id HAVING SUM(CASE WHEN o.status='sent' THEN 1 ELSE 0 END)=0 ORDER BY tried""",
+                            (now - 14 * DAY * 1000,)).fetchall()
+        last = db.execute("SELECT status,created_at FROM email_outbox WHERE status<>'logged' ORDER BY created_at DESC LIMIT 1").fetchone()
+    sent = 0
+    working = bool(last and last["status"] == "sent")
+    for person in missed:
+        if (person["refused"] or 0) >= 3:
+            continue  # this address itself is refused
+        if not working and now - last["created_at"] < 1_800_000:
+            break
+        try:
+            working = send_verification(person["id"])["sent"]
+        except OverflowError:
+            continue
+        if not working:
+            break
+        sent += 1
+    return sent
+
+
+def owner_confirmed(tenant):
+    """Whether Aadhi may send mail for this organization: an owner has a confirmed address."""
+    if not verification_required():
+        return True
+    with connection() as db:
+        return bool(db.execute("""SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id
+                                  WHERE m.tenant_id=? AND m.role='owner' AND u.email_verified_at IS NOT NULL LIMIT 1""", (tenant,)).fetchone())
+
+
+def confirm_by(tenant):
+    """When the owner's email address has to be confirmed at the latest (epoch seconds)."""
+    return (subscription(tenant).get("started_at") or 0) + confirm_hours() * 3600
+
+
+# What reaches other people under Aadhi's name waits for a confirmed address, whatever the account's age.
+_NEEDS_CONFIRMED = ("/invitations", "/sites", "/environment", "/owner")
+
+
+def needs_confirmed_email(user_id, tenant, rest=""):
+    """The message to show when this person has to confirm their email before this change, else None."""
+    if not verification_required() or is_verified(user_id):
+        return None
+    if rest.startswith(_NEEDS_CONFIRMED):
+        return "Confirm your email address first: open the link we sent you, or choose “Send it again” at the top of the page."
+    # Nobody is locked out over a message that Aadhi itself could not deliver.
+    if confirm_by(tenant) <= _now() and confirmation_reached(user_id):
+        return "Confirm your email address to carry on: open the link we sent you, or choose “Send it again” at the top of the page."
+    return None
 
 
 def send_verification(user_id):
@@ -196,8 +281,8 @@ def send_verification(user_id):
                    (identity.digest(token), user_id, _now() + 2 * DAY, _now()))
     link = f"{mailer.public_url()}/workspace?verify={token}"
     status = mailer.send(user["email"], "Verify your email for Aadhi", "Confirm your email address", [
-        "Welcome to Aadhi. Confirm this is your email address to activate your workspace.",
-        f"Your free {trial_days()}-day trial starts as soon as you confirm. The link works for 48 hours.",
+        "Welcome to Aadhi. Your workspace is ready, and you can use it right away.",
+        "Please confirm that this is your email address, so that you keep access and can invite your team. The link works for 48 hours.",
     ], ("Verify email", link), kind="verification")
     return {"sent": status == "sent", "delivery": status}
 
@@ -249,6 +334,7 @@ def profile(user_id):
         return {}
     return {"email": row["email"], "email_verified": bool(row["email_verified_at"]),
             "verification_required": verification_required(),
+            "confirmation_sent": bool(row["email_verified_at"]) or mailer.reached(row["email"], "verification"),
             "terms_version": row["terms_version"], "current_terms_version": TERMS_VERSION,
             "platform_admin": is_platform_admin(row["email"]),
             "operator_pending": row["email"] in platform_admins() and not is_platform_admin(row["email"])}
@@ -404,7 +490,7 @@ def sweep(now=None):
     from . import notifications
     now = now or _now()
     billing_link = f"{mailer.public_url()}/billing"
-    done = {"reminded": 0, "expired": 0, "reset": 0}
+    done = {"reminded": 0, "expired": 0, "reset": 0, "links_resent": resend_failed_confirmations(now)}
     with connection() as db:
         due_reminders = db.execute("""SELECT tenant_id,plan,status,ends_at FROM subscriptions
             WHERE status IN ('trial','active') AND ends_at IS NOT NULL AND reminder_sent_at IS NULL AND ends_at-?<=?""",
