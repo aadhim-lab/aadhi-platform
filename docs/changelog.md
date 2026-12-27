@@ -23,6 +23,8 @@ vps1. Newest first. Each entry links its pull request.
 - A goal starts with the work and not with questions. Aadhi assumes what is usual, says so in the result, and asks only for records it cannot see, with a button to connect the system or a place to paste them.
 - Looking something up on the internet no longer waits for approval. Anything that changes or sends something still does.
 - A goal can build an app or a video in one step and finishes with the thing itself: **Copy**, **Save**, or a button that opens it.
+- Research that only mentions contacting or WhatsApp ("how to contact them") no longer waits for approval, and a message or template is written at once with places to fill in.
+- The AI models page and the home page say where requests go on every plan: DeepSeek, OpenAI or Claude, with Aadhi's own model as the backup. They said before that free workspaces never use an outside provider.
 - "Every morning" sets the repeat, and "mail it to me" sends the result to your own confirmed address.
 - The dashboard shows **What you asked for** with the progress of each goal.
 
