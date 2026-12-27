@@ -17,14 +17,14 @@ PLANS = {
     "free": {
         "name": "Aadhi Free",
         "price": "Free",
-        "engine": "Aadhi open model (hosted by Aadhi)",
-        "summary": "Every agent, App Builder and Application Factory on the Aadhi-hosted model. Good for trying things out and small teams.",
+        "engine": "A fast model for each job: DeepSeek, OpenAI or Claude, with Aadhi's own model as the backup",
+        "summary": "Every agent, App Builder and Application Factory. An owner can turn outside AI providers off. Good for trying things out and small teams.",
         "limits": ["100 AI assistant requests a day", "Fair-use App Builder builds", "Publish to yourname.aadhi.online", "Community support"],
     },
     "pro": {
         "name": "Aadhi Pro",
         "price": "Contact us",
-        "engine": "Claude and GPT through Aadhi",
+        "engine": "Choose Claude, GPT or DeepSeek yourself, or let Aadhi pick",
         "summary": "Faster, higher-quality results: complete multi-page apps, better records and plans. Usage is billed through Aadhi, no keys to manage.",
         "limits": ["5,000 AI requests a day", "Priority App Builder builds", "Premium models for builds and agents", "Email support"],
     },
@@ -179,13 +179,13 @@ def engines():
         {"id": "aadhi", "name": "Aadhi open model", "detail": local_model + (" on Aadhi servers" if provider == "ollama" else ""),
          "plans": ["free", "pro", "enterprise"], "status": "active" if provider == "ollama" else "available"},
         {"id": "claude", "name": "Claude (Anthropic)", "detail": "Best for App Builder and long documents",
-         "plans": ["pro", "enterprise"], "status": "active" if provider == "anthropic" or (premium and configured[premium].get("provider") == "anthropic") else ("configured" if "anthropic" in providers or os.environ.get("AADHI_ANTHROPIC_API_KEY") else "with Pro")},
+         "plans": ["free", "pro", "enterprise"], "status": "active" if provider == "anthropic" or (premium and configured[premium].get("provider") == "anthropic") else ("configured" if "anthropic" in providers or os.environ.get("AADHI_ANTHROPIC_API_KEY") else "with Pro")},
         {"id": "openai", "name": "GPT (OpenAI)", "detail": "Fast to deep tiers for chat, analysis and reasoning",
-         "plans": ["pro", "enterprise"], "status": "configured" if "openai" in providers or os.environ.get("AADHI_OPENAI_API_KEY") else "with Pro"},
+         "plans": ["free", "pro", "enterprise"], "status": "configured" if "openai" in providers or os.environ.get("AADHI_OPENAI_API_KEY") else "with Pro"},
         {"id": "deepseek", "name": "DeepSeek", "detail": "Low-cost quick answers and strong code",
-         "plans": ["pro", "enterprise"], "status": "configured" if os.environ.get("AADHI_DEEPSEEK_API_KEY") else "with Pro"},
+         "plans": ["free", "pro", "enterprise"], "status": "configured" if os.environ.get("AADHI_DEEPSEEK_API_KEY") else "with Pro"},
         {"id": "ollama_cloud", "name": "Open models (Ollama Cloud)", "detail": "DeepSeek, Gemma, Nemotron and other open models at cloud speed",
-         "plans": ["pro", "enterprise"], "status": "configured" if os.environ.get("AADHI_OLLAMA_API_KEY") else "with Pro"},
+         "plans": ["free", "pro", "enterprise"], "status": "configured" if os.environ.get("AADHI_OLLAMA_API_KEY") else "with Pro"},
     ]
 
 

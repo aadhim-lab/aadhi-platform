@@ -57,10 +57,10 @@ export function ModelPlans() {
           <input type="checkbox" checked={data.settings.allow_cloud} disabled={busy || !data.can_manage}
             onChange={e => saveSettings(e.target.checked ? {allow_cloud: true} : {allow_cloud: false, mode: ['claude', 'openai', 'deepseek'].includes(data.settings.mode) ? 'local' : data.settings.mode})} />
           <span><strong>Allow outside AI providers</strong>
-            <small>When on, requests may be processed by Anthropic, OpenAI or DeepSeek under their business terms (no training on your data). Turn it off to keep every request on Aadhi's own servers.</small></span>
+            <small>When on, what you write and the information a request needs can go to DeepSeek, OpenAI or Anthropic, under their own terms. Most requests go to DeepSeek. Turn it off to keep the AI on Aadhi's own servers; it is much slower then.</small></span>
         </label>
         {message && <p className="ax-note" role="status">{message}</p>}
-        {data.modes.some(m => !m.included) && <p className="ax-note">Claude, GPT and the other premium models come with a paid plan. <a href="/billing" data-page>See plans and prices</a></p>}
+        {data.modes.some(m => !m.included) && <p className="ax-note">Always using one provider, such as Claude or GPT, comes with a paid plan. Auto can already use them. <a href="/billing" data-page>See plans and prices</a></p>}
         {!data.can_manage && <p className="ax-note">Only an owner or admin can change these settings.</p>}
       </section>
 
@@ -70,7 +70,7 @@ export function ModelPlans() {
           <div><strong>{e.name}</strong><small>{e.detail} · {e.plans.map(p => data.plans.find(x => x.id === p)?.name.replace('Aadhi ', '')).join(', ')}</small></div>
           <span className="at-status" data-tone={ENGINE_TONE[e.status] || 'muted'}>{e.status === 'active' ? 'In use' : e.status === 'configured' ? 'Ready' : e.status === 'available' ? 'Available' : 'Paid plan'}</span>
         </li>)}</ul>
-        <p className="ax-note">Claude and ChatGPT do not offer free API access, so they come with a paid plan. The free package never sends your data to a third-party model provider.</p>
+        <p className="ax-note">On every plan, Auto and Aadhi Universe can use any model that is ready here. A paid plan lets you fix one of them for all requests.</p>
       </section>
 
       {data.requests.length > 0 && <section className="ax-panel" aria-labelledby="plan-history">
