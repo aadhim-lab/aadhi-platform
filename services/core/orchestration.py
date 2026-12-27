@@ -43,7 +43,8 @@ USUAL_EXPERTS = ("3", "5", "28", "29", "30", "31", "32", "33", "34", "35", "36",
 # Aadhi's own research agents work in a sealed container without access to the organization's systems. Looking something
 # up for the person needs no approval; acting in the world, or taking the organization's records outside, does.
 RESEARCH = ("ready_hermes", "ready_openclaw")
-ACTS = re.compile(r"\b((buy|pay|purchase) (it|them|the|a|an|for|from|\d+)\b|order (it|them|the|a|an|from)|book (a|an|the|it)|reserve|sign ?up|log ?in|sign ?in|register (for|on|at|with)|submit|post (it|this|them|on|to)|publish|"
+# Only where an order can stand, so that "items needing login" and "the Contact Us page" are no reason to ask.
+ACTS = re.compile(r"(?:^|[.,;:!?(\n\u2022*-]\s*|\b(?:and|then|or|please|kindly|to|also|next|finally|now|you|will|must|just|directly|\d[.)])\s+)((buy|pay|purchase) (it|them|the|a|an|for|from|\d+)\b|order (it|them|the|a|an|from)|book (a|an|the|it)|reserve|sign ?up|log ?in|sign ?in|register (for|on|at|with)|submit|post (it|this|them|on|to)|publish|"
                   r"upload|deploy|delete|(send|write to|reply to|forward|contact|call|phone|message|email|e-mail) "
                   r"(?!me\b|numbers?\b|details?\b|address|info|persons?\b|pages?\b|forms?\b|cent|and\b|or\b|if\b|is\b|as\b)\w|whatsapp (them|him|her|each|every|all|the|a|my|our|\+?\d))", re.I)
 HOW_TO = re.compile(r"\bhow to \w+( (or|and) (order|buy|contact|call|book|reach|email|message|register))?( it| them)?\b", re.I)  # asks for advice, does nothing

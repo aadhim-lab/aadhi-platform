@@ -252,10 +252,13 @@ class GoalTests(WorkTests):
         self.assertTrue(free("Find 5 suppliers in Pune with phone numbers and the page each number is from"))
         self.assertTrue(free("Find 5 suppliers. Include a short note on how to order or contact them, and the date"))
         self.assertTrue(free("Find channels that work for a bakery (WhatsApp Business broadcast and catalogue, Instagram)"))
+        self.assertTrue(free("Check the site. Note what you could not check, for example items needing login or paid tools"))
+        self.assertTrue(free("Use the companies' own Contact Us pages. The person should call to confirm; list a hidden phone separately"))
         self.assertTrue(free("Compare prices", before("expert:39")))
         self.assertTrue(free("Compare prices", before("ask", "for a small bakery in Pune")))
         for text in ("Buy the cheapest one", "Send the suppliers our list", "Sign up on the site and submit the form", "Email the owner", "WhatsApp them the list",
-                     "Find out how to contact them and email the owner"):
+                     "Find out how to contact them and email the owner", "Find 3 suppliers, then email them for a quote",
+                     "Look it up.\n2. Book a table there", "I want you to order the cheapest one", "Find the form, submit it", "Please log in and read it"):
             self.assertFalse(free(text), text)
         self.assertFalse(free("Find news about them", before("tool:abc:customers")))
         self.assertFalse(free("Find news about them", before("ask", "Ravi, 98765 43210")))
