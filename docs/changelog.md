@@ -25,6 +25,7 @@ vps1. Newest first. Each entry links its pull request.
 - A goal can build an app or a video in one step and finishes with the thing itself: **Copy**, **Save**, or a button that opens it.
 - Research that only mentions contacting or WhatsApp ("how to contact them") no longer waits for approval, and a message or template is written at once with places to fill in.
 - The AI models page and the home page say where requests go on every plan: DeepSeek, OpenAI or Claude, with Aadhi's own model as the backup. They said before that free workspaces never use an outside provider.
+- The privacy policy (version 2026-12-28) says the same, and that the free trial starts when the account is created.
 - "Every morning" sets the repeat, and "mail it to me" sends the result to your own confirmed address.
 - The dashboard shows **What you asked for** with the progress of each goal.
 

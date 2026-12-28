@@ -25,7 +25,7 @@ from .storage import connection
 
 log = logging.getLogger(__name__)
 
-TERMS_VERSION = "2026-12-19"
+TERMS_VERSION = "2026-12-28"
 ENVIRONMENTS = {
     "sandbox": "Sandbox (demo): for learning with Aadhi's built-in sample company. Do not connect your real systems yet.",
     "dev": "Development: your own connected systems, for building and trying agents.",
