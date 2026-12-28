@@ -159,10 +159,10 @@ Rules:
 - At most 8 steps."""
 
 
-def _model(messages, max_tokens=3000):
+def _model(messages, max_tokens=3000, task=None):
     from .ai_gateway import generate
     from .application_factory import parse_json
-    data = parse_json(generate(messages, ai_plans.model_for(None), timeout=180, json_output=True, max_tokens=max_tokens))
+    data = parse_json(generate(messages, ai_plans.model_for(None), timeout=180, json_output=True, max_tokens=max_tokens, task=task))
     if not isinstance(data, dict):
         raise ValueError("The plan was not readable")
     return data
@@ -559,6 +559,9 @@ def _follow(mission, step):
     kind, _, ref = (step["ref"] or "").partition(":")
     uid, tenant, sid = mission["created_by"], mission["tenant_id"], step["id"]
     both = ("running", "needs_you")
+    # The person was already told that this failed: hearing it again would start the same review, and its AI call, forever.
+    told = step["status"] == "needs_you" and json.loads(step["need"] or "{}").get("kind") == "stuck"
+    fresh = ("running",) if told else both
     try:
         if kind == "action":
             item = agent_actions.get(uid, tenant, ref)
@@ -574,9 +577,9 @@ def _follow(mission, step):
             elif status in ("queued", "running", "preparing") and step["status"] == "needs_you":
                 _set_step(sid, "running", expect=("needs_you",), need=None, lease=_now() + LEASE_MS)
             elif status == "rejected":
-                _set_step(sid, "failed", expect=both, need=None, error="You said no to this.")
+                _set_step(sid, "failed", expect=fresh, need=None, error="You said no to this.")
             elif status in ("failed", "partial"):
-                _set_step(sid, "failed", expect=both, need=None, error=_short(item["error"], 500) or f"Only {item['posted']} of {item['total']} were done.",
+                _set_step(sid, "failed", expect=fresh, need=None, error=_short(item["error"], 500) or f"Only {item['posted']} of {item['total']} were done.",
                           result=f"{item['posted']} of {item['total']} done." if item["posted"] else None)
         elif kind == "build":
             from . import artifacts
@@ -584,14 +587,14 @@ def _follow(mission, step):
             if build["status"] == "succeeded":
                 _set_step(sid, "done", expect=both, need=None, result=f"Your app is ready. [Open it in the App Builder](/builder?app={build['plan_id']}) to try it, ask for changes and publish it.")
             elif build["status"] != "running":
-                _set_step(sid, "failed", expect=both, need=None, error=_short(build["error"], 400) or "The app could not be built.")
+                _set_step(sid, "failed", expect=fresh, need=None, error=_short(build["error"], 400) or "The app could not be built.")
         elif kind == "video":
             from . import videos
             video = videos.get(uid, tenant, ref)
             if video["status"] == "ready":
                 _set_step(sid, "done", expect=both, need=None, result=f"Your video “{video['title']}” is ready. [Watch it](/videos?video={ref}), change it and download it.")
             elif video["status"] == "failed":
-                _set_step(sid, "failed", expect=both, need=None, error=_short(video["note"], 400) or "The video could not be made.")
+                _set_step(sid, "failed", expect=fresh, need=None, error=_short(video["note"], 400) or "The video could not be made.")
         elif kind == "run":
             run = agent_builder.get_run(uid, tenant, ref)
             if run["status"] in ("completed", "no_action"):
@@ -601,9 +604,9 @@ def _follow(mission, step):
                 agent_id = step["uses"].partition(":")[2]
                 _set_step(sid, "needs_you", need=json.dumps({"kind": "run", "text": run["summary"], "link": "/agent-builder?agent=" + agent_id}))
             elif run["status"] == "rejected":
-                _set_step(sid, "failed", expect=both, need=None, error="You said no to this.")
+                _set_step(sid, "failed", expect=fresh, need=None, error="You said no to this.")
             elif run["status"] in ("failed", "cancelled"):
-                _set_step(sid, "failed", expect=both, need=None, error=_short(run["summary"], 500))
+                _set_step(sid, "failed", expect=fresh, need=None, error=_short(run["summary"], 500))
         elif kind == "social":
             state, text = social.progress(uid, tenant, ref)
             if state == "settled":
@@ -611,9 +614,9 @@ def _follow(mission, step):
             elif state == "waiting" and step["status"] == "running":
                 _set_step(sid, "needs_you", need=json.dumps({"kind": "run", "text": text, "link": "/social?request=" + ref}))
             elif state in ("failed", "refused"):
-                _set_step(sid, "failed", expect=both, need=None, error=_short(text, 500))
+                _set_step(sid, "failed", expect=fresh, need=None, error=_short(text, 500))
     except LookupError:
-        _set_step(sid, "failed", expect=both, need=None, error="The work of this step was removed.")
+        _set_step(sid, "failed", expect=fresh, need=None, error="The work of this step was removed.")
 
 
 # ---------------------------------------------------------------- the coordinator
@@ -661,7 +664,8 @@ def _review(mission, steps):
             ids, shown = _team(said, options(uid, tenant))
             data = _model([{"role": "system", "content": _REVIEW_RULES}, {"role": "user", "content": json.dumps(
                 {"goal": mission["goal"], "also said": json.loads(mission["guidance"]), "today": time.strftime("%Y-%m-%d"), "done so far": _facts([s for s in steps if s not in waiting]),
-                 "planned next": [s["title"] for s in waiting], "replans left": MAX_REPLANS - mission["replans"], "team": shown}, ensure_ascii=False)}])
+                 "planned next": [s["title"] for s in waiting], "replans left": MAX_REPLANS - mission["replans"], "team": shown}, ensure_ascii=False)}],
+                          task="analysis")  # a word like "app" in the results made it programming work, for the slowest models
             decision, message = str(data.get("decision")), _short(data.get("message"), 6000)
             new = _clean_steps(data.get("steps"), ids, said)
         except Exception:  # noqa: BLE001 - decided by rule below
