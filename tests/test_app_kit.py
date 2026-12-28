@@ -81,6 +81,8 @@ class AppKitTests(unittest.TestCase):
         calls = []
 
         def model(messages):
+            if "You decide whether" in messages[0]["content"]:
+                return json.dumps({"fits": True})  # the check says yes; the spec edit itself then says unsupported
             calls.append(messages)
             if len(calls) == 1:
                 return json.dumps({"unsupported": "a live price ticker needs custom code"})
@@ -100,6 +102,8 @@ class AppKitTests(unittest.TestCase):
         calls = []
 
         def model(messages):
+            if "You decide whether" in messages[0]["content"]:
+                return "not sure"  # an unclear answer goes on to the spec edit
             calls.append(messages)
             if len(calls) == 1:
                 return json.dumps(json.loads(messages[1]["content"])["spec"])  # same spec back
@@ -110,6 +114,25 @@ class AppKitTests(unittest.TestCase):
             revise_source(files, "Make it better somehow", model)
         self.assertIn("nothing in the app changed", str(caught.exception))
         self.assertEqual(len(calls), 3)
+
+    def test_visual_request_skips_the_spec_and_is_written_as_code(self):
+        files = source({"title": "Coin Desk"}, lambda _: json.dumps(SPEC))["files"]
+        asked = []
+
+        def model(messages):
+            system = messages[0]["content"]
+            asked.append("fit" if "You decide whether" in system else "plan" if "decide which existing files" in system else "spec" if "JSON spec (shape" in system else "file")
+            if asked[-1] == "fit":
+                self.assertIn("ticker", system)
+                return json.dumps({"fits": False, "reason": "a scrolling strip is a visual element"})
+            if asked[-1] == "plan":
+                return json.dumps({"change": ["app.js", "styles.css"], "add": []})
+            return "/* ticker */\n" + (files["app.js"] if "app.js" in messages[1]["content"][-80:] else files["styles.css"])
+        revised = revise_source(files, "Add a live price ticker strip scrolling across the top of every page", model)
+        self.assertNotIn("spec", asked)  # never squeezed into a new table
+        self.assertEqual(asked[:2], ["fit", "plan"])
+        self.assertNotIn("app.json", revised)
+        self.assertTrue(revised["app.js"].startswith("/* ticker */"))
 
     def test_plain_file_bundles_still_work(self):
         self.assertEqual(source({}, lambda _: "=== FILE: index.html ===\n<h1>x</h1>")["files"]["index.html"], "<h1>x</h1>\n")
