@@ -2,7 +2,7 @@ import json
 import unittest
 
 from services.core import app_kit
-from services.core.application_factory import revise_source, source
+from services.core.application_factory import RevisionError, revise_source, source
 
 SPEC = {"title": "Stock Room", "tagline": "Inventory", "entities": [
     {"id": "items", "name": "Items", "fields": [{"key": "name", "type": "string", "required": True},
@@ -50,6 +50,66 @@ class AppKitTests(unittest.TestCase):
         self.assertEqual(spec["title"], "Stock Room Pro")
         self.assertEqual(len(spec["entities"][0]["records"]), 5)
         self.assertTrue(all(r.get("bin") == "A1" for r in spec["entities"][0]["records"]))
+
+    def test_accounts_are_normalized_and_passwords_never_stored(self):
+        spec = app_kit.normalize({**SPEC, "accounts": {"enabled": True, "private": "yes", "start": "signup", "welcome": "Trade safely"},
+                                  "entities": SPEC["entities"] + [{"id": "people", "name": "People", "fields": [
+                                      {"key": "email", "type": "email"}, {"key": "password", "type": "text"}, {"key": "pwd_hash"}]}]})
+        self.assertEqual(spec["accounts"], {"enabled": True, "private": True, "start": "register", "welcome": "Trade safely"})
+        people = [e for e in spec["entities"] if e["id"] == "people"][0]
+        self.assertEqual([f["key"] for f in people["fields"]], ["email"])
+        self.assertNotIn("accounts", app_kit.normalize(SPEC))
+        self.assertNotIn("accounts", app_kit.normalize({**SPEC, "accounts": {"enabled": False}}))
+        self.assertIn("accounts", app_kit.SPEC_PROMPT)
+        self.assertIn("unsupported", app_kit.REVISE_PROMPT)
+
+    def test_login_request_turns_on_accounts(self):
+        files = source({"title": "Coin Desk"}, lambda _: json.dumps(SPEC))["files"]
+
+        def revise(messages):
+            sent = json.loads(messages[1]["content"])["spec"]
+            sent["accounts"] = {"enabled": True, "private": True}
+            return json.dumps(sent)
+        revised = revise_source(files, "Add user login and registration, with a logout button", revise)
+        self.assertTrue(app_kit.is_kit(revised))
+        self.assertTrue(json.loads(revised["app.json"])["accounts"]["enabled"])
+        for needed in ("authScreen", "Create account", "Log out", "My profile", "crypto.subtle"):
+            self.assertIn(needed, revised["app.js"])
+
+    def test_request_the_kit_cannot_express_becomes_a_code_change(self):
+        files = source({"title": "Coin Desk"}, lambda _: json.dumps(SPEC))["files"]
+        calls = []
+
+        def model(messages):
+            calls.append(messages)
+            if len(calls) == 1:
+                return json.dumps({"unsupported": "a live price ticker needs custom code"})
+            if len(calls) == 2:
+                self.assertNotIn("app.json", messages[1]["content"])
+                return json.dumps({"change": ["app.js"], "add": []})
+            self.assertIn("window.APP_SPEC", messages[1]["content"])
+            return "/* ticker */\n" + files["app.js"]
+        revised = revise_source(files, "Add a live price ticker at the top", model)
+        self.assertNotIn("app.json", revised)
+        self.assertTrue(revised["app.js"].startswith("/* ticker */"))
+        self.assertEqual(revised["spec.js"], files["spec.js"])
+        self.assertFalse(app_kit.is_kit(revised))
+
+    def test_spec_edit_that_changes_nothing_is_not_reported_as_done(self):
+        files = source({"title": "Coin Desk"}, lambda _: json.dumps(SPEC))["files"]
+        calls = []
+
+        def model(messages):
+            calls.append(messages)
+            if len(calls) == 1:
+                return json.dumps(json.loads(messages[1]["content"])["spec"])  # same spec back
+            if len(calls) == 2:
+                return json.dumps({"change": ["app.js"], "add": []})
+            return files["app.js"]  # and the code is left as it was
+        with self.assertRaises(RevisionError) as caught:
+            revise_source(files, "Make it better somehow", model)
+        self.assertIn("nothing in the app changed", str(caught.exception))
+        self.assertEqual(len(calls), 3)
 
     def test_plain_file_bundles_still_work(self):
         self.assertEqual(source({}, lambda _: "=== FILE: index.html ===\n<h1>x</h1>")["files"]["index.html"], "<h1>x</h1>\n")

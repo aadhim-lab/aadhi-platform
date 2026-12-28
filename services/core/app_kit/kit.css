@@ -124,3 +124,11 @@ textarea{resize:vertical}
  .kit-tools input[type=search]{max-width:none}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.kit-auth{grid-column:1/-1;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 20% 0%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 55%),var(--bg)}
+.kit-auth-card{width:100%;max-width:420px;padding:28px}.kit-auth-card h1{margin:14px 0 4px;font-size:1.4rem}
+.kit-auth-brand{padding:0}.kit-auth-tabs{display:flex;margin:16px 0 6px}.kit-auth-tabs button{flex:1}
+.kit-auth-form{grid-template-columns:1fr}.kit-auth-submit{width:100%;justify-content:center;padding:11px}.kit-auth-note{font-size:.8rem;margin:14px 0 0;text-align:center}
+.kit-user{display:inline-flex;align-items:center;gap:8px;color:inherit;text-decoration:none;font-weight:600;padding:4px 8px;border-radius:999px}.kit-user:hover{background:var(--line)}
+.kit-avatar{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:hsl(var(--h) 65% 50%);color:#fff;font-size:.75rem;font-weight:700}
+@media (max-width:640px){.kit-user-name{display:none}}
+.kit-row.wide{grid-column:1/-1}
