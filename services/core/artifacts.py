@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from .storage import connection
 from .static_validation import check_documents, document_issues
 from .identity import require_membership
-from .application_factory import blueprint, source, validate_files, revise_source
+from .application_factory import blueprint, source, validate_files, revise_source, RevisionError
 
 def initialize():
     with connection() as db:
@@ -427,6 +427,9 @@ def _run_build(bid, uid, tenant, pid, base_id, change_request):
         error = "Generation was stopped or is not allowed for your role."
     except LookupError:
         error = "The approved plan or source version was not found."
+    except RevisionError as exc:
+        _log.warning("Build %s: change not applied: %s", bid, exc)
+        error = str(exc)
     except ValueError as exc:
         _log.warning("Build %s: unusable model output: %s", bid, exc)
         error = str(exc) if str(exc) == "Source bundle exceeds the revision context limit" else "The model did not return a usable app. Please retry: finished steps are kept."
