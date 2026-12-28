@@ -235,8 +235,9 @@ _THINK = """You are the creative director of a film studio. A person tells you w
 Return only JSON: {"goal": one goal, "wants": what the person really wants, one sentence, "viewer": who will watch it, at most 8 words, "message": the one thing the viewer should remember, one sentence, "feeling": at most 4 words, "script": true only when the text is a finished script to be used word for word, "ideas": [{"title": 2 to 6 words, "story": 2 to 3 sentences}], "best": number of the strongest idea, counted from 1}
 Goals: %s.
 How to think:
-- Read past the words to the purpose. "Tea shop" means: make people want to come and drink tea there.
-- Give exactly 3 ideas that are really different from each other, for example a small character with a problem, a surprising comparison, or a journey. Each has a beginning, a turn and an ending.
+- Read past the words to the purpose. "Umbrella repair" means: people should bring the umbrella they were about to throw away. Say it for this person's own subject.
+- Give exactly 3 ideas, each of another type: 1. a small character with a problem, 2. a surprising comparison or "what if", 3. a journey from one place to another. No two may share the same character or the same moment.
+- Each idea has a beginning, a turn and an ending. What the person offers or explains is the thing that makes the turn happen, so it must be seen in the story.
 - An idea never retells the person's text in its order. It finds the moment that makes people feel or understand it.
 - When the subject is general knowledge, such as how something works, use what you know and explain it correctly.
 - Never invent figures, prices, dates, names, awards, quotes, phone numbers or web addresses, and claim nothing about the person's own business that they did not say.
@@ -312,7 +313,9 @@ How to make it good:
 - Tell the story you are given: its beginning, its turn and its ending. Without one, find a surprising angle yourself. Do not just list facts.
 - Open with something that makes people stop. Let every scene lead to the next one. End with kind "end", which leaves the message behind.
 - Use at least {min(4, count - 1)} different kinds, and change the place or the time as the story moves.
-- line: 3 to 9 words, plain and vivid, said out loud easily. No hashtags, no emoji.
+- Show what the person offers or explains in at least one scene in the middle, not only at the end.
+- title: 2 to 6 words that make people curious. Never the first words of the text.
+- line: 3 to 9 words, never a long sentence, plain and vivid, said out loud easily. No hashtags, no emoji.
 - Choose pictures that show exactly what the line says. Never use a picture name that is not in the list.
 - Write line, words and labels in the language the person writes in. Keep the keys and names from the lists in English.
 - About the person, their business and their product, use only facts from their text. For general knowledge, use what you know and keep it correct. Never invent figures, prices, dates, names, awards, quotes, phone numbers or web addresses.
@@ -323,6 +326,14 @@ def _ask(messages, size=5000, timeout=400):
     from .ai_gateway import generate
     from .application_factory import parse_json
     return parse_json(generate(messages, ai_plans.model_for(None), timeout=timeout, json_output=True, max_tokens=size, think=False, task="creative"))
+
+
+def _titled(made, concept, plan):
+    """A title of its own: small models like to give back the first words of the text."""
+    title = " ".join(_plain(made["title"]))
+    if plan and not plan["script"] and len(title.split()) >= 4 and " ".join(_plain(concept)).startswith(title):
+        made["title"] = plan["ideas"][plan["chosen"]]["title"]
+    return made
 
 
 def _write(concept, seconds, board=None, change=None, plan=None):
@@ -344,7 +355,7 @@ def _write(concept, seconds, board=None, change=None, plan=None):
     began, best = time.monotonic(), None  # (lines that only repeat the person, storyboard)
     for last in (False, True):
         try:
-            made = check(_ask(messages), said, seconds)
+            made = _titled(check(_ask(messages), said, seconds), concept, plan)
         except Exception:  # noqa: BLE001 - a second try may do better, unless the first one already took long; a usable first one is kept
             if (last or time.monotonic() - began > 120) and not best:
                 raise
