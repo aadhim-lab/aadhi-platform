@@ -580,7 +580,7 @@ def _follow(mission, step):
             if video["status"] == "ready":
                 _set_step(sid, "done", expect=both, need=None, result=f"Your video “{video['title']}” is ready. [Watch it](/videos?video={ref}), change it and download it.")
             elif video["status"] == "failed":
-                _set_step(sid, "failed", expect=both, need=None, error=_short(video.get("error"), 400) or "The video could not be made.")
+                _set_step(sid, "failed", expect=both, need=None, error=_short(video["note"], 400) or "The video could not be made.")
         elif kind == "run":
             run = agent_builder.get_run(uid, tenant, ref)
             if run["status"] in ("completed", "no_action"):

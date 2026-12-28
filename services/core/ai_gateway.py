@@ -66,15 +66,16 @@ def _strip_fences(text):
             text=text.rstrip()[:-3]
     return text.strip()
 
-def generate(messages,model=None,*,timeout=None,json_output=False,max_tokens=16000,think=None):
+def generate(messages,model=None,*,timeout=None,json_output=False,max_tokens=16000,think=None,task=None):
     """Return one model answer. With cloud providers configured, requests without an explicit
-    model go through the multi-model router (fast, with fallback across providers)."""
+    model go through the multi-model router (fast, with fallback across providers), which guesses the kind
+    of work from the last message unless `task` (one of ai_router.TASKS) names it."""
     mode=_router_mode(model)
     if mode:
         from . import ai_router
         if json_output:
             messages=list(messages)+[{"role":"system","content":"Respond with only valid JSON. No prose, no Markdown, no code fences."}]
-        answer,_=ai_router.complete(messages,mode=mode,max_tokens=max_tokens)
+        answer,_=ai_router.complete(messages,mode=mode,task=task,max_tokens=max_tokens)
         if not answer.strip():
             raise ValueError("Invalid model response")
         return _strip_fences(answer) if json_output else answer

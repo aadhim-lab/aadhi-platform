@@ -51,6 +51,7 @@ TASKS = {
     "quick": "Quick answer",
     "writing": "Writing & formatting",
     "code": "Coding",
+    "creative": "Stories and videos",
     "reasoning": "Deep reasoning",
     "analysis": "Document & data analysis",
     "research": "Web research",
@@ -65,6 +66,7 @@ EXPERTS = {
     "quick": [("deepseek", "fast"), ("openai", "fast"), ("claude", "fast"), ("ollama_cloud", "fast"), ("local", "fast")],
     "writing": [("claude", "fast"), ("deepseek", "fast"), ("openai", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
     "code": [("deepseek", "deep"), ("claude", "deep"), ("openai", "deep"), ("ollama_cloud", "deep"), ("local", "deep")],
+    "creative": [("deepseek", "balanced"), ("claude", "balanced"), ("openai", "balanced"), ("ollama_cloud", "balanced"), ("local", "balanced")],
     "reasoning": [("deepseek", "deep"), ("openai", "deep"), ("claude", "deep"), ("ollama_cloud", "deep"), ("local", "deep")],
     "analysis": [("deepseek", "fast"), ("claude", "fast"), ("openai", "fast"), ("ollama_cloud", "balanced"), ("local", "balanced")],
     "research": [("deepseek", "fast"), ("claude", "fast"), ("openai", "fast"), ("ollama_cloud", "fast"), ("local", "fast")],
@@ -72,9 +74,9 @@ EXPERTS = {
 }
 # Auto mode: speed first, but keep a stronger tier for hard work.
 AUTO_TIER = {"quick": "fast", "writing": "fast", "translation": "fast", "research": "fast",
-             "analysis": "balanced", "code": "balanced", "reasoning": "balanced"}
+             "analysis": "balanced", "code": "balanced", "reasoning": "balanced", "creative": "balanced"}
 EFFORT = {"quick": "low", "writing": "low", "translation": "low", "research": "low",
-          "analysis": "medium", "code": "medium", "reasoning": "high"}
+          "analysis": "medium", "code": "medium", "reasoning": "high", "creative": "medium"}
 
 STYLE = {
     "quick": "Answer directly in a few sentences unless more detail is requested.",
@@ -85,6 +87,7 @@ STYLE = {
     "reasoning": "Think the problem through carefully. Show the key steps, check your result, then state the final answer clearly.",
     "analysis": "Analyse the supplied material. Lead with the key findings, support them with specific figures or quotes "
                 "from the sources, and use tables where they make comparisons clearer. Say when the material does not cover something.",
+    "creative": "Think like an experienced film writer: find the idea behind the words, then write short, vivid and concrete lines. Return exactly the format that is asked for.",
     "research": "Use the supplied web results. Cite sources inline as [1], [2] matching their numbers, and say when results disagree or are missing.",
     "translation": "Translate faithfully, keep formatting, and note any phrase with no direct equivalent.",
 }
@@ -367,7 +370,7 @@ SOURCE_MARK = "Sources for this question"
 # On CPU the model writes about 10-12 tokens a second, so a 700-token summary alone took ~60 s.
 LOCAL_BRIEF = ("You are running on Aadhi's own servers, where long answers are slow. Keep the answer under about "
                "200 words: lead with the key points as short bullets, unless the user explicitly asks for more detail.")
-LOCAL_LONG_TASKS = ("code", "writing", "translation")
+LOCAL_LONG_TASKS = ("code", "writing", "translation", "creative")
 
 
 def local_max_tokens(task, max_tokens):

@@ -42,7 +42,7 @@ function NewVideo({tenant, onCreated}) {
   return <form className="ax-panel vm-new" onSubmit={submit}>
     <label className="ax-ask-box"><span>What is your video about?</span>
       <textarea rows={4} required minLength={3} maxLength={3000} value={concept} onChange={e => setConcept(e.target.value)}
-        placeholder="Tell the idea in your own words, in any language. Names, prices and dates you write here can appear in the video." /></label>
+        placeholder="Tell the idea in your own words, in any language. A few words are enough: Aadhi thinks of the story. Names, prices and dates you write here can appear in the video." /></label>
     <div className="erp-chips" role="group" aria-label="Start from an example">{EXAMPLES.map(([name, text]) =>
       <button type="button" key={name} aria-pressed={concept === text} onClick={() => setConcept(text)}>{name}</button>)}</div>
     <div className="vm-choices"><Choice label="Shape" options={SHAPES} value={shape} onChange={setShape} /><Choice label="Length" options={LENGTHS} value={seconds} onChange={setSeconds} /></div>
@@ -195,13 +195,27 @@ function Scene({scene, n, count, busy, onSave, onShow, onRemove, onMove}) {
   </form></li>;
 }
 
+const GOAL = {sell: 'Make people want it', explain: 'Explain it', teach: 'Show how it is done', story: 'Tell a story', greet: 'Send wishes', inform: 'Give news', inspire: 'Move people'};
+
+/** What Aadhi understood, and the story ideas it found. The person can pick another one. */
+function Thinking({plan, locked, onPick}) {
+  return <section className="vm-plan" aria-label="What Aadhi thought">
+    <h3>How I understood your idea</h3>
+    <dl>{[['You want', plan.wants], ['Goal', GOAL[plan.goal]], ['For', plan.viewer], ['To remember', plan.message]].map(([name, text]) => text && <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}</dl>
+    {plan.script ? <p className="erp-muted">Your text reads like a finished script, so the video uses your own words.</p> : <>
+      <h3>Story ideas</h3>
+      <ul className="vm-ideas">{plan.ideas.map((idea, i) => <li key={i} data-chosen={i === plan.chosen || undefined}><strong>{idea.title}</strong><p>{idea.story}</p>
+        {i === plan.chosen ? <small>{onPick ? 'In this video' : 'Chosen'}</small> : onPick && <button type="button" disabled={locked} aria-label={'Make this one: ' + idea.title} onClick={() => onPick(i)}>Make this one</button>}</li>)}</ul></>}
+  </section>;
+}
+
 function Video({id, tenant, canWrite, onClose, onChanged}) {
   const [video, setVideo] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [change, setChange] = useState('');
   const [seek, setSeek] = useState(null);
-  const path = '/videos/' + encodeURIComponent(id), writing = video?.status === 'writing';
+  const board = video?.board, path = '/videos/' + encodeURIComponent(id), writing = video?.status === 'writing';
   // Keep the storyboard object while nothing in it changed, so that the player does not start over.
   const take = next => setVideo(old => old && JSON.stringify(old.board) === JSON.stringify(next.board) ? {...next, board: old.board} : next);
   useEffect(() => {
@@ -219,6 +233,8 @@ function Video({id, tenant, canWrite, onClose, onChanged}) {
   const save = (values, scene) => run('save', () => api(tenant, path, 'PATCH', values)).then(ok => { if (ok && scene !== undefined) setTimeout(() => setSeek({scene}), 400); });
   const saveScenes = (scenes, scene) => save({board: {...video.board, scenes}}, scene);
   const rewrite = text => run('rewrite', () => api(tenant, path + '/rewrite', 'POST', {change: text || null})).then(ok => { if (ok) setChange(''); });
+  const pick = idea => { if (!board || confirm('Tell this story instead? It replaces the video you see now.')) run('rewrite', () => api(tenant, path + '/rewrite', 'POST', {idea})); };
+  const plain = () => run('rewrite', () => api(tenant, path + '/rewrite', 'POST', {simple: true}));
   async function remove() {
     if (!confirm('Delete this video? This cannot be undone.')) return;
     setBusy('delete');
@@ -226,22 +242,24 @@ function Video({id, tenant, canWrite, onClose, onChanged}) {
   }
   const back = <div className="ax-row"><button type="button" className="ax-link" onClick={onClose}>← All videos</button></div>;
   if (!video) return <section className="ax-panel">{back}<p className={error ? 'erp-error' : 'erp-muted'} role="status">{error || 'Opening the video…'}</p></section>;
-  const board = video.board, locked = Boolean(busy) || writing;
+  const plan = video.plan, locked = Boolean(busy) || writing;
   return <section className="ax-panel vm-video" aria-labelledby="vm-title">
     {back}
     <div className="ax-panel-head"><h2 id="vm-title">{writing && !board ? 'Making your video' : video.title}</h2></div>
     {error && <p className="erp-error" role="alert">{error}</p>}
     {video.note && <p className="ax-note" role="status">{video.note}</p>}
-    {writing && <div className="vm-writing" role="status"><span className="erp-spinner" aria-hidden="true" /><div><strong>{board ? 'Changing your video' : 'Writing the story and choosing the pictures'}</strong>
+    {writing && <div className="vm-writing" role="status"><span className="erp-spinner" aria-hidden="true" /><div><strong>{board ? 'Changing your video' : plan ? 'Step 2 of 2: writing the scenes and choosing the pictures' : 'Step 1 of 2: thinking about your idea'}</strong>
       <p>This often takes less than a minute, and a few minutes when only the private model is used. You can leave this page; your video waits for you here.</p></div></div>}
-    {!board && !writing && canWrite && <div className="ax-row"><button type="button" className="ax-primary erp-primary" disabled={locked} onClick={() => rewrite()}>Try again</button><button type="button" disabled={locked} onClick={remove}>Delete</button></div>}
+    {!board && !writing && canWrite && <div className="ax-row"><button type="button" className="ax-primary erp-primary" disabled={locked} onClick={() => rewrite()}>Try again</button><button type="button" disabled={locked} title="No story: your sentences, with pictures and music" onClick={plain}>Use my own sentences</button><button type="button" disabled={locked} onClick={remove}>Delete</button></div>}
+    {!board && plan && <Thinking plan={plan} />}
     {board && <div className="vm-body">
       <div className="vm-main"><Player board={board} shape={video.shape} seek={seek} /><Download video={video} /></div>
       {canWrite && <div className="vm-side">
         <form className="vm-change" onSubmit={e => { e.preventDefault(); rewrite(change.trim()); }}>
           <label>What should be different?<textarea rows={2} required minLength={3} maxLength={1000} value={change} onChange={e => setChange(e.target.value)} placeholder="e.g. Make it funnier, and add a scene about free delivery" /></label>
           <div className="ax-row"><button className="ax-primary erp-primary" disabled={locked || change.trim().length < 3}>{busy === 'rewrite' ? 'Sending…' : 'Change it'}</button>
-            <button type="button" disabled={locked} title="Tell the same concept in a new way" onClick={() => { if (confirm('Write a new story for the same concept? It replaces this one.')) rewrite(); }}>New idea</button></div></form>
+            <button type="button" disabled={locked} title="Think again, and tell it in a new way" onClick={() => { if (confirm('Write a new story for the same concept? It replaces this one.')) rewrite(); }}>New idea</button></div></form>
+        {plan && <details className="ax-more"><summary>What Aadhi thought, and other story ideas</summary><Thinking plan={plan} locked={locked} onPick={pick} /></details>}
         <Choice label="Colours" options={LOOKS} value={board.look} disabled={locked} onChange={look => save({board: {...board, look}})} />
         <Choice label="Music" options={MUSIC} value={board.music} disabled={locked} onChange={music => save({board: {...board, music}})} />
         <Choice label="Video shape" options={SHAPES.map(([a, b]) => [a, b])} value={video.shape} disabled={locked} onChange={shape => save({shape})} />
@@ -293,7 +311,7 @@ export function VideoMaker() {
   const canWrite = !['viewer', 'billing'].includes(role);
   return <div className="ax-page">
     {open ? <Video key={open} id={open} tenant={tenant} canWrite={canWrite} onClose={() => show('')} onChanged={reload} /> : <>
-      <PageHeader title="Video Maker">Describe an idea, and Aadhi turns it into an animated video with music. Watch it, ask for changes, and download it.</PageHeader>
+      <PageHeader title="Video Maker">Describe an idea. Aadhi thinks of a story for it and turns that into an animated video with music. Watch it, ask for changes, and download it.</PageHeader>
       {canWrite && <NewVideo tenant={tenant} onCreated={v => { reload(); show(v.id); }} />}
       {error && <p className="erp-error" role="alert">{error}</p>}
       {data && (data.length ? <section aria-labelledby="vm-yours"><h2 id="vm-yours">Your videos</h2><ul className="vm-cards">{data.map(v => <Card key={v.id} video={v} onOpen={() => show(v.id)} />)}</ul></section>

@@ -3,6 +3,13 @@
 Changes merged into `claude/monday-demo-erp-appfactory`, the branch deployed on
 vps1. Newest first. Each entry links its pull request.
 
+## 28 December 2026
+
+**Video Maker thinks first**
+- People said that it only repeated what they typed. It did so when the AI did not answer in time: it then cut the typed text into scenes. It no longer does that by itself.
+- It now works out what the person wants and finds three story ideas before it writes, shows this on the page, and lets the person choose another idea. Lines that only repeat the typed text are sent back.
+- Storyboards are no longer treated as programming work, which sent them to the slowest private model.
+
 ## 26 December 2026
 
 **Social Media Agent** (`/social`)

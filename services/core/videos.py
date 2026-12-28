@@ -1,14 +1,20 @@
 """Video Maker: a person describes a concept, and Aadhi writes a short video for it.
 
+Aadhi thinks first and writes second. One answer works out what the person wants, who watches, what they should
+remember, and three different story ideas (`_think`). A second one turns the best idea into a storyboard (`_write`),
+and a storyboard that only repeats the person's sentences is sent back. The person sees the thinking beside the video.
+
 The model writes a storyboard, not pixels: which kinds of scenes, where they play, which drawings act in them and
 what is said. The browser draws, scores and saves the video from that (apps/workspace/video-engine.jsx), so a video
-costs one model answer, needs no video service and no graphics card, and every word in it can be changed.
+needs no video service and no graphics card, and every word in it can be changed.
 
 Everything the model returns is checked here before it is stored. Its text is only ever drawn as text.
 """
 import json
 import logging
+import os
 import re
+import sqlite3
 import threading
 import time
 import uuid
@@ -53,6 +59,15 @@ def initialize():
             id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, concept TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL,
             shape TEXT NOT NULL, seconds INTEGER NOT NULL, board TEXT, note TEXT, attempt TEXT,
             created_by TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)""")
+        # Tables from before 28 December 2026 have no plan.
+        if os.environ.get("AADHI_DATABASE_URL"):
+            db.execute("ALTER TABLE videos ADD COLUMN IF NOT EXISTS plan TEXT")
+        elif "plan" not in {r[1] for r in db.execute("PRAGMA table_info(videos)")}:
+            try:
+                db.execute("ALTER TABLE videos ADD COLUMN plan TEXT")
+            except sqlite3.OperationalError as exc:  # another worker that starts at the same moment was first
+                if "duplicate column" not in str(exc):
+                    raise
         db.execute("CREATE INDEX IF NOT EXISTS videos_of ON videos(tenant_id,created_at)")
 
 
@@ -162,10 +177,7 @@ def check(raw, said=None, seconds=None):
     if not isinstance(raw, dict) or not isinstance(raw.get("scenes"), list):
         raise ValueError("The storyboard was not readable")
     allowed = _figures(said) if said is not None else None
-
-    def honest(text):
-        # Small counts ("3 steps") are fine; other figures must come from the person.
-        return allowed is None or all(f in allowed or (f.isdigit() and int(f) <= 10) for f in _figures(text))
+    honest = _honest(allowed)
 
     scenes = []
     for item in raw["scenes"][:MAX_SCENES]:
@@ -215,12 +227,80 @@ def check(raw, said=None, seconds=None):
     return {"title": _text(raw.get("title"), 80) or scenes[0]["line"][:80], "look": _one(raw.get("look"), LOOKS, "sunny"), "music": _one(raw.get("music"), MUSIC, "happy"), "scenes": scenes}
 
 
+# ---------------------------------------------------------------- thinking about the concept
+
+GOALS = {"sell": "make people want or buy something", "explain": "help people understand something", "teach": "show how to do something", "story": "entertain with a story", "greet": "wishes, thanks or an invitation",
+         "inform": "news or an announcement", "inspire": "move people to feel or to act"}
+_THINK = """You are the creative director of a film studio. A person tells you what they want a short animated video about. It may be one word, a rough note, an order ("make a video about..."), a question or a long text. Do not write the video yet. Think about it first.
+Return only JSON: {"goal": one goal, "wants": what the person really wants, one sentence, "viewer": who will watch it, at most 8 words, "message": the one thing the viewer should remember, one sentence, "feeling": at most 4 words, "script": true only when the text is a finished script to be used word for word, "ideas": [{"title": 2 to 6 words, "story": 2 to 3 sentences}], "best": number of the strongest idea, counted from 1}
+Goals: %s.
+How to think:
+- Read past the words to the purpose. "Tea shop" means: make people want to come and drink tea there.
+- Give exactly 3 ideas that are really different from each other, for example a small character with a problem, a surprising comparison, or a journey. Each has a beginning, a turn and an ending.
+- An idea never retells the person's text in its order. It finds the moment that makes people feel or understand it.
+- When the subject is general knowledge, such as how something works, use what you know and explain it correctly.
+- Never invent figures, prices, dates, names, awards, quotes, phone numbers or web addresses, and claim nothing about the person's own business that they did not say.
+- Write every text in the language the person writes in. Keep the keys and the goal in English.""" % "; ".join(f"{k}: {v}" for k, v in GOALS.items())
+
+
+def _honest(allowed):
+    """Whether a text states only figures the person gave. Small counts ("3 steps") are fine."""
+    return lambda text: allowed is None or all(f in allowed or (f.isdigit() and int(f) <= 10) for f in _figures(text))
+
+
+def check_plan(raw, said):
+    """What Aadhi understood and the story ideas, safe to store and show. Raises ValueError when there is no idea."""
+    if not isinstance(raw, dict):
+        raise ValueError("The plan was not readable")
+    honest = _honest(_figures(said))
+
+    def own(value, size):
+        text = _text(value, size)
+        return text if honest(text) else ""
+    ideas, best, wanted = [], 0, str(raw.get("best"))
+    for n, idea in enumerate(raw["ideas"][:3] if isinstance(raw.get("ideas"), list) else [], 1):
+        idea = idea if isinstance(idea, dict) else {"story": idea}
+        story = own(idea.get("story"), 500)
+        if story:
+            if str(n) == wanted:
+                best = len(ideas)
+            ideas.append({"title": own(idea.get("title"), 60) or _text(story, 40), "story": story})
+    if not ideas:
+        raise ValueError("The plan had no ideas")
+    return {"goal": _one(raw.get("goal"), GOALS, "inform"), "wants": own(raw.get("wants"), 240), "viewer": own(raw.get("viewer"), 80), "message": own(raw.get("message"), 200),
+            "feeling": own(raw.get("feeling"), 40), "script": raw.get("script") is True, "ideas": ideas, "chosen": best}
+
+
+def _think(concept, before=None):
+    """The plan for a concept. `before`: a plan whose ideas the person has seen and does not want again."""
+    request = {"text from the person": concept}
+    if before:
+        request["ideas they have already seen, so find new ones"] = [i["title"] + ": " + i["story"] for i in before["ideas"]]
+    messages = [{"role": "system", "content": _THINK}, {"role": "user", "content": json.dumps(request, ensure_ascii=False)}]
+    for last in (False, True):
+        try:
+            return check_plan(_ask(messages, 1500, 150), concept)
+        except (ValueError, KeyError, TypeError):
+            if last:
+                raise
+
+
+def _plain(text):
+    return [w for w in re.split(r"[^\w\u0900-\u0dff]+", text.lower()) if w]
+
+
+def repeated(board, concept):
+    """The lines that were copied from the concept instead of being written for the video."""
+    said = " " + " ".join(_plain(concept)) + " "
+    return [s["line"] for s in board["scenes"] if len(_plain(s["line"])) >= 4 and f" {' '.join(_plain(s['line']))} " in said]
+
+
 # ---------------------------------------------------------------- writing a storyboard
 
 def _rules(seconds):
     kinds = "\n".join(f"- {k} ({a} to {b} pictures): {about}" for k, (a, b, about) in KINDS.items())
     count = LENGTHS[seconds]
-    return f"""You are an award-winning director of short animated films. Turn the person's concept into a storyboard of about {seconds} seconds with {count - 1 if count > 4 else count} to {count} scenes.
+    return f"""You are an award-winning director of short animated films. Turn the brief into a storyboard of about {seconds} seconds with {count - 1 if count > 4 else count} to {count} scenes.
 Return only JSON: {{"title": short name, "look": one look, "music": one mood, "scenes": [{{"kind": ..., "place": ..., "time": "day", "sunset" or "night", "line": what the scene says, "strong": one to three words copied from line to highlight, "words": optional smaller second line, "things": [{{"picture": name from the list, "label": optional, at most 3 words}}], "number": only for kind number: {{"value": 300, "before": "₹", "after": "homes"}}}}]}}
 Kinds of scenes:
 {kinds}
@@ -228,40 +308,56 @@ Places: {", ".join(PLACES)}. "shapes" is an abstract background.
 Looks: {"; ".join(f"{k}: {v}" for k, v in LOOKS.items())}.
 Music: {"; ".join(f"{k}: {v}" for k, v in MUSIC.items())}.
 How to make it good:
-- Find one surprising angle: a small story with a character, a question, a comparison or a journey. Do not just list facts.
-- Open with something that makes people stop. Build up. End with kind "end".
+- The person's text is a brief, not a script. Never use its sentences as lines and never retell it in its order. Write new lines that tell the story.
+- Tell the story you are given: its beginning, its turn and its ending. Without one, find a surprising angle yourself. Do not just list facts.
+- Open with something that makes people stop. Let every scene lead to the next one. End with kind "end", which leaves the message behind.
 - Use at least {min(4, count - 1)} different kinds, and change the place or the time as the story moves.
 - line: 3 to 9 words, plain and vivid, said out loud easily. No hashtags, no emoji.
 - Choose pictures that show exactly what the line says. Never use a picture name that is not in the list.
 - Write line, words and labels in the language the person writes in. Keep the keys and names from the lists in English.
-- Use only facts from the concept. Never invent figures, prices, dates, names, awards, quotes, phone numbers or web addresses.
+- About the person, their business and their product, use only facts from their text. For general knowledge, use what you know and keep it correct. Never invent figures, prices, dates, names, awards, quotes, phone numbers or web addresses.
 Pictures: {", ".join(pictures())}"""
 
 
-def _ask(messages):
+def _ask(messages, size=5000, timeout=400):
     from .ai_gateway import generate
     from .application_factory import parse_json
-    return parse_json(generate(messages, ai_plans.model_for(None), timeout=400, json_output=True, max_tokens=5000, think=False))
+    return parse_json(generate(messages, ai_plans.model_for(None), timeout=timeout, json_output=True, max_tokens=size, think=False, task="creative"))
 
 
-def _write(concept, seconds, board=None, change=None):
+def _write(concept, seconds, board=None, change=None, plan=None):
     said = concept + "\n" + (change or "")
-    request = {"concept": concept}
+    request = {"text from the person": concept}
+    script = bool(plan and plan["script"])
+    if plan:
+        request["brief"] = {k: plan[k] for k in ("goal", "wants", "viewer", "message", "feeling") if plan[k]}
+        if script:
+            request["note"] = "The text is a finished script. Use its own words as the lines, in its order."
+        else:
+            request["story to tell"] = plan["ideas"][plan["chosen"]]
     if change:
         request.update({"storyboard now": {k: board[k] for k in ("title", "look", "music", "scenes")}, "change it like this": change})
         # What the person typed into the scenes themselves is theirs too.
         said += "\n" + json.dumps(board, ensure_ascii=False)
     rules = _rules(seconds) + ("\nYou get a storyboard that exists. Make the change the person asks for, keep everything else as it is, and return the whole storyboard." if change else "")
     messages = [{"role": "system", "content": rules}, {"role": "user", "content": json.dumps(request, ensure_ascii=False)}]
+    began, best = time.monotonic(), None  # (lines that only repeat the person, storyboard)
     for last in (False, True):
         try:
             made = check(_ask(messages), said, seconds)
-            if len(made["scenes"]) >= 3 or last:
-                return made
-        except (ValueError, KeyError, TypeError):
-            if last:
+        except Exception:  # noqa: BLE001 - a second try may do better, unless the first one already took long; a usable first one is kept
+            if (last or time.monotonic() - began > 120) and not best:
                 raise
-    raise ValueError("The storyboard was not readable")
+            continue
+        copied = [] if change or script else repeated(made, concept)
+        if len(made["scenes"]) >= 3 and len(copied) * 4 <= len(made["scenes"]):
+            return made
+        if not best or (len(made["scenes"]) >= 3, -len(copied)) > (len(best[1]["scenes"]) >= 3, -best[0]):
+            best = (len(copied), made)
+        if copied:
+            messages = messages[:2] + [{"role": "assistant", "content": json.dumps(made, ensure_ascii=False)},
+                                       {"role": "user", "content": "These lines only repeat the person's text: " + json.dumps(copied, ensure_ascii=False) + ". Write the storyboard again and tell the story in your own new words."}]
+    return best[1]
 
 
 _PLACE_WORDS = (("shop", "shop store bakery market boutique"), ("office", "office team software company business startup crm erp"), ("space", "space rocket planet star astronaut"), ("sea", "sea beach boat island fishing"), ("underwater", "reef ocean underwater coral"),
@@ -314,6 +410,8 @@ def _public(row, full=True):
     if board and not full:
         board = {**board, "scenes": board["scenes"][:1]}  # enough for the still in the list
     out["board"] = board
+    if full:
+        out["plan"] = json.loads(row["plan"]) if row["plan"] else None
     return out
 
 
@@ -370,8 +468,28 @@ def create(uid, tenant, concept, shape="wide", seconds=30, background=True):
     return get(uid, tenant, video_id)
 
 
-def rewrite(uid, tenant, video_id, change=None, background=True):
-    """Changes the storyboard as asked; without `change`, tells the same concept in a new way."""
+def plainly(uid, tenant, video_id):
+    """Makes the simple version from the person's own sentences. Only when they ask for it: it has no story."""
+    with connection() as db:
+        row = _row(db, uid, tenant, video_id)
+        if _public(row)["status"] == "writing":
+            raise OverflowError("This video is being written. Wait until it is ready.")
+        board = simple(row["concept"], row["seconds"])
+        db.execute("UPDATE videos SET status='ready',note=?,board=?,title=?,plan=NULL,updated_at=? WHERE id=? AND tenant_id=?",
+                   ("This simple version uses your own sentences. Choose “New idea” to let Aadhi write a story.", json.dumps(board, ensure_ascii=False), board["title"], _now(), video_id, tenant))
+    return get(uid, tenant, video_id)
+
+
+def _why(tenant):
+    """Why the model did not answer, as far as the person can do something about it."""
+    from . import ai_budget, ai_router
+    if any((ai_budget.blocked(p, tenant) or "").startswith("organization") for p in ai_router.configured_providers()):
+        return "Your organization has used its fast AI models for today, and Aadhi’s own model is slow just now. They are back at midnight UTC."
+    return "The AI did not answer in time."
+
+
+def rewrite(uid, tenant, video_id, change=None, background=True, idea=None):
+    """Changes the storyboard as asked, or tells another of the ideas; without both, thinks of new ideas."""
     change = str(change or "").strip()
     if len(change) > 1000:
         raise ValueError("Describe the change in at most 1000 characters")
@@ -381,13 +499,16 @@ def rewrite(uid, tenant, video_id, change=None, background=True):
             row = _row(db, uid, tenant, video_id)
             if _public(row)["status"] == "writing":
                 raise OverflowError("This video is being written. Wait until it is ready.")
+            plan = json.loads(row["plan"]) if row["plan"] else None
+            if idea is not None and not (plan and 0 <= idea < len(plan["ideas"])):
+                raise ValueError("Choose an idea from the list")
             if _writing(db, tenant) >= MAX_WRITING:
                 raise OverflowError(f"{MAX_WRITING} videos are being written already. Wait for one to finish.")
         _reserve(uid, tenant)
         with connection() as db:
             db.execute("UPDATE videos SET status='writing',note=NULL,attempt=?,updated_at=? WHERE id=? AND tenant_id=?", (attempt, _now(), video_id, tenant))
     board = json.loads(row["board"]) if row["board"] else None
-    _start(background, tenant, video_id, attempt, row["concept"], row["seconds"], board, change or None)
+    _start(background, tenant, video_id, attempt, row["concept"], row["seconds"], board, change or None, plan, idea)
     return get(uid, tenant, video_id)
 
 
@@ -398,28 +519,41 @@ def _start(background, *args):
         _run(*args)
 
 
-def _run(tenant, video_id, attempt, concept, seconds, board=None, change=None):
-    ai_plans.use_tenant(tenant)
-    note, made = None, None
+def _plan(video_id, attempt, concept, before):
+    """Thinks about the concept and saves that at once, so that the person can read it while the scenes are written."""
     try:
-        made = _write(concept, seconds, board, change if board else None)
+        plan = _think(concept, before)
+    except Exception as exc:  # noqa: BLE001 - the storyboard can still be written without it
+        _log.warning("Video plan failed: %s: %s", type(exc).__name__, exc)
+        return None
+    with connection() as db:
+        db.execute("UPDATE videos SET plan=?,updated_at=? WHERE id=? AND attempt=? AND status='writing'", (json.dumps(plan, ensure_ascii=False), _now(), video_id, attempt))
+    return plan
+
+
+def _run(tenant, video_id, attempt, concept, seconds, board=None, change=None, plan=None, idea=None):
+    ai_plans.use_tenant(tenant)
+    note, made, old = None, None, plan
+    try:
+        if idea is not None:
+            plan = {**plan, "chosen": idea, "script": False}
+        elif not (board and change) and (board or not plan):  # a plan whose video was never finished is still good
+            plan = _plan(video_id, attempt, concept, plan)
+        made = _write(concept, seconds, board, change if board else None, plan)
     except Exception as exc:  # noqa: BLE001 - whatever the model does, the person gets a video or a clear message
         _log.warning("Storyboard failed: %s: %s", type(exc).__name__, exc)
         if board:
-            note = "Aadhi could not make this change just now, so your video is as it was. Try again in a minute."
+            note = _why(tenant) + " Your video is as it was. Try again later."
         else:
-            try:
-                made = simple(concept, seconds)
-                note = "The AI was not available, so this is a simple version made from your own sentences. Choose “New idea” to try again."
-            except Exception:  # noqa: BLE001
-                _log.exception("Simple storyboard failed")
-                note = "The video could not be written just now. Try again in a minute."
-    status = "ready" if made or board else "failed"
+            # No video from the typed sentences instead: people took that for Aadhi's work and found it thoughtless.
+            note = _why(tenant) + " Your idea is saved, so you can try again here."
+    status, keep = "ready" if made or board else "failed", old if board else plan
     with connection() as db:  # `attempt` keeps a late answer from replacing newer work
         if made:
-            db.execute("UPDATE videos SET status=?,note=?,board=?,title=?,updated_at=? WHERE id=? AND attempt=? AND status='writing'", (status, note, json.dumps(made, ensure_ascii=False), made["title"], _now(), video_id, attempt))
+            db.execute("UPDATE videos SET status=?,note=?,board=?,title=?,plan=?,updated_at=? WHERE id=? AND attempt=? AND status='writing'",
+                       (status, note, json.dumps(made, ensure_ascii=False), made["title"], json.dumps(plan, ensure_ascii=False) if plan else None, _now(), video_id, attempt))
         else:
-            db.execute("UPDATE videos SET status=?,note=?,updated_at=? WHERE id=? AND attempt=? AND status='writing'", (status, note, _now(), video_id, attempt))
+            db.execute("UPDATE videos SET status=?,note=?,plan=?,updated_at=? WHERE id=? AND attempt=? AND status='writing'", (status, note, json.dumps(keep, ensure_ascii=False) if keep else None, _now(), video_id, attempt))
 
 
 def update(uid, tenant, video_id, board=None, shape=None):

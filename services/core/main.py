@@ -1917,6 +1917,8 @@ class VideoUpdate(BaseModel):
 
 class VideoRewrite(BaseModel):
     change: str | None = Field(default=None,max_length=1000)
+    idea: int | None = Field(default=None,ge=0,le=2)
+    simple: bool = False
 
 @app.get("/api/tenants/{tenant_id}/videos")
 def video_list(tenant_id:str,uid=Depends(current_user)):
@@ -1936,7 +1938,9 @@ def video_update(tenant_id:str,video_id:str,body:VideoUpdate,uid=Depends(current
 
 @app.post("/api/tenants/{tenant_id}/videos/{video_id}/rewrite",status_code=202)
 def video_rewrite(tenant_id:str,video_id:str,body:VideoRewrite,uid=Depends(current_user)):
-    return connector_call(videos.rewrite,uid,tenant_id,video_id,body.change)
+    if body.simple:
+        return connector_call(videos.plainly,uid,tenant_id,video_id)
+    return connector_call(videos.rewrite,uid,tenant_id,video_id,body.change,True,body.idea)
 
 @app.delete("/api/tenants/{tenant_id}/videos/{video_id}",status_code=204)
 def video_delete(tenant_id:str,video_id:str,uid=Depends(current_user)):
