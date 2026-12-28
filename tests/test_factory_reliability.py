@@ -158,7 +158,7 @@ class StoreKitTests(unittest.TestCase):
 
     def test_store_request_it_cannot_express_becomes_code(self):
         files = source({"title": "Spice Route", "app_type": "ecommerce"}, lambda _: json.dumps(STORE_SPEC))["files"]
-        replies = iter([json.dumps({"unsupported": "customer accounts need code"}), json.dumps({"change": ["app.js"], "add": []}), "/* accounts */"])
+        replies = iter([json.dumps({"fits": False}), json.dumps({"change": ["app.js"], "add": []}), "/* accounts */"])
         revised = revise_source(files, "Let customers create accounts", lambda m: next(replies))
         self.assertNotIn("store.json", revised)
         self.assertEqual(revised["app.js"].strip(), "/* accounts */")
