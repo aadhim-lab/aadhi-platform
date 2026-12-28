@@ -101,7 +101,7 @@ def authenticate(key):
         # Counted for whoever turned it on, or for an owner when that person has left.
         member = db.execute("SELECT user_id FROM memberships WHERE tenant_id=? ORDER BY CASE WHEN user_id=? THEN 0 WHEN role='owner' THEN 1 ELSE 2 END LIMIT 1",
                             (row["tenant_id"], row["created_by"])).fetchone()
-    return {"uid": member["user_id"], "tenant": row["tenant_id"], "scope": "read", "token_id": "helper:" + cid} if member else None
+    return {"uid": member["user_id"], "tenant": row["tenant_id"], "scope": "read", "token_id": "helper:" + cid, "helper": True} if member else None
 
 
 # ---------------------------------------------------------------- using one

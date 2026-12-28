@@ -123,6 +123,11 @@ def _tool_messages(raw):
     return out
 
 
+# A helper of Aadhi sends its whole conversation again with every step. After this many steps it has to answer.
+HELPER_STEPS = 25
+ANSWER_NOW = "You have used all the steps for this task. Write the best final answer now from what you found, and say what is missing."
+
+
 def prepare(ctx, body):
     """Validate a /chat/completions body and reserve capacity. Returns a request dict for events()."""
     if not isinstance(body, dict):
@@ -153,6 +158,12 @@ def prepare(ctx, body):
     mode, allow_cloud = ai_router.resolve_mode(tenant, mode)
     prompt = next((m["content"] for m in reversed(prompt_messages) if m["role"] == "user"), "")
     task = "code" if tools and not prompt else ai_router.classify(prompt)
+    if ctx.get("helper"):
+        task = "research"  # the words of the task say nothing about the step; the low-cost models do these well
+        if tools and sum(m["role"] == "assistant" for m in messages[max(i for i, m in enumerate(messages) if m["role"] == "user"):]) >= HELPER_STEPS:
+            messages, body = messages + [{"role": "user", "content": ANSWER_NOW}], {**body, "tool_choice": "none"}
+        if ai_budget.used_up(tenant):
+            raise RuntimeError("Daily AI quota reached")  # Aadhi's own small model would take hours for these long conversations
     ai_router.candidates(mode, task, allow_cloud=allow_cloud)  # rejects unavailable providers before any work
     assistant._acquire()
     try:
@@ -225,6 +236,8 @@ def tool_completion(request):
         plan = ai_router.candidates(request["mode"], request["task"], allow_cloud=request["allow_cloud"])
         tenant = request["ctx"]["tenant"]
         within = [c for c in plan if not ai_budget.blocked(c[0], tenant)]
+        if request["ctx"].get("helper") and any(c[0] != "local" for c in within):
+            within = [c for c in within if c[0] != "local"]
         plan = within or plan  # past a spending cap: skip that provider while another model is left
         plan = [c for c in plan if ai_router.health.available(c[0])] + [c for c in plan if not ai_router.health.available(c[0])]
         body = {"messages": request["messages"], "max_tokens": request["max_tokens"], **request["tools"]}

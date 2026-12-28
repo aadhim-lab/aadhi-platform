@@ -183,6 +183,28 @@ class ToolCallingTests(CompatApiTests):
         self.assertEqual(body["tool_choice"], "auto")
         self.assertEqual(body["messages"][0]["role"], "system")
 
+    def test_aadhis_own_helpers_use_low_cost_models_and_come_to_an_end(self):
+        from services.core import ai_compat, helpers, mcp_server
+        ctx = {**mcp_server.authenticate(self.auth["Authorization"][7:]), "helper": True}
+        done = {"choices": [{"message": {"role": "assistant", "content": "Done."}, "finish_reason": "stop"}]}
+        step = [{"role": "assistant", "content": None, "tool_calls": [{"id": "c", "type": "function", "function": {"name": "list_products", "arguments": "{}"}}]},
+                {"role": "tool", "tool_call_id": "c", "content": "x"}]
+        ask = {"role": "user", "content": "Compare these APIs step by step and design a plan. " * 80}
+        cloud = {"AADHI_DEEPSEEK_API_KEY": "d", "AADHI_ANTHROPIC_API_KEY": "c"}
+        calls = self._upstream([done, done, ai_providers.ProviderError("down"), ai_providers.ProviderError("down")])
+        with patch.dict("os.environ", cloud), patch.object(helpers, "authenticate", return_value=ctx), patch.object(mcp_server, "authenticate", return_value=None):
+            send = lambda messages: self.client.post("/api/openai/v1/chat/completions", headers=self.auth, json={"model": "aadhi-universe", "tools": self.TOOLS, "messages": messages})  # noqa: E731
+            self.assertEqual(send([ask] + step).status_code, 200)
+            self.assertEqual(calls[0][:2], ("deepseek", "deepseek-flash"))
+            self.assertNotIn("tool_choice", calls[0][2])
+            send([ask] + step * ai_compat.HELPER_STEPS)
+            self.assertEqual(calls[1][2]["tool_choice"], "none")
+            self.assertEqual(calls[1][2]["messages"][-1]["content"], ai_compat.ANSWER_NOW)
+            self.assertEqual(send([ask]).status_code, 503)
+            self.assertNotIn("local", [c[0] for c in calls])
+            with patch("services.core.ai_budget.blocked", return_value="limit"):
+                self.assertEqual(send([ask]).status_code, 429)
+
     def test_tool_result_turn_streams(self):
         self._upstream([{"choices": [{"message": {"role": "assistant", "content": "3 products found."}, "finish_reason": "stop"}]}])
         messages = [{"role": "user", "content": "fetch products"},
@@ -442,6 +464,24 @@ class SpendingCapTests(unittest.TestCase):
         self.assertAlmostEqual(status["deepseek"]["today_usd"], 0.015, places=4)
         with patch.dict("os.environ", {"AADHI_ANTHROPIC_BUDGET_USD": "0.05", "AADHI_ORG_DAILY_USD": "100"}):
             self.assertIn("credit limit", ai_budget.blocked("claude", "org3"))
+
+    def test_repeated_input_is_counted_at_its_own_price(self):
+        from services.core import ai_budget
+        self.assertAlmostEqual(ai_budget.cost("deepseek", "deepseek-flash", 1_000_000, 0), 0.30)
+        self.assertAlmostEqual(ai_budget.cost("deepseek", "deepseek-flash", 1_000_000, 0, 900_000), 0.0354)
+        self.assertAlmostEqual(ai_budget.cost("claude", "claude-haiku-5-5", 1_000_000, 0, 900_000), 0.10)  # no known price: counted in full
+        answer = {"choices": [{"message": {"content": "ok"}}], "usage": {"prompt_tokens": 100_000, "completion_tokens": 0, "prompt_cache_hit_tokens": 90_000}}
+        with patch.object(ai_providers, "_remote_chat_completion", return_value=answer):
+            ai_providers.chat_completion("deepseek", "deepseek-flash", {"messages": []}, tenant="org1")
+        self.assertAlmostEqual(ai_budget.status()["providers"]["deepseek"]["today_usd"], 0.0035, places=4)
+
+    def test_used_up_only_when_no_paid_model_is_left(self):
+        from services.core import ai_budget
+        ai_budget.record("deepseek", "deepseek-flash", 10_000, 10_000, "org1")
+        self.assertFalse(ai_budget.used_up("org1"))
+        ai_budget.record("claude", "claude-sonnet-5-5", 10_000, 5_000, "org1")
+        self.assertTrue(ai_budget.used_up("org1"))
+        self.assertFalse(ai_budget.used_up("org2"))
 
     def test_everyday_work_goes_to_low_cost_models_and_capped_providers_are_skipped(self):
         from services.core import ai_budget

@@ -211,6 +211,19 @@ class ReadyHelperTests(unittest.TestCase):
         self.turn_on("ready_n8n")
         self.assertIn("tool:ready_n8n:check_website", refs())
 
+    def test_a_goal_waits_for_the_next_day_when_the_ai_limit_is_reached(self):
+        goal = {"goal": "Find suppliers", "steps": [{"title": "Find", "uses": "tool:ready_hermes:give_task", "instruction": "Find 3 suppliers of cake boxes in Pune"}]}
+        with patch("services.core.ai_budget.used_up", return_value=True), patch("services.core.connectors.call_tool") as sent:
+            made = self.call("POST", "/goals", goal)
+            orchestration.tick(wait=True)
+            step = self.call("GET", f"/goals/{made['id']}")["steps"][0]
+        sent.assert_not_called()
+        self.assertEqual(step["status"], "waiting")
+        self.assertIn("limit is used up", json.dumps(step))
+        with storage.connection() as db:
+            again = db.execute("SELECT available_at FROM mission_steps WHERE id=?", (step["id"],)).fetchone()["available_at"]
+        self.assertLess(abs(again / 1000 - (time.time() // 86400 + 1) * 86400), 120)
+
     def test_the_workflow_files_match_what_is_offered(self):
         files = {json.loads(f.read_text())["nodes"][0]["parameters"]["path"] for f in (ROOT / "deploy/n8n/workflows").glob("*.json")}
         self.assertEqual(files, {"aadhi/" + o["name"] for o in connectors.catalogue.BY_ID["ready_n8n"]["operations"]})
