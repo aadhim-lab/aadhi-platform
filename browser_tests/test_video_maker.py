@@ -32,6 +32,8 @@ class VideoMakerTests(unittest.TestCase):
             page.get_by_role("button", name="15 seconds").click()
             page.get_by_role("button", name="Make my video").click()
 
+            # No model answers here: Aadhi says so, and makes the simple version only when asked.
+            page.get_by_role("button", name="Use my own sentences").click(timeout=60_000)
             play = page.get_by_role("button", name="Play", exact=True)
             expect(play).to_be_enabled(timeout=60_000)
             play.click()

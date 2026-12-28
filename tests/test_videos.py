@@ -18,6 +18,28 @@ BOARD = {"title": "Asha's Bakery", "look": "coral", "music": "happy", "scenes": 
 CONCEPT = "Asha's Bakery feeds 300 homes every morning. Order before 9 pm."
 
 
+PLAN = {"goal": "sell", "wants": "People in the street order their bread here", "viewer": "Neighbours", "message": "Good mornings start with Asha", "feeling": "warm", "script": False, "best": 2, "ideas": [
+    {"title": "The sleepless oven", "story": "An oven is proud to wake first. One day it oversleeps. The whole street comes to wake it."},
+    {"title": "Follow the smell", "story": "A cat follows a smell through the dark street. It ends at a warm door."},
+    {"title": "Loved by 9000", "story": "9000 people cannot be wrong."}]}
+
+
+class PlanTests(unittest.TestCase):
+    def test_the_plan_is_checked(self):
+        plan = videos.check_plan(PLAN, CONCEPT)
+        self.assertEqual(([i["title"] for i in plan["ideas"]], plan["chosen"], plan["goal"]), (["The sleepless oven", "Follow the smell"], 1, "sell"))
+        for bad in (None, [], {}, {"ideas": "x"}, {"ideas": [{"title": "only a title"}, 5.5]}):
+            if bad != {"ideas": [{"title": "only a title"}, 5.5]}:
+                with self.assertRaises(ValueError):
+                    videos.check_plan(bad, CONCEPT)
+        self.assertEqual(videos.check_plan({**PLAN, "best": "nonsense", "goal": ["x"], "script": "yes"}, CONCEPT)["chosen"], 0)
+
+    def test_copied_lines_are_noticed(self):
+        board = {"scenes": [{"line": "Asha's Bakery feeds 300 homes"}, {"line": "Order before 9"}, {"line": "A cat follows a warm smell"}]}
+        self.assertEqual(videos.repeated(board, CONCEPT), ["Asha's Bakery feeds 300 homes"])
+        self.assertEqual(videos.repeated({"scenes": [{"line": "दिवाली की ढेर सारी शुभकामनाएं"}]}, "हमारी ओर से दिवाली की ढेर सारी शुभकामनाएं!"), ["दिवाली की ढेर सारी शुभकामनाएं"])
+
+
 class CheckTests(unittest.TestCase):
     def test_names_are_understood_and_unknown_things_are_dropped(self):
         board = videos.check(BOARD, CONCEPT, 30)
@@ -77,7 +99,7 @@ class VideoApiTests(unittest.TestCase):
         self.client = TestClient(app)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
-        self.asked, self.answer = [], json.dumps(BOARD)
+        self.asked, self.answer, self.plan = [], json.dumps(BOARD), json.dumps(PLAN)
         for p in (patch("services.core.ai_gateway.generate", side_effect=self.generate), patch.object(videos._pool, "submit", side_effect=lambda f, *a: f(*a))):
             p.start()
             self.addCleanup(p.stop)
@@ -90,9 +112,12 @@ class VideoApiTests(unittest.TestCase):
 
     def generate(self, messages, *args, **kwargs):
         self.asked.append(messages)
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return self.answer
+        answer = self.plan if messages[0]["content"] == videos._THINK else self.answer
+        if isinstance(answer, list):
+            answer = answer.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     def make(self, **more):
         return self.client.post(self.base, headers=self.h, json={"concept": CONCEPT, **more})
@@ -119,18 +144,61 @@ class VideoApiTests(unittest.TestCase):
         self.assertEqual(self.client.delete(path, headers=self.h).status_code, 204)
         self.assertEqual(self.client.get(path, headers=self.h).status_code, 404)
 
+    def test_it_thinks_before_it_writes(self):
+        video = self.make().json()
+        self.assertEqual((video["plan"]["wants"], video["plan"]["chosen"]), (PLAN["wants"], 1))
+        told = json.loads(self.asked[1][1]["content"])
+        self.assertEqual((told["story to tell"]["title"], told["brief"]["message"]), ("Follow the smell", PLAN["message"]))
+        self.assertNotIn("plan", self.client.get(self.base, headers=self.h).json()[0])
+
+        path = f"{self.base}/{video['id']}/rewrite"
+        other = self.client.post(path, headers=self.h, json={"idea": 0}).json()
+        self.assertEqual((other["plan"]["chosen"], len(self.asked)), (0, 3))
+        self.assertIn("sleepless oven", self.asked[-1][1]["content"])
+        self.assertEqual(self.client.post(path, headers=self.h, json={"idea": 2}).status_code, 422)
+
+        self.client.post(path, headers=self.h, json={})
+        self.assertIn("Follow the smell", json.loads(self.asked[-2][1]["content"])["ideas they have already seen, so find new ones"][1])
+
+    def test_lines_that_only_repeat_the_person_are_sent_back(self):
+        copy = {**BOARD, "scenes": [{"kind": "story", "line": "Asha's Bakery feeds 300 homes every morning", "things": ["bread"]}, {"kind": "story", "line": "Feeds 300 homes every morning", "things": ["house"]}, BOARD["scenes"][3]]}
+        self.answer = [json.dumps(copy), json.dumps(BOARD)]
+        self.assertEqual(self.make().json()["board"]["scenes"][0]["line"], "Fresh bread before sunrise")
+        self.assertIn("only repeat", self.asked[-1][-1]["content"])
+        # A finished script keeps the person's own words.
+        self.plan, self.answer = json.dumps({**PLAN, "script": True}), [json.dumps(copy)]
+        self.assertEqual(self.make().json()["board"]["scenes"][0]["line"], "Asha's Bakery feeds 300 homes every morning")
+
+    def test_a_video_is_made_when_only_the_plan_fails(self):
+        self.plan = OSError("busy")
+        video = self.make().json()
+        self.assertEqual((video["title"], video["plan"], video["note"]), ("Asha's Bakery", None, None))
+
     def test_a_failed_change_keeps_the_video(self):
         video = self.make().json()
         self.answer = OSError("down")
         after = self.client.post(f"{self.base}/{video['id']}/rewrite", headers=self.h, json={"change": "Shorter"}).json()
-        self.assertEqual((after["status"], after["board"]), ("ready", video["board"]))
+        self.assertEqual((after["status"], after["board"], after["plan"]), ("ready", video["board"], video["plan"]))
         self.assertIn("as it was", after["note"])
 
-    def test_without_ai_the_person_still_gets_a_video(self):
+    def test_without_ai_it_says_so_and_never_passes_the_typed_text_off_as_a_video(self):
         self.answer = "Sorry, I cannot"
         video = self.make().json()
-        self.assertEqual(video["status"], "ready")
-        self.assertIn("simple version", video["note"])
+        self.assertEqual((video["status"], video["board"], video["plan"]["chosen"]), ("failed", None, 1))
+        self.assertIn("did not answer", video["note"])
+        path = f"{self.base}/{video['id']}/rewrite"
+        with patch("services.core.ai_budget.blocked", return_value="organization daily AI limit reached ($1.00)"):
+            self.assertIn("for today", self.client.post(path, headers=self.h, json={}).json()["note"])
+        # The simple version is there for those who ask for it.
+        simple = self.client.post(path, headers=self.h, json={"simple": True}).json()
+        self.assertEqual((simple["status"], simple["board"]["scenes"][0]["line"]), ("ready", "Asha's Bakery feeds 300 homes every morning"))
+        # Trying again goes on with the thinking that was done.
+        self.answer = "no"
+        again = self.make().json()
+        self.answer = json.dumps(BOARD)
+        self.asked.clear()
+        self.assertEqual(self.client.post(f"{self.base}/{again['id']}/rewrite", headers=self.h, json={}).json()["status"], "ready")
+        self.assertEqual(len(self.asked), 1)
 
     def test_other_organizations_and_limits(self):
         video = self.make().json()

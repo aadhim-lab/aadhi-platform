@@ -5,14 +5,19 @@
 ## How a video is made
 
 1. The person describes the concept and picks a shape (wide, tall, square) and a length (15, 30 or 60 seconds).
-2. The organization's AI model writes a **storyboard** as JSON (`services/core/videos.py`): the kind of each scene, the place, the
-   pictures that act in it and the words. It counts as one of the organization's daily AI requests and runs in the background.
-3. The server checks the storyboard: only known scenes, places and pictures, limited text, and **no figure that the person did not write**
+2. **Thinking.** The organization's AI model works out what the person wants, who watches, the one thing to remember, and three different
+   story ideas (the **plan**). The page shows it while the scenes are written, and the person can choose another idea later.
+3. The model turns the best idea into a **storyboard** as JSON (`services/core/videos.py`): the kind of each scene, the place, the
+   pictures that act in it and the words. A storyboard whose lines only repeat the
+   person's sentences is sent back once, unless the text is a finished script. All of it counts as one of the organization's daily AI requests.
+4. The server checks the storyboard: only known scenes, places and pictures, limited text, and **no figure that the person did not write**
    (counts up to 10 are allowed).
-4. The browser draws and scores the video from the storyboard and saves the file. The server never renders, so it needs no graphics
+5. The browser draws and scores the video from the storyboard and saves the file. The server never renders, so it needs no graphics
    card, no video service and no extra setting.
 
-When no AI model answers, the person gets a simple version made from their own sentences, and the page says so.
+When no AI model answers, the page says so and why, and offers **Try again**. **Use my own sentences** makes a simple version without a story.
+It used to be made without asking, and people took it for Aadhi's work. The usual cause is the daily spending limit of the organization
+(`AADHI_ORG_DAILY_USD`): only the private model is left then.
 
 ## Files
 
