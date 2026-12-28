@@ -10,6 +10,13 @@ vps1. Newest first. Each entry links its pull request.
 - It now works out what the person wants and finds three story ideas before it writes, shows this on the page, and lets the person choose another idea. Lines that only repeat the typed text are sent back.
 - Storyboards are no longer treated as programming work, which sent them to the slowest private model.
 
+## 28 December 2026
+
+**Research by agents costs much less**
+- Hermes and OpenClaw always use the low-cost models. A task with a long description or a word such as "compare" ran on the most expensive ones before, and a few web searches could use up an organization's daily limit.
+- Input that DeepSeek still has from the step before is counted at DeepSeek's price for it, and not at the full price (`ai_budget.py`).
+- A helper answers after 25 steps at the latest. When the day's AI limit is used up, a goal says so and goes on by itself the next day.
+
 ## 26 December 2026
 
 **Social Media Agent** (`/social`)

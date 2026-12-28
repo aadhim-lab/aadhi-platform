@@ -43,6 +43,9 @@ PRICES = {
     "gpt-6.2-sol": (2.00, 10.00),
     "gpt-6.3-astra": (8.00, 40.00),
 }
+# Input the provider still had from the call before, which agents send again with every step (https://api-docs.deepseek.com/quick_start/pricing).
+# Providers without an entry are counted at the full price.
+REPEATED = {"deepseek-flash": 0.006, "deepseek-v4-pro": 0.044}
 UNKNOWN_PRICE = (8.00, 40.00)
 OLLAMA_CLOUD_PRICE = (0.50, 2.00)  # subscription plan; priced so heavy use still shows up
 
@@ -81,9 +84,12 @@ def price(provider, model):
     return UNKNOWN_PRICE
 
 
-def cost(provider, model, input_tokens, output_tokens):
+def cost(provider, model, input_tokens, output_tokens, repeated_tokens=0):
+    """``repeated_tokens`` is the part of the input that the provider read from its cache."""
     rate_in, rate_out = price(provider, model)
-    return (max(0, input_tokens) * rate_in + max(0, output_tokens) * rate_out) / 1_000_000
+    repeated = min(max(0, repeated_tokens), max(0, input_tokens))
+    rate_repeated = next((REPEATED[k] for k in REPEATED if (model or "").lower().startswith(k)), rate_in) if provider != "ollama_cloud" else rate_in
+    return ((max(0, input_tokens) - repeated) * rate_in + repeated * rate_repeated + max(0, output_tokens) * rate_out) / 1_000_000
 
 
 def tokens(chars):
@@ -156,11 +162,22 @@ def blocked(provider, tenant=None):
     return None
 
 
-def record(provider, model, input_tokens, output_tokens, tenant=None):
+def used_up(tenant):
+    """Whether paid models are set up and every one of them is past a limit, for this organization."""
+    from . import ai_router
+    paid = [p for p in ai_router.configured_providers() if p in PAID]
+    return bool(paid) and ai_router.tenant_policy(tenant)["allow_cloud"] and all(blocked(p, tenant) for p in paid)
+
+
+def seconds_to_reset():
+    return int(86400 - time.time() % 86400) + 60
+
+
+def record(provider, model, input_tokens, output_tokens, tenant=None, repeated_tokens=0):
     """Add one call to the ledger. Returns its cost in USD."""
     if provider not in PAID:
         return 0.0
-    usd = cost(provider, model, input_tokens, output_tokens)
+    usd = cost(provider, model, input_tokens, output_tokens, repeated_tokens)
     tenant = current_tenant(tenant)
     micro = int(round(usd * 1_000_000))
     try:

@@ -23,6 +23,7 @@ Without the settings below nothing is offered and nothing changes.
 - **Network**: `deploy/helpers/firewall.sh` lets the containers reach the public internet only, not this server, private addresses or mail ports. The service does not start without these rules.
 - **Reading pages**: Hermes' free search cannot open pages, and its page readers are other companies' services. `hermes_pages.py` reads them inside the customer's container instead, so no other company sees what is read.
 - **Model key**: a helper thinks with Aadhi Universe. Its key is derived, not stored. It opens the chat API and nothing else, uses the organization's own allowance, and stops working when the helper is turned off or removed.
+- **Cost**: a helper sends its whole conversation again with every step, so it always uses the low-cost models (DeepSeek Flash first), whatever the task says. After 25 steps it has to answer with what it has. When the day's AI limits are used up, its tasks wait until midnight UTC and go on by themselves; Aadhi's own small model is not used for them.
 - **Approval**: every task from Orchestration waits for approval unless the customer allows it from now on. The n8n workflows only read public information, so they run without asking.
 - **n8n** has no screen, no published port and blocks private addresses (`N8N_SSRF_PROTECTION_ENABLED`). Customers do not build workflows in it: its free licence does not allow that.
 - **Removing** a helper deletes its container and everything it kept.

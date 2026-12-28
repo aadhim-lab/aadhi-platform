@@ -489,7 +489,9 @@ def chat_completion(provider, model, body, *, timeout=60, tenant=None):
     message = result["choices"][0]["message"]
     prompt = usage.get("prompt_tokens") or ai_budget.tokens(_chars(body.get("messages")) + len(json.dumps(body.get("tools") or [])))
     completion = usage.get("completion_tokens") or ai_budget.tokens(len(message.get("content") or "") + len(json.dumps(message.get("tool_calls") or [])))
-    ai_budget.record(provider, model, int(prompt), int(completion), tenant)
+    details = usage.get("prompt_tokens_details") if isinstance(usage.get("prompt_tokens_details"), dict) else {}
+    repeated = usage.get("prompt_cache_hit_tokens") or details.get("cached_tokens") or 0
+    ai_budget.record(provider, model, int(prompt), int(completion), tenant, int(repeated))
     return result
 
 
