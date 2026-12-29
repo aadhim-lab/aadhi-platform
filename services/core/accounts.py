@@ -517,12 +517,12 @@ def sweep(now=None):
         for email in contacts:
             if row["status"] == "trial":
                 paragraphs = [f"The free Aadhi trial for <b>{name}</b> ends on <b>{_date(row['ends_at'])}</b>.",
-                              "To keep your agents, apps and data, choose a plan and pay online by UPI, card or net banking. "
-                              "If your company needs a GST invoice or a purchase order first, use <i>Request an invoice</i> on the billing page and our team will contact you.",
+                              "To keep your agents, apps and data, choose a plan and request a quote. "
+                              "Use <i>Request for quote</i> on the billing page and our team will contact you.",
                               f"If you do nothing, the workspace becomes read-only on that date and its data is reset {reset_grace_days()} days later."]
             else:
                 paragraphs = [f"The Aadhi plan for <b>{name}</b> renews on <b>{_date(row['ends_at'])}</b>.",
-                              "Pay the next period online, or request an invoice from the billing page, to avoid interruption."]
+                              "Pay the next period online, or request a quote from the billing page, to avoid interruption."]
             mailer.send(email, f"Your Aadhi {'trial' if row['status'] == 'trial' else 'plan'} ends on {_date(row['ends_at'])}",
                         "Keep your Aadhi workspace running", paragraphs, ("Choose a plan", billing_link),
                         kind="trial_reminder", tenant=row["tenant_id"])
@@ -544,10 +544,10 @@ def sweep(now=None):
                 paragraphs = [f"The free trial for <b>{name}</b> has ended and the workspace is now read-only.",
                               f"Pay for a plan before <b>{reset_date}</b> to continue where you left off. After that date the workspace data "
                               "(tasks, runs, agents, connections and apps) is reset; your account and team stay.",
-                              "Need an invoice, a quote or more time? Reply to this email or request an invoice from the billing page."]
+                              "Need an invoice, a quote or more time? Reply to this email or request a quote from the billing page."]
             else:
                 paragraphs = [f"The paid period for <b>{name}</b> has ended and the workspace is read-only until it is renewed.",
-                              "Your data is kept. Renew online or request an invoice from the billing page."]
+                              "Your data is kept. Renew online or request a quote from the billing page."]
             mailer.send(email, "Your Aadhi workspace is read-only", "Your workspace is paused", paragraphs,
                         ("Renew now", billing_link), kind="trial_expired", tenant=row["tenant_id"])
     for row in resets:

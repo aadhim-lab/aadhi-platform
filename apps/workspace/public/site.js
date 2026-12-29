@@ -41,6 +41,7 @@
  }
  window.aadhiSubmitRequest=submitRequest;
  const demo=document.getElementById('demo-form');
+ if(demo&&/[?&]interest=quote/.test(location.search))demo.elements.interest.value='Request for quote';
  if(demo)demo.addEventListener('submit',e=>{e.preventDefault();submitRequest(demo,'demo');});
 })();
 

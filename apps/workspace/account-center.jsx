@@ -140,7 +140,7 @@ export function Billing() {
       const result = await api(tenant, '/billing/orders', 'POST', {plan, cycle, method, ...extra});
       if (method === 'gateway' && result.payment_url) { location.href = result.payment_url; return; }
       if (method === 'upi') setUpi(result);
-      if (method === 'invoice') { setInvoiceFor(''); setNotice('Invoice requested. We will email it within one business day; your workspace stays as it is meanwhile.'); }
+      if (method === 'invoice') { setInvoiceFor(''); setNotice('Quote requested. We will email it within one business day; your workspace stays as it is meanwhile.'); }
       await load();
     } catch (e) { setNotice(e.message); }
     finally { setBusy(''); }
@@ -164,9 +164,7 @@ export function Billing() {
 
   return <div className="ax-page">
     <PageHeader title="Plan & billing">
-      See your plan, choose a new one, and find your invoices. {data && (data.gateway || data.upi)
-        ? `Pay ${data.gateway ? 'online by UPI, card or net banking' : 'by UPI'}, or ask for a GST invoice to pay by bank transfer.`
-        : data ? 'To buy a plan, request an invoice and pay by bank transfer or UPI.' : ''}
+      See your plan, request a quote for a new one, and find your invoices.
     </PageHeader>
     {error && <p role="alert" className="ax-error">{error}</p>}
     {notice && <p role="status" className="acct-notice" ref={top}>{notice}</p>}
@@ -185,29 +183,29 @@ export function Billing() {
 
       <div className="acct-cycle" role="group" aria-label="Billing cycle">
         <button type="button" aria-pressed={cycle === 'monthly'} onClick={() => setCycle('monthly')}>Monthly</button>
-        <button type="button" aria-pressed={cycle === 'yearly'} onClick={() => setCycle('yearly')}>Yearly <small>2 months free</small></button>
+        <button type="button" aria-pressed={cycle === 'yearly'} onClick={() => setCycle('yearly')}>Yearly</button>
       </div>
       <div className="ax-plan-grid">
         {Object.entries(data.plans).map(([id, plan]) => {
           const price = plan[cycle];
           const current = sub.plan === id && sub.status === 'active';
           return <article key={id} className="ax-plan-card" data-current={current}>
-            <div className="ax-plan-top"><h3>{plan.name}</h3><strong>{price == null ? 'Custom' : rupees(price)}<small>{price == null ? '' : cycle === 'monthly' ? ' / month' : ' / year'}</small></strong></div>
-            <p className="ax-plan-engine">For {plan.for.toLowerCase()}{price != null && ` · plus ${data.gst_percent}% GST`}</p>
+            <div className="ax-plan-top"><h3>{plan.name}</h3><strong>Made for you</strong></div>
+            <p className="ax-plan-engine">For {plan.for.toLowerCase()}</p>
             <ul>{plan.features.map(f => <li key={f}>{f}</li>)}</ul>
             {!data.can_manage ? <p className="ax-note">Ask an owner, admin or billing contact to change the plan.</p>
               : <div className="acct-pay">
-                {price != null && data.gateway && <button type="button" className="ax-primary" disabled={!!busy} onClick={() => order(id, 'gateway')}>
-                  {busy === id + 'gateway' ? 'Opening payment…' : current ? 'Renew online' : 'Pay online'}</button>}
-                {price != null && data.upi && <button type="button" className={data.gateway ? '' : 'ax-primary'} disabled={!!busy} onClick={() => order(id, 'upi')}>
-                  {busy === id + 'upi' ? 'Preparing…' : 'Pay by UPI'}</button>}
-                <button type="button" className={price != null && !data.gateway && !data.upi ? 'ax-primary' : ''} disabled={!!busy} onClick={() => setInvoiceFor(id)}>{id === 'enterprise' ? 'Contact us for a quote' : 'Request an invoice'}</button>
+                {current && price != null && data.gateway && <button type="button" className="ax-primary" disabled={!!busy} onClick={() => order(id, 'gateway')}>
+                  {busy === id + 'gateway' ? 'Opening payment…' : 'Renew online'}</button>}
+                {current && price != null && data.upi && <button type="button" className={data.gateway ? '' : 'ax-primary'} disabled={!!busy} onClick={() => order(id, 'upi')}>
+                  {busy === id + 'upi' ? 'Preparing…' : 'Renew by UPI'}</button>}
+                <button type="button" className={current && (data.gateway || data.upi) ? '' : 'ax-primary'} disabled={!!busy} onClick={() => setInvoiceFor(id)}>Request for quote</button>
               </div>}
           </article>;
         })}
       </div>
       {data.gateway_mode === 'test' && <p className="acct-notice" role="status"><strong>Test mode.</strong> Payments go through Razorpay's test environment; no real money moves. Use Razorpay's test UPI ID or test cards.</p>}
-      {!data.gateway && !data.upi && <p className="ax-note">How to pay: select <strong>Request an invoice</strong>. We email the invoice and payment details from {data.contact} within one business day, and your plan starts once the payment arrives. Paying online opens soon.</p>}
+      {!data.gateway && !data.upi && <p className="ax-note">Select <strong>Request for quote</strong>. We email your quote from {data.contact} within one business day, and your plan starts once you accept it and the payment arrives.</p>}
 
       {invoiceFor && <div ref={form}><InvoiceRequest plan={data.plans[invoiceFor]} busy={!!busy} onCancel={() => setInvoiceFor('')}
         onSubmit={fields => order(invoiceFor, 'invoice', fields)} contact={data.contact} /></div>}
@@ -220,9 +218,9 @@ export function Billing() {
             <tbody>{data.orders.map(row => <tr key={row.id}>
               <td><code>{row.id}</code>{row.invoice_no && <small>Invoice {row.invoice_no}</small>}</td>
               <td>{data.plans[row.plan]?.name || row.plan} · {row.cycle}</td>
-              <td>{row.total ? rupees(row.total) : 'Quote'}</td>
+              <td>{row.total && row.status !== 'invoice_requested' ? rupees(row.total) : 'Quote'}</td>
               <td><span className="at-status" data-tone={{paid: 'good', verifying: 'info', pending: 'warn', invoice_requested: 'info', cancelled: 'muted'}[row.status]}>
-                {{paid: 'Paid', verifying: 'Confirming', pending: 'Awaiting payment', invoice_requested: 'Invoice requested', cancelled: 'Cancelled'}[row.status] || row.status}</span></td>
+                {{paid: 'Paid', verifying: 'Confirming', pending: 'Awaiting payment', invoice_requested: 'Quote requested', cancelled: 'Cancelled'}[row.status] || row.status}</span></td>
               <td>{day(row.paid_at || row.created_at)}</td>
               <td className="acct-actions">
                 {row.status === 'paid' && <button type="button" onClick={() => showInvoice(row.id)}>Invoice</button>}
@@ -244,8 +242,8 @@ function InvoiceRequest({plan, busy, onCancel, onSubmit, contact}) {
   const [fields, setFields] = useState({name: '', gstin: '', address: '', note: ''});
   const set = key => e => setFields({...fields, [key]: e.target.value});
   return <form className="ax-panel acct-form" method="post" aria-labelledby="invoice-request-title" onSubmit={e => { e.preventDefault(); onSubmit(fields); }}>
-    <h2 id="invoice-request-title">Request an invoice for {plan.name}</h2>
-    <p className="ax-note">For bank transfer, purchase orders or a GST invoice before payment. We reply from {contact} within one business day.</p>
+    <h2 id="invoice-request-title">Request for quote: {plan.name}</h2>
+    <p className="ax-note">Tell us what you need and we will prepare a quote for you. We reply from {contact} within one business day.</p>
     <div className="acct-grid">
       <label>Billing name<input value={fields.name} onChange={set('name')} maxLength={200} placeholder="Company name on the invoice" /></label>
       <label>GSTIN (optional)<input value={fields.gstin} onChange={set('gstin')} maxLength={15} pattern="[0-9]{2}[A-Za-z0-9]{13}" title="15 characters, for example 29ABCDE1234F1Z5" placeholder="29ABCDE1234F1Z5" /></label>

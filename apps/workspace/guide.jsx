@@ -55,7 +55,7 @@ export const GUIDES = {
   '/team': {title: 'Team', what: 'Who can work in your organization, and what each person may do.',
     steps: ['Enter a teammate’s email and choose a role. Member fits most people.', 'They get a link to join.', 'Change a role or remove a person here at any time.'], tip: 'What each role can do is listed under “Workspace settings”.'},
   '/billing': {title: 'Plan & billing', what: 'Your plan, and your invoices.',
-    steps: ['See how long your trial or plan runs.', 'Choose a plan, and press “Request an invoice”.', 'Your plan starts when the payment arrives.']},
+    steps: ['See how long your trial or plan runs.', 'Choose a plan, and press “Request for quote”.', 'Your plan starts when the payment arrives.']},
   '/ai-hub': {title: 'AI models', what: 'Which AI answers you and runs your agents.',
     steps: ['Keep Auto if you are not sure. It picks a good one for each job.', 'See here how much of today’s allowance is used.']},
   '/security': {title: 'Workspace settings', what: 'The kind of systems you work with, and what each role can do.',

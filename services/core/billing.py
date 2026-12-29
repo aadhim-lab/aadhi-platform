@@ -134,7 +134,7 @@ def _amounts(plan, cycle):
         raise ValueError("Choose a plan and billing cycle")
     amount = plans[plan][cycle]
     if amount is None:
-        raise ValueError("Enterprise is billed by invoice. Use Request an invoice.")
+        raise ValueError("Enterprise plans are made for you. Use Request for quote.")
     tax = round(amount * gst_percent() / 100)
     return amount, tax, amount + tax
 
@@ -149,9 +149,9 @@ def create_order(uid, tenant, plan, cycle, method, billing=None):
     else:
         amount, tax, total = _amounts(plan, cycle)
     if method == "gateway" and not gateway_configured():
-        raise LookupError("Online payment is not set up yet. Use UPI or request an invoice.")
+        raise LookupError("Online payment is not set up yet. Request a quote instead.")
     if method == "upi" and not upi_details():
-        raise LookupError("UPI payment is not set up yet. Request an invoice instead.")
+        raise LookupError("UPI payment is not set up yet. Request a quote instead.")
     order_id = "AAD" + time.strftime("%y%m%d") + uuid.uuid4().hex[:8].upper()
     now = int(time.time())
     with connection() as db:
@@ -176,14 +176,14 @@ def create_order(uid, tenant, plan, cycle, method, billing=None):
     else:
         contact = os.environ.get("AADHI_BILLING_CONTACT", "admin@aadhi.io")
         if contact:
-            mailer.send(contact, f"Invoice requested: {org} ({plan}, {cycle})", "Invoice requested", [
-                f"<b>{org}</b> ({email}) asked for an invoice for <b>{plan}</b>, billed {cycle}.",
+            mailer.send(contact, f"Quote requested: {org} ({plan}, {cycle})", "Quote requested", [
+                f"<b>{org}</b> ({email}) asked for a quote for <b>{plan}</b>, billed {cycle}.",
                 f"Order {order_id}. Billing name: {billing.get('name') or org}. GSTIN: {billing.get('gstin') or 'not given'}.",
                 f"Note: {billing.get('note') or 'none'}",
             ], ("Open billing admin", f"{mailer.public_url()}/admin"), kind="invoice_request", tenant=tenant)
-        mailer.send(email, "We received your invoice request", "Invoice request received", [
-            f"Thanks. Our team will send an invoice for order <b>{order_id}</b> within one business day.",
-            "Your workspace stays as it is meanwhile. If your trial is about to end, we will extend it while the invoice is processed.",
+        mailer.send(email, "We received your quote request", "Quote request received", [
+            f"Thanks. Our team will send your quote for order <b>{order_id}</b> within one business day.",
+            "Your workspace stays as it is meanwhile. If your trial is about to end, we will extend it while we prepare your quote.",
         ], kind="invoice_request_ack", tenant=tenant)
     return result
 
