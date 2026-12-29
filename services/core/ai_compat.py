@@ -124,7 +124,8 @@ def _tool_messages(raw):
 
 
 # A helper of Aadhi sends its whole conversation again with every step. After this many steps it has to answer.
-HELPER_STEPS = 25
+# The same goes for this many answers from its tools: it can ask for several in one step.
+HELPER_STEPS, HELPER_LOOKUPS = 25, 40
 ANSWER_NOW = "You have used all the steps for this task. Write the best final answer now from what you found, and say what is missing."
 
 
@@ -160,14 +161,16 @@ def prepare(ctx, body):
     task = "code" if tools and not prompt else ai_router.classify(prompt)
     if ctx.get("helper"):
         task = "research"  # the words of the task say nothing about the step; the low-cost models do these well
-        if tools and sum(m["role"] == "assistant" for m in messages[max(i for i, m in enumerate(messages) if m["role"] == "user"):]) >= HELPER_STEPS:
+        since = [m["role"] for m in messages[max(i for i, m in enumerate(messages) if m["role"] == "user"):]]
+        if tools and (since.count("assistant") >= HELPER_STEPS or since.count("tool") >= HELPER_LOOKUPS):
             messages, body = messages + [{"role": "user", "content": ANSWER_NOW}], {**body, "tool_choice": "none"}
         if ai_budget.used_up(tenant):
             raise RuntimeError("Daily AI quota reached")  # Aadhi's own small model would take hours for these long conversations
     ai_router.candidates(mode, task, allow_cloud=allow_cloud)  # rejects unavailable providers before any work
     assistant._acquire()
     try:
-        assistant.reserve_usage(uid, tenant)
+        # One task of a helper is dozens of requests: a few would use up the day's number. Its limits are the money and the steps.
+        assistant.reserve_usage(uid, tenant, count=not (ctx.get("helper") and allow_cloud))
     except BaseException:
         assistant._slots.release()
         raise

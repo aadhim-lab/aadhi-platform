@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from services.core import ai_providers, ai_router, main
+from services.core import ai_providers, ai_router, main, storage
 from tests.test_ai_router import FakeProviders
 
 
@@ -191,7 +191,7 @@ class ToolCallingTests(CompatApiTests):
                 {"role": "tool", "tool_call_id": "c", "content": "x"}]
         ask = {"role": "user", "content": "Compare these APIs step by step and design a plan. " * 80}
         cloud = {"AADHI_DEEPSEEK_API_KEY": "d", "AADHI_ANTHROPIC_API_KEY": "c"}
-        calls = self._upstream([done, done, ai_providers.ProviderError("down"), ai_providers.ProviderError("down")])
+        calls = self._upstream([done, done, ai_providers.ProviderError("down"), ai_providers.ProviderError("down"), done])
         with patch.dict("os.environ", cloud), patch.object(helpers, "authenticate", return_value=ctx), patch.object(mcp_server, "authenticate", return_value=None):
             send = lambda messages: self.client.post("/api/openai/v1/chat/completions", headers=self.auth, json={"model": "aadhi-universe", "tools": self.TOOLS, "messages": messages})  # noqa: E731
             self.assertEqual(send([ask] + step).status_code, 200)
@@ -201,6 +201,13 @@ class ToolCallingTests(CompatApiTests):
             self.assertEqual(calls[1][2]["tool_choice"], "none")
             self.assertEqual(calls[1][2]["messages"][-1]["content"], ai_compat.ANSWER_NOW)
             self.assertEqual(send([ask]).status_code, 503)
+            calls.clear()  # several lookups in one step also count
+            many = {**step[0], "tool_calls": [{**step[0]["tool_calls"][0], "id": f"c{i}"} for i in range(ai_compat.HELPER_LOOKUPS)]}
+            send([ask, many] + [{**step[1], "tool_call_id": f"c{i}"} for i in range(ai_compat.HELPER_LOOKUPS)])
+            self.assertEqual(calls[0][2]["tool_choice"], "none")
+            # One task takes dozens of requests: they do not use up the number that people have for a day.
+            with storage.connection() as db:
+                self.assertIsNone(db.execute("SELECT requests FROM assistant_usage WHERE tenant_id=?", (ctx["tenant"],)).fetchone())
             self.assertNotIn("local", [c[0] for c in calls])
             with patch("services.core.ai_budget.blocked", return_value="limit"):
                 self.assertEqual(send([ask]).status_code, 429)

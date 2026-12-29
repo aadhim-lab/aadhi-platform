@@ -29,7 +29,8 @@ def authorize(uid,tenant):
         if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
             raise PermissionError("Tenant stopped")
 
-def reserve_usage(uid,tenant):
+def reserve_usage(uid,tenant,count=True):
+    """Count one request against the organization's day. `count=False` only checks that it may work at all."""
     limit=int(os.environ.get("AADHI_ASSISTANT_DAILY_LIMIT","100"))
     if not 1<=limit<=100000:
         raise RuntimeError("Invalid assistant quota configuration")
@@ -39,6 +40,8 @@ def reserve_usage(uid,tenant):
         identity.require_membership(db,uid,tenant)
         if db.execute("SELECT 1 FROM tenant_stop WHERE tenant_id=?",(tenant,)).fetchone():
             raise PermissionError("Tenant stopped")
+        if not count:
+            return
         row=db.execute("SELECT requests FROM assistant_usage WHERE tenant_id=? AND day=?",(tenant,day)).fetchone()
         if row and row["requests"]>=limit:
             raise RuntimeError("Assistant daily quota reached")

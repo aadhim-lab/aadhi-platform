@@ -7,6 +7,7 @@ vps1. Newest first. Each entry links its pull request.
 
 **A goal that waits for you no longer uses AI**
 - When a step had failed in a connected system or a built agent and the goal asked the person what to do, the same check was made again every one or two minutes, with a new AI call and a new notification each time, until the person answered. It is now made once. If the work succeeds later, the goal still goes on by itself.
+- Research by Hermes and OpenClaw no longer counts against the 100 AI requests that an organization has per day. One task takes dozens, so the third task of a day said that the AI limit was used up while money was left. The limits in dollars still apply, and a task ends after 25 steps or 40 lookups.
 - Checking the work of a goal is no longer mistaken for programming, which sent it to the slowest models.
 
 ## 28 December 2026
