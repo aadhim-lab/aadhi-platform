@@ -23,7 +23,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from . import agent_actions, agent_builder, ai_plans, connectors, notifications, scheduling, social
+from . import agent_actions, agent_builder, ai_budget, ai_plans, connectors, notifications, scheduling, social
 from .connector_catalogue import BY_ID, OUTSIDE
 from .identity import require_membership
 from .storage import connection
@@ -362,7 +362,8 @@ def _run_step(mission, step, steps):
     except connectors.Uncertain as error:
         _ask(mission, step, "check", str(error))
     except (connectors.Busy, OverflowError) as error:
-        _again_or_fail(step, str(error), wait=max(60, getattr(error, "retry_after", None) or 60), limit=10)
+        wait = max(60, getattr(error, "retry_after", None) or 60)
+        _again_or_fail(step, str(error), wait=wait if wait < 3600 else wait // max(1, step["tries"]), limit=10)  # a set time stays that time
     except (ValueError, LookupError, PermissionError, connectors.ConnectorError) as error:
         _again_or_fail(step, str(error), limit=1)
     except Exception as error:  # noqa: BLE001 - usually the AI or the network: worth another try
@@ -463,6 +464,12 @@ def _in_app(uid, tenant, mission, step, option, connector_id, tool, context):
         _log.info("Step %s was changed while it started", step["id"])
 
 
+def _limit_reached():
+    busy = connectors.Busy("Today's AI limit is used up. This goes on by itself after midnight UTC (5:30 AM in India).")
+    busy.retry_after = ai_budget.seconds_to_reset()
+    return busy
+
+
 def _only_research(uid, tenant, step, place, steps):
     """Whether one of Aadhi's own research agents may start without a yes: it only looks things up, for someone who could
     approve it anyway, and gets nothing from the organization's systems or from the person's answers with contact details."""
@@ -506,11 +513,15 @@ def _outside(uid, tenant, mission, step, option, context, steps=()):
                 raise NeedsYou("approval", f"{option['group']} should do this: {step['instruction']}")
     if not cid:
         cid = connectors.ready_connection(step["approved_by"] or uid, tenant, place)
+    if place in RESEARCH and ai_budget.used_up(tenant):
+        raise _limit_reached()
     step["sent"] = option["access"] != "read"
     outcome = connectors.call_tool(step["approved_by"] or uid, tenant, cid, tool, arguments, channel="agent")
     data = outcome.get("structured")
     text = data.get("answer") if isinstance(data, dict) and isinstance(data.get("answer"), str) else \
         json.dumps(data, ensure_ascii=False, indent=1) if data else "\n".join(c.get("text", "") for c in outcome.get("content") or [])
+    if place in RESEARCH and "Daily AI quota reached" in text[:1000]:
+        raise _limit_reached()
     if outcome.get("is_error"):
         raise ValueError(f"{option['group']} answered with an error: {_short(text, 300)}")
     _set_step(step["id"], "done", result=_short(text, 20000) or f"{option['group']} finished and sent no answer.")

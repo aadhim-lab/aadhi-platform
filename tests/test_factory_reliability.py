@@ -156,6 +156,13 @@ class StoreKitTests(unittest.TestCase):
         self.assertEqual(json.loads(revised["store.json"])["title"], "Spice Trail")
         self.assertEqual(len(json.loads(revised["store.json"])["products"]), 3)
 
+    def test_store_request_it_cannot_express_becomes_code(self):
+        files = source({"title": "Spice Route", "app_type": "ecommerce"}, lambda _: json.dumps(STORE_SPEC))["files"]
+        replies = iter([json.dumps({"fits": False}), json.dumps({"change": ["app.js"], "add": []}), "/* accounts */"])
+        revised = revise_source(files, "Let customers create accounts", lambda m: next(replies))
+        self.assertNotIn("store.json", revised)
+        self.assertEqual(revised["app.js"].strip(), "/* accounts */")
+
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_runtime_is_valid_javascript(self):
         path = os.path.join(os.path.dirname(store_kit.__file__), "store.js")

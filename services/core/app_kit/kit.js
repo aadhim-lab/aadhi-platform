@@ -4,7 +4,10 @@
   'use strict';
   var SPEC = window.APP_SPEC || {title: 'App', entities: []};
   var ENTITIES = SPEC.entities || [];
-  var STORE = 'aadhi-kit:' + (SPEC.id || SPEC.title || 'app') + ':';
+  var BASE = 'aadhi-kit:' + (SPEC.id || SPEC.title || 'app') + ':';
+  var STORE = BASE;
+  var ACCOUNTS = SPEC.accounts && SPEC.accounts.enabled ? SPEC.accounts : null;
+  var USER = null;
   var CURRENCY = SPEC.currency || 'INR';
   var PAGE_SIZE = 12;
   var state = {route: '', search: {}, filters: {}, sort: {}, page: {}, view: {}};
@@ -77,6 +80,7 @@
 
   /* ------------------------------------------------------------------ toast + modal */
   function toast(message) {
+    document.querySelectorAll('.kit-toast').forEach(function (old) { old.remove(); });
     var t = el('div', {class: 'kit-toast', role: 'status', text: message});
     document.body.appendChild(t); setTimeout(function () { t.classList.add('out'); }, 2400); setTimeout(function () { t.remove(); }, 2900);
   }
@@ -373,33 +377,140 @@
       el('section', {class: 'kit-card'}, [el('h3', {text: 'About'}), el('p', {text: SPEC.tagline || SPEC.title}), el('p', {class: 'kit-muted', text: 'Built with Aadhi App Builder.'})])]);
   }
 
+  /* ------------------------------------------------------------------ accounts
+     Sign-up, sign-in, profile and log out. Accounts are kept in this browser; passwords are stored
+     only as salted SHA-256 hashes. With accounts.private each person sees only their own records. */
+  function users() { try { return JSON.parse(localStorage.getItem(BASE + 'users') || '[]'); } catch (e) { return []; } }
+  function saveUsers(list) { localStorage.setItem(BASE + 'users', JSON.stringify(list)); }
+  function hex(bytes) { return Array.prototype.map.call(new Uint8Array(bytes), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  function hashPassword(salt, password) {
+    var text = salt + ':' + password;
+    if (window.crypto && crypto.subtle && window.TextEncoder) return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(hex);
+    var h1 = 0x811c9dc5, h2 = 0x1b873593;
+    for (var round = 0; round < 2000; round++) for (var i = 0; i < text.length; i++) { h1 = Math.imul(h1 ^ text.charCodeAt(i), 16777619) >>> 0; h2 = Math.imul(h2 ^ h1, 2246822507) >>> 0; }
+    return Promise.resolve('f' + h1.toString(16) + h2.toString(16));
+  }
+  function signIn(user) {
+    USER = user; localStorage.setItem(BASE + 'session', user.id);
+    STORE = ACCOUNTS.private ? BASE + 'u:' + user.id + ':' : BASE;
+  }
+  function signOut() { localStorage.removeItem(BASE + 'session'); USER = null; STORE = BASE; closeDrawer(); if (location.hash && location.hash !== '#/') history.replaceState(null, '', '#/'); authScreen('signin'); toast('You have been logged out'); }
+  function restoreSession() {
+    var id = localStorage.getItem(BASE + 'session'); if (!id) return false;
+    var user = users().filter(function (u) { return u.id === id; })[0]; if (!user) return false;
+    signIn(user); return true;
+  }
+  function authField(label, name, type, extra) {
+    var id = 'auth-' + name;
+    return el('label', {class: 'kit-field wide', for: id}, [el('span', {text: label}), el('input', Object.assign({id: id, name: name, type: type, required: true}, extra || {}))]);
+  }
+  function authScreen(mode) {
+    var initials = SPEC.title.split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase();
+    var registering = mode === 'register';
+    var error = el('p', {class: 'kit-error', role: 'alert'});
+    var fields = registering ? [authField('Full name', 'name', 'text', {autocomplete: 'name', maxlength: '80'}), authField('Email', 'email', 'email', {autocomplete: 'email'}),
+      authField('Password (at least 8 characters)', 'password', 'password', {autocomplete: 'new-password', minlength: '8'}), authField('Confirm password', 'confirm', 'password', {autocomplete: 'new-password', minlength: '8'})]
+      : [authField('Email', 'email', 'email', {autocomplete: 'email'}), authField('Password', 'password', 'password', {autocomplete: 'current-password'})];
+    var button = el('button', {type: 'submit', class: 'kit-btn primary kit-auth-submit', text: registering ? 'Create account' : 'Sign in'});
+    var form = el('form', {class: 'kit-form kit-auth-form', novalidate: true}, fields.concat([error, button]));
+    form.addEventListener('submit', function (e) {
+      e.preventDefault(); error.textContent = '';
+      if (!form.checkValidity()) { var bad = form.querySelector(':invalid'); error.textContent = bad.closest('label').querySelector('span').textContent + ': ' + bad.validationMessage; bad.focus(); return; }
+      var email = form.elements.email.value.trim().toLowerCase(), password = form.elements.password.value, list = users();
+      var existing = list.filter(function (u) { return u.email === email; })[0];
+      button.disabled = true;
+      if (registering) {
+        if (password !== form.elements.confirm.value) { button.disabled = false; error.textContent = 'The two passwords do not match.'; form.elements.confirm.focus(); return; }
+        if (existing) { button.disabled = false; error.textContent = 'An account with this email already exists. Sign in instead.'; return; }
+        var salt = uid() + uid();
+        hashPassword(salt, password).then(function (hash) {
+          var user = {id: uid(), name: form.elements.name.value.trim(), email: email, salt: salt, hash: hash, created: new Date().toISOString()};
+          list.push(user); saveUsers(list); signIn(user); shell(); toast('Welcome, ' + user.name.split(' ')[0] + '! Your account is ready.');
+        });
+      } else {
+        if (!existing) { button.disabled = false; error.textContent = 'Incorrect email or password.'; return; }
+        hashPassword(existing.salt, password).then(function (hash) {
+          if (hash !== existing.hash) { button.disabled = false; error.textContent = 'Incorrect email or password.'; return; }
+          signIn(existing); shell(); toast('Welcome back, ' + existing.name.split(' ')[0]);
+        });
+      }
+    });
+    var tabs = el('div', {class: 'kit-seg kit-auth-tabs', role: 'group', 'aria-label': 'Account'}, [
+      el('button', {type: 'button', 'aria-pressed': registering ? 'false' : 'true', text: 'Sign in', onclick: function () { authScreen('signin'); }}),
+      el('button', {type: 'button', 'aria-pressed': registering ? 'true' : 'false', text: 'Create account', onclick: function () { authScreen('register'); }})]);
+    document.title = (registering ? 'Create account · ' : 'Sign in · ') + SPEC.title;
+    document.body.replaceChildren(el('main', {class: 'kit-auth', id: 'kit-main'}, [el('section', {class: 'kit-card kit-auth-card'}, [
+      el('div', {class: 'kit-brand kit-auth-brand'}, [el('span', {class: 'kit-logo', text: initials}), el('span', {text: SPEC.title})]),
+      el('h1', {text: registering ? 'Create your account' : 'Sign in to your account'}),
+      el('p', {class: 'kit-muted', text: ACCOUNTS.welcome || SPEC.tagline || ''}), tabs, form,
+      el('p', {class: 'kit-muted kit-auth-note', text: 'Your account is saved securely on this device.'})])]));
+    var first = form.querySelector('input'); if (first) first.focus();
+  }
+  function profile() {
+    var error = el('p', {class: 'kit-error', role: 'alert'});
+    var nameForm = el('form', {class: 'kit-form', novalidate: true}, [
+      el('label', {class: 'kit-field wide', for: 'profile-name'}, [el('span', {text: 'Full name'}), el('input', {id: 'profile-name', name: 'name', required: true, maxlength: '80', value: USER.name})]),
+      el('label', {class: 'kit-field wide', for: 'profile-email'}, [el('span', {text: 'Email'}), el('input', {id: 'profile-email', type: 'email', value: USER.email, disabled: true})]),
+      el('div', {class: 'kit-row wide'}, [el('button', {type: 'submit', class: 'kit-btn primary', text: 'Save profile'})])]);
+    nameForm.addEventListener('submit', function (e) {
+      e.preventDefault(); var name = nameForm.elements.name.value.trim(); if (!name) { toast('Please enter your name'); return; }
+      var list = users().map(function (u) { if (u.id === USER.id) u.name = name; return u; }); saveUsers(list); USER.name = name; shell(); toast('Profile saved');
+    });
+    var pwForm = el('form', {class: 'kit-form', novalidate: true}, [
+      authField('Current password', 'current', 'password', {autocomplete: 'current-password'}),
+      authField('New password (at least 8 characters)', 'password', 'password', {autocomplete: 'new-password', minlength: '8'}),
+      authField('Confirm new password', 'confirm', 'password', {autocomplete: 'new-password', minlength: '8'}), error,
+      el('div', {class: 'kit-row wide'}, [el('button', {type: 'submit', class: 'kit-btn', text: 'Change password'})])]);
+    pwForm.addEventListener('submit', function (e) {
+      e.preventDefault(); error.textContent = '';
+      if (!pwForm.checkValidity()) { var bad = pwForm.querySelector(':invalid'); error.textContent = bad.closest('label').querySelector('span').textContent + ': ' + bad.validationMessage; return; }
+      if (pwForm.elements.password.value !== pwForm.elements.confirm.value) { error.textContent = 'The two new passwords do not match.'; return; }
+      hashPassword(USER.salt, pwForm.elements.current.value).then(function (hash) {
+        if (hash !== USER.hash) { error.textContent = 'Your current password is not correct.'; return; }
+        var salt = uid() + uid();
+        return hashPassword(salt, pwForm.elements.password.value).then(function (next) {
+          var list = users().map(function (u) { if (u.id === USER.id) { u.salt = salt; u.hash = next; } return u; });
+          saveUsers(list); USER.salt = salt; USER.hash = next; pwForm.reset(); toast('Password changed');
+        });
+      });
+    });
+    return el('div', {class: 'kit-page'}, [el('div', {class: 'kit-page-head'}, [el('div', null, [el('h1', {text: 'My profile'}), el('p', {text: 'Signed in as ' + USER.email})]),
+      el('button', {type: 'button', class: 'kit-btn danger', text: 'Log out', onclick: signOut})]),
+      el('section', {class: 'kit-card'}, [el('h3', {text: 'Your details'}), nameForm]),
+      el('section', {class: 'kit-card'}, [el('h3', {text: 'Password'}), pwForm])]);
+  }
+
   /* ------------------------------------------------------------------ shell */
   function renderKeepFocus() { var a = document.activeElement, pos = a && a.selectionStart, label = a && a.getAttribute('aria-label'); render(); if (label) { var n = document.querySelector('[aria-label="' + label.replace(/"/g, '') + '"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } } }
   function render() {
     var route = (location.hash || '#/').slice(2), main = $('#kit-main');
     state.route = route;
     document.querySelectorAll('.kit-nav a').forEach(function (a) { a.setAttribute('aria-current', a.getAttribute('href') === '#/' + route ? 'page' : 'false'); });
-    var ent = entity(route), page = route === 'settings' ? settings() : ent ? entityPage(ent) : dashboard();
+    var ent = entity(route), page = route === 'settings' ? settings() : route === 'profile' && USER ? profile() : ent ? entityPage(ent) : dashboard();
     main.replaceChildren(page);
-    document.title = (ent ? ent.name + ' · ' : route === 'settings' ? 'Settings · ' : '') + SPEC.title;
+    document.title = (ent ? ent.name + ' · ' : route === 'settings' ? 'Settings · ' : route === 'profile' ? 'My profile · ' : '') + SPEC.title;
     document.body.classList.remove('nav-open');
   }
+  var listening = false;
   function shell() {
     var root = document.documentElement;
     if (SPEC.theme && /^#[0-9a-f]{6}$/i.test(SPEC.theme.accent || '')) root.style.setProperty('--accent', SPEC.theme.accent);
-    var saved = localStorage.getItem(STORE + 'theme'); if (saved) root.dataset.theme = saved;
+    var saved = localStorage.getItem(BASE + 'theme'); if (saved) root.dataset.theme = saved;
+    if (ACCOUNTS && !USER && !restoreSession()) { authScreen(ACCOUNTS.start === 'register' ? 'register' : 'signin'); return; }
     var initials = SPEC.title.split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase();
-    var nav = el('nav', {class: 'kit-nav', 'aria-label': 'Main'}, [el('a', {href: '#/', text: 'Dashboard'})].concat(ENTITIES.map(function (e) { return el('a', {href: '#/' + e.id, text: e.name}); })).concat([el('a', {href: '#/settings', text: 'Settings'})]));
+    var nav = el('nav', {class: 'kit-nav', 'aria-label': 'Main'}, [el('a', {href: '#/', text: 'Dashboard'})].concat(ENTITIES.map(function (e) { return el('a', {href: '#/' + e.id, text: e.name}); })).concat(USER ? [el('a', {href: '#/profile', text: 'My profile'})] : []).concat([el('a', {href: '#/settings', text: 'Settings'})]));
     var themeBtn = el('button', {type: 'button', class: 'kit-btn small', text: root.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode', onclick: function () {
-      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem(STORE + 'theme', root.dataset.theme); themeBtn.textContent = root.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode'; }});
+      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem(BASE + 'theme', root.dataset.theme); themeBtn.textContent = root.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode'; }});
     document.body.replaceChildren(
       el('a', {class: 'kit-skip', href: '#kit-main', text: 'Skip to content'}),
       el('aside', {class: 'kit-side'}, [el('div', {class: 'kit-brand'}, [el('span', {class: 'kit-logo', text: initials}), el('span', {text: SPEC.title})]), nav]),
       el('div', {class: 'kit-body'}, [el('header', {class: 'kit-top'}, [
         el('button', {type: 'button', class: 'kit-icon-btn kit-menu', 'aria-label': 'Open menu', text: '☰', onclick: function () { document.body.classList.toggle('nav-open'); }}),
-        el('span', {class: 'kit-top-title', text: SPEC.title}), el('span', {class: 'kit-grow'}), themeBtn]),
+        el('span', {class: 'kit-top-title', text: SPEC.title}), el('span', {class: 'kit-grow'}), themeBtn].concat(USER ? [
+          el('a', {class: 'kit-user', href: '#/profile', title: 'My profile'}, [el('span', {class: 'kit-avatar', style: '--h:' + hue(USER.email), text: USER.name.split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase()}), el('span', {class: 'kit-user-name', text: USER.name})]),
+          el('button', {type: 'button', class: 'kit-btn small', text: 'Log out', onclick: signOut})] : [])),
         el('main', {id: 'kit-main', tabindex: '-1'})]));
-    window.addEventListener('hashchange', function () { closeDrawer(); render(); window.scrollTo(0, 0); });
+    if (!listening) { listening = true; window.addEventListener('hashchange', function () { if (!ACCOUNTS || USER) { closeDrawer(); render(); window.scrollTo(0, 0); } }); }
     render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', shell); else shell();
