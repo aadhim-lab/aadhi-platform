@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from services.core import accounts, billing, identity
+from services.core import accounts, identity
 from services.core.main import app
 from services.core.storage import connection
 
@@ -209,9 +209,9 @@ class AccountTests(unittest.TestCase):
         with connection() as db:
             kinds = [r["kind"] for r in db.execute("SELECT kind FROM email_outbox ORDER BY created_at")]
         self.assertEqual(kinds, ["trial_reminder", "trial_expired", "trial_reset"])
-        # The team survives a reset and can still pay.
+        # The team survives a reset and can still ask for a quote.
         self.assertEqual(self.client.get("/api/me", headers=headers).status_code, 200)
-        order = self.client.post(f"/api/tenants/{tenant}/billing/orders", json={"plan": "pro", "cycle": "monthly", "method": "upi"}, headers=headers)
+        order = self.client.post(f"/api/tenants/{tenant}/billing/orders", json={"plan": "pro", "cycle": "monthly"}, headers=headers)
         self.assertEqual(order.status_code, 201, order.text)
 
     def test_roles_and_invitations(self):
@@ -252,19 +252,16 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(changed.json()["environment"], "prod")
         self.assertIsNotNone(changed.json()["acknowledged_at"])
 
-    def test_upi_invoice_and_operator_confirmation(self):
-        created, headers = self.signup("payer")
-        tenant = created["tenant_id"]
-        plans = self.client.get(f"/api/tenants/{tenant}/billing", headers=headers).json()
-        self.assertTrue(plans["upi"])
-        self.assertIsNone(plans["gateway"])
-        self.assertEqual(plans["contact"], "admin@aadhi.io")
-        self.assertEqual(self.client.post(f"/api/tenants/{tenant}/billing/orders", json={"plan": "pro", "method": "gateway"}, headers=headers).status_code, 404)
-        order = self.client.post(f"/api/tenants/{tenant}/billing/orders", json={"plan": "pro", "cycle": "monthly", "method": "upi"}, headers=headers).json()
-        self.assertEqual((order["amount"], order["tax"], order["total"]), (249900, 44982, 294882))
-        self.assertTrue(order["upi"]["uri"].startswith("upi://pay?pa=aadhi%40upi"))
-        self.assertTrue(order["upi"]["qr"].startswith("data:image/svg+xml"))
-        self.assertEqual(self.client.post(f"/api/tenants/{tenant}/billing/orders/{order['id']}/upi-reference", json={"reference": "412345678901"}, headers=headers).json()["status"], "verifying")
+    def legacy_order(self, tenant, method, plan="pro", cycle="monthly", total=294882, gateway_ref=None):
+        """An order placed while prices were public."""
+        with connection() as db:
+            uid = db.execute("SELECT user_id FROM memberships WHERE tenant_id=?", (tenant,)).fetchone()["user_id"]
+            db.execute("""INSERT INTO billing_orders(id,tenant_id,plan,cycle,amount,tax,total,method,status,gateway_ref,created_by,created_at)
+                          VALUES ('OLD1',?,?,?,?,?,?,?,'pending',?,?,?)""",
+                       (tenant, plan, cycle, 249900, 44982, total, method, gateway_ref, uid, int(time.time())))
+        return "OLD1"
+
+    def operator(self):
         _, ops = self.signup("ops")
         # An operator address registered while email was off has not proven its mailbox yet.
         self.assertEqual(self.client.get("/api/admin/orders", headers=ops).status_code, 403)
@@ -274,29 +271,69 @@ class AccountTests(unittest.TestCase):
             db.execute("UPDATE email_verifications SET token_hash=?", (identity.digest("operator-link-token-0123456789"),))
         self.client.post("/api/verify-email", json={"token": "operator-link-token-0123456789"})
         self.assertTrue(self.client.get("/api/me", headers=ops).json()["platform_admin"])
+        return ops
+
+    def test_quote_request_and_operator_confirmation(self):
+        created, headers = self.signup("payer")
+        tenant = created["tenant_id"]
+        url = f"/api/tenants/{tenant}/billing"
+        overview = self.client.get(url, headers=headers).json()
+        self.assertEqual(overview["contact"], "admin@aadhi.io")
+        for plan in overview["plans"].values():  # no amount reaches the customer
+            self.assertEqual(set(plan), {"name", "for", "tagline", "features"})
+        for method in ("gateway", "upi"):
+            self.assertEqual(self.client.post(url + "/orders", json={"plan": "pro", "method": method}, headers=headers).status_code, 422)
+        quote = self.client.post(url + "/orders", json={"plan": "business", "cycle": "yearly", "method": "quote", "gstin": "29ABCDE1234F1Z5",
+                                                        "note": "Team size: 11–50"}, headers=headers)
+        self.assertEqual((quote.status_code, quote.json()["status"]), (201, "quote_requested"))
+        with connection() as db:
+            mails = {r["kind"]: r["recipient"] for r in db.execute("SELECT kind,recipient FROM email_outbox")}
+        self.assertEqual((mails["quote_request"], mails["quote_request_ack"]), ("admin@aadhi.io", "payer@example.test"))
+        ops = self.operator()
         self.assertEqual(self.client.get("/api/admin/orders", headers=headers).status_code, 403)
         queue = self.client.get("/api/admin/orders", headers=ops).json()
-        self.assertEqual(queue[0]["status"], "verifying")
-        paid = self.client.post(f"/api/admin/orders/{order['id']}/paid", json={"reference": "412345678901"}, headers=ops).json()
+        self.assertEqual((queue[0]["status"], queue[0]["note"]), ("quote_requested", "Team size: 11–50"))
+        paid_url = f"/api/admin/orders/{quote.json()['id']}/paid"
+        self.assertEqual(self.client.post(paid_url, json={"reference": "NEFT1"}, headers=ops).status_code, 422)  # the amount is needed
+        paid = self.client.post(paid_url, json={"reference": "NEFT1", "amount": 1180000}, headers=ops).json()
         self.assertTrue(paid["invoice_no"].startswith("AADHI/"))
         sub = self.client.get(f"/api/tenants/{tenant}/subscription", headers=headers).json()
-        self.assertEqual((sub["status"], sub["plan"]), ("active", "pro"))
-        self.assertGreaterEqual(sub["days_left"], 29)
-        invoice = self.client.get(f"/api/tenants/{tenant}/billing/orders/{order['id']}/invoice", headers=headers).json()
-        self.assertEqual(invoice["status"], "paid")
+        self.assertEqual((sub["status"], sub["plan"]), ("active", "business"))
+        self.assertGreaterEqual(sub["days_left"], 364)
+        invoice = self.client.get(f"{url}/orders/{quote.json()['id']}/invoice", headers=headers).json()
+        self.assertEqual((invoice["status"], invoice["amount"], invoice["tax"]), ("paid", 1000000, 180000))
         self.assertEqual(self.client.get(f"/api/tenants/{tenant}/ai-plan", headers=headers).json()["plan"], "pro")
-        requested = self.client.post(f"/api/tenants/{tenant}/billing/orders", json={"plan": "enterprise", "method": "invoice", "gstin": "29ABCDE1234F1Z5"}, headers=headers)
-        self.assertEqual(requested.json()["status"], "invoice_requested")
+        second = self.client.post(url + "/orders", json={"plan": "enterprise"}, headers=headers).json()
+        self.assertEqual(self.client.post(f"{url}/orders/{second['id']}/cancel", headers=headers).status_code, 204)
+
+    def test_open_upi_order_can_still_be_paid(self):
+        created, headers = self.signup("upi")
+        tenant = created["tenant_id"]
+        url = f"/api/tenants/{tenant}/billing/orders/{self.legacy_order(tenant, 'upi')}"
+        upi = self.client.get(url + "/upi", headers=headers).json()
+        self.assertTrue(upi["uri"].startswith("upi://pay?pa=aadhi%40upi"))
+        self.assertTrue(upi["qr"].startswith("data:image/svg+xml"))
+        self.assertEqual(self.client.post(url + "/upi-reference", json={"reference": "412345678901"}, headers=headers).json()["status"], "verifying")
+        paid = self.client.post("/api/admin/orders/OLD1/paid", json={"reference": "412345678901"}, headers=self.operator()).json()
+        self.assertEqual(paid["status"], "paid")
+
+    def test_access_requests_are_for_operators(self):
+        created, headers = self.signup("nosy")
+        body = {"kind": "quote", "name": "Asha", "email": "asha@example.in", "company": "Shakti <b>", "interest": "Business", "message": "Team size: 1–10"}
+        self.assertEqual(self.client.post("/api/access-requests", json=body).status_code, 201)
+        with connection() as db:
+            mail = db.execute("SELECT recipient FROM email_outbox WHERE kind='website_quote_request'").fetchone()
+        self.assertEqual(mail["recipient"], "admin@aadhi.io")
+        self.assertEqual(self.client.get(f"/api/tenants/{created['tenant_id']}/access-requests", headers=headers).status_code, 403)
+        ops = self.operator()
+        mine = self.client.get("/api/me", headers=ops).json()["tenants"][0]["id"]
+        self.assertEqual(self.client.get(f"/api/tenants/{mine}/access-requests", headers=ops).json()[0]["kind"], "quote")
 
     def test_gateway_return_and_webhook_signatures(self):
         created, headers = self.signup("gateway")
         tenant = created["tenant_id"]
-        with patch.dict(os.environ, {"RAZORPAY_KEY_ID": "rzp_test", "RAZORPAY_KEY_SECRET": "secret", "RAZORPAY_WEBHOOK_SECRET": "hook"}), \
-             patch.object(billing, "_gateway_request", return_value={"id": "plink_1", "short_url": "https://rzp.io/i/x"}) as gateway:
-            order = self.client.post(f"/api/tenants/{tenant}/billing/orders", json={"plan": "business", "cycle": "yearly", "method": "gateway"}, headers=headers).json()
-            self.assertEqual(order["payment_url"], "https://rzp.io/i/x")
-            self.assertEqual(self.client.get(f"/api/tenants/{tenant}/billing", headers=headers).json()["gateway_mode"], "live")
-            self.assertEqual(gateway.call_args[0][1]["reference_id"], order["id"])
+        with patch.dict(os.environ, {"RAZORPAY_KEY_ID": "rzp_test", "RAZORPAY_KEY_SECRET": "secret", "RAZORPAY_WEBHOOK_SECRET": "hook"}):
+            order = {"id": self.legacy_order(tenant, "gateway", "business", "yearly", gateway_ref="plink_1")}
             params = {"razorpay_payment_link_id": "plink_1", "razorpay_payment_link_reference_id": order["id"],
                       "razorpay_payment_link_status": "paid", "razorpay_payment_id": "pay_1"}
             bad = self.client.get("/api/billing/razorpay/return", params={**params, "razorpay_signature": "x"}, follow_redirects=False)

@@ -1198,7 +1198,7 @@ body[data-signed-in=true] .tenant-toolbar{padding:10px 14px}
  /* denser page content */
  .layout>main{padding:14px 12px 24px}
  main h1{font-size:clamp(1.55rem,7.2vw,1.95rem)!important;line-height:1.15!important}
- .erp-hero,.ax-header{padding:18px!important;border-radius:16px!important;gap:12px!important}
+ .erp-hero,.ax-header{padding:4px 2px!important;border-radius:16px!important;gap:12px!important}
  .erp-hero p,.ax-lede{font-size:.95rem}
  .erp-trust{display:flex!important;flex-wrap:wrap;gap:6px!important;padding:0!important;margin:0!important;background:none!important;border:0!important;box-shadow:none!important}
  .erp-trust li{font-size:0!important;padding:0!important;margin:0!important;border:0!important;background:none!important;display:block!important}
@@ -1388,12 +1388,34 @@ body:not([data-signed-in=true]) .signed-in-only{display:none!important}
 .acct-notice{padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 30%,transparent)}
 
 /* ===== Billing ===== */
-.acct-cycle{display:inline-flex;gap:4px;padding:4px;border-radius:999px;border:1px solid var(--line);background:var(--panel);margin:4px 0 14px}
-.acct-cycle button{border:0;border-radius:999px;min-height:34px;padding:0 16px;background:transparent}
-.acct-cycle button[aria-pressed=true]{background:var(--gold);color:var(--gold-ink);font-weight:700}
-.acct-cycle small{opacity:.8;margin-left:4px}
-.ax-plan-top strong small{font-size:12px;font-weight:500;color:var(--muted)}
-.acct-pay{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.quote-hero{display:grid;gap:22px;padding:clamp(20px,4vw,36px);border:1px solid var(--line);border-radius:18px;background:radial-gradient(60% 130% at 100% 0%,color-mix(in srgb,var(--gold) 24%,transparent),transparent 70%),radial-gradient(50% 120% at 0% 100%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 70%),var(--panel)}
+.quote-hero h2{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.1;letter-spacing:-.03em;font-weight:800;text-wrap:balance}
+.quote-hero h2 span{color:var(--accent)}
+:root[data-theme=dark] .quote-hero h2 span{color:var(--gold)}
+.quote-steps{counter-reset:q;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px}
+.quote-steps li{counter-increment:q;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center}
+.quote-steps li::before{content:counter(q);grid-row:span 2;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--gold);color:var(--gold-ink);font-weight:800}
+.quote-steps span{color:var(--muted);font-size:14px}
+.quote-card{display:flex;flex-direction:column;transition:transform .2s,border-color .2s}
+.quote-card:hover{transform:translateY(-3px);border-color:var(--gold)}
+.quote-card[data-featured=true]{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.quote-tag{padding:3px 10px;border-radius:999px;background:var(--gold);color:var(--gold-ink);font-size:12px;font-weight:800}
+.quote-card .quote-pitch{color:var(--ink);font-size:24px;line-height:1.15;font-weight:800;letter-spacing:-.025em;text-wrap:balance}
+.quote-card ul{list-style:none;padding:0;gap:8px;margin:4px 0 8px;flex:1;align-content:start}
+.quote-card li{display:flex;gap:8px}
+.quote-card li svg{width:18px;height:18px;flex:none;margin-top:3px;color:var(--accent)}
+.ax-plan-card.quote-card button{justify-self:stretch;width:100%}
+.quote-chips{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.quote-chips legend{font-weight:600;font-size:14px;padding:0;margin-bottom:6px}
+.acct-form .quote-chips label{position:relative;display:block}
+.quote-chips input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.quote-chips span{display:grid;place-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:999px}
+.quote-chips input:checked+span{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}
+.quote-chips input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.acct-form textarea{width:100%;font:inherit;font-weight:400;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);resize:vertical}
+.acct-form details{display:grid;gap:12px}
+.acct-form summary{cursor:pointer;font-weight:600;padding:8px 0}
+.acct-form details .acct-grid{margin-bottom:12px}
 .acct-form{display:grid;gap:12px}
 .acct-form label{display:grid;gap:6px;font-weight:600;font-size:14px}
 .acct-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
@@ -1561,7 +1583,6 @@ body[data-assistant=open] .ai-launcher{opacity:0;pointer-events:none}
 .acct-matrix th[scope=col]{min-width:104px;overflow-wrap:normal;word-break:normal;letter-spacing:0}
 .ax-sample{border-color:var(--gold)}
 .ax-sample .ax-primary{justify-self:start}
-.ax-ct-approvals h1{margin:0;font-size:clamp(1.5rem,3vw,2rem)}
 .mk-sticky{position:sticky;top:76px;z-index:5}
 .tk-anchor{scroll-margin-top:84px}.tk-anchor:empty{display:none}
 .auth-card{scroll-margin-top:84px}
@@ -1796,3 +1817,19 @@ body[data-page="/workspace"] .header-link,body[data-page="/workspace"] .header-c
 .or-now{display:flex;gap:12px;align-items:center;margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
 .or-now>span:last-child{display:grid;gap:2px;min-width:0}.or-now small{color:var(--muted)}
 .or-result{display:grid;gap:14px;min-width:0;overflow-x:auto}
+
+/* ===== Alignment: the same edges, headings and baselines on every page ===== */
+.ax-panel>h2{margin:0;font-size:1.15rem}
+.ax-panel-head:has(>.at-status,>.env-chip){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.ax-header h1,.erp-hero h1{text-wrap:balance}
+.ax-lede,.erp-hero p{text-wrap:pretty}
+.at-tile,.ai-mode{align-content:start}
+.ax-empty .ax-button{justify-self:start;margin-top:8px}
+.da-list>.ax-panel{display:flex;flex-direction:column}
+.da-card .da-actions{margin-top:auto;align-self:flex-start}
+.ax-columns{align-items:stretch}.ax-columns>.ax-panel{align-content:start}
+.gd-wants li{display:grid}
+#team-page.panel,#integrations-page.panel{background:transparent;border:0;padding:0;box-shadow:none}
+@media(min-width:1200px){.acct-matrix th,.acct-matrix td{padding-inline:6px}.acct-matrix th[scope=col]{min-width:0}.acct-matrix th[scope=row]{min-width:200px}}
+.erp-hero .erp-trust{margin-top:12px}
+@media(max-width:900px){.erp-hero .erp-trust{display:none!important}} /* the labels mean nothing without their text */

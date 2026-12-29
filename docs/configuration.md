@@ -101,11 +101,10 @@ marked 🔒 are secrets.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `AADHI_PRICE_PRO_MONTHLY`, `AADHI_PRICE_PRO_YEARLY`, `AADHI_PRICE_BUSINESS_MONTHLY`, `AADHI_PRICE_BUSINESS_YEARLY` | `2499`, `24990`, `7999`, `79990` | Prices in rupees before GST |
 | `AADHI_BILLING_GST_PERCENT` | `18` | GST rate |
-| `AADHI_BILLING_LEGAL_NAME`, `AADHI_BILLING_CONTACT`, `AADHI_BILLING_ADDRESS`, `AADHI_BILLING_GSTIN` | `Aadhi Universe`, `admin@aadhi.io`, empty, empty | Invoice details |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` 🔒, `RAZORPAY_WEBHOOK_SECRET` 🔒 | unset | Razorpay payment links. Use `rzp_test_` keys first. |
-| `AADHI_UPI_VPA`, `AADHI_UPI_NAME` | empty, `Aadhi` | Direct UPI QR on the billing page |
+| `AADHI_BILLING_LEGAL_NAME`, `AADHI_BILLING_CONTACT`, `AADHI_BILLING_ADDRESS`, `AADHI_BILLING_GSTIN` | `Aadhi Universe`, `admin@aadhi.io`, empty, empty | Invoice details. Quote requests are emailed to the contact. |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` 🔒, `RAZORPAY_WEBHOOK_SECRET` 🔒 | unset | Only settles Razorpay payment links created before quotes replaced prices |
+| `AADHI_UPI_VPA`, `AADHI_UPI_NAME` | empty, `Aadhi` | Direct UPI QR, only for orders placed before quotes replaced prices |
 
 ## Storage and connectors
 

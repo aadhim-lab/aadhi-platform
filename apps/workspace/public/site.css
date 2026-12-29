@@ -31,7 +31,8 @@ a{color:var(--gold);text-underline-offset:4px}
 @media(max-width:900px){
  .menu{display:none;position:absolute;left:0;right:0;top:68px;flex-direction:column;background:var(--bg2);border-bottom:1px solid var(--line);padding:12px 20px;margin:0}
  .menu.open{display:flex}
- .menu-toggle{display:inline-flex;margin-left:auto}
+ .top-actions{margin-left:auto}
+ .menu-toggle{display:inline-flex}
  .top-actions .btn:not(.btn-gold){display:none}
 }
 @media(max-width:420px){.top-actions .btn-gold{display:none}}
@@ -79,6 +80,7 @@ section.block{padding:clamp(56px,8vw,96px) 0;border-bottom:1px solid var(--line)
 @media(max-width:1000px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.g4,.g3,.g2{grid-template-columns:1fr}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:24px;min-width:0}
+.card{position:relative;display:flex;flex-direction:column;align-items:flex-start}
 .card h3{margin:14px 0 8px;font-size:19px;letter-spacing:-.01em}
 .card p{margin:0;color:var(--muted)}
 .icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:rgba(242,181,29,.12);color:var(--gold)}
@@ -86,7 +88,8 @@ section.block{padding:clamp(56px,8vw,96px) 0;border-bottom:1px solid var(--line)
 .tag{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line2);color:var(--muted)}
 .tag.live{color:var(--ok);border-color:rgba(52,211,153,.4);background:rgba(52,211,153,.08)}
 .tag.preview{color:var(--warn);border-color:rgba(251,191,36,.4);background:rgba(251,191,36,.08)}
-.card .more{display:inline-flex;margin-top:16px;font-weight:700;text-decoration:none}
+.card>.more{margin-top:auto;padding-top:16px}
+.card .more{display:inline-flex;font-weight:700;text-decoration:none}
 .feature{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:center}
 .feature+.feature{margin-top:72px}
 .feature.flip>:first-child{order:2}
@@ -119,8 +122,25 @@ section.block{padding:clamp(56px,8vw,96px) 0;border-bottom:1px solid var(--line)
 .plan.pop{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
 .plan .badge{position:absolute;top:-12px;left:24px;background:var(--gold);color:var(--gold-ink);font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px}
 .plan h3{margin:0;font-size:18px}.plan .for{color:var(--dim);font-size:14px;margin:2px 0 16px}
-.price{font-size:34px;font-weight:800;letter-spacing:-.02em}.price small{font-size:14px;color:var(--muted);font-weight:500}
-.plan ul{list-style:none;padding:0;margin:18px 0 24px;display:grid;gap:8px;flex:1}
+.quote-block{background:radial-gradient(55% 60% at 85% 0%,rgba(242,181,29,.13),transparent 65%),radial-gradient(45% 55% at 5% 100%,rgba(96,165,250,.09),transparent 65%)}
+.quote-block h2 span{color:var(--gold)}
+.plan .pitch{font-size:24px;line-height:1.15;font-weight:800;letter-spacing:-.025em;margin:0;text-wrap:balance}
+@media(min-width:1001px){.plan .pitch{min-height:2.3em}}
+.plan{transition:transform .2s,border-color .2s}
+.plan:hover{transform:translateY(-4px);border-color:var(--gold)}
+.quote-steps{counter-reset:q;list-style:none;margin:28px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.quote-steps li{counter-increment:q;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;align-content:start}
+.quote-steps li::before{content:counter(q);grid-row:span 2;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;border:1px solid var(--gold);color:var(--gold);font-weight:800;font-size:18px}
+.quote-steps span{color:var(--muted);font-size:14px;grid-column:2}
+@media(max-width:760px){.quote-steps{grid-template-columns:1fr;gap:16px}}
+.chips{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.chips legend{font-size:14px;font-weight:600;padding:0;margin-bottom:8px}
+.chips label{position:relative;display:block}
+.chips input{position:absolute;inset:0;opacity:0;min-height:0;height:100%;cursor:pointer}
+.chips span{display:grid;place-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line2);border-radius:999px;font-weight:600}
+.chips input:checked+span{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}
+.chips input:focus-visible+span{outline:3px solid var(--gold2);outline-offset:3px}
+.plan ul{list-style:none;padding:0;margin:18px 0 24px;display:grid;gap:8px;flex:1;align-content:start}
 .plan li{display:flex;gap:8px;font-size:14px;color:var(--muted)}
 .plan li svg{width:18px;height:18px;color:var(--gold);flex:none;margin-top:2px}
 .note{color:var(--dim);font-size:14px;margin-top:16px}
@@ -128,7 +148,7 @@ section.block{padding:clamp(56px,8vw,96px) 0;border-bottom:1px solid var(--line)
 @media(max-width:560px){.plans{grid-template-columns:1fr}}
 
 /* FAQ */
-.faq{display:grid;gap:10px;max-width:860px}
+.faq{display:grid;gap:10px}
 .faq details{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px 20px}
 .faq summary{cursor:pointer;font-weight:700;padding:14px 0;list-style:none;display:flex;justify-content:space-between;gap:16px}
 .faq summary::after{content:"+";color:var(--gold);font-size:22px;line-height:1}
@@ -151,7 +171,7 @@ textarea{min-height:110px;resize:vertical}
 
 /* Footer */
 footer{padding:48px 0 32px;color:var(--muted);font-size:14px}
-.foot{display:grid;grid-template-columns:1.4fr repeat(3,minmax(0,1fr));gap:32px}
+.foot{display:grid;grid-template-columns:1.6fr repeat(4,minmax(0,1fr));gap:32px}
 .foot h4{color:var(--ink);margin:0 0 12px;font-size:14px}
 .foot ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}
 .foot a{color:var(--muted);text-decoration:none;font-weight:500}
@@ -192,15 +212,20 @@ dialog::backdrop{background:rgba(2,5,12,.7)}
 .feat-title{font-size:28px;margin:14px 0 10px;letter-spacing:-.02em}
 .mt{margin-top:24px}
 figure.shot{margin:0}
-.tag-float{float:right}
+.tag-float{float:right}.card>.tag-float{position:absolute;top:24px;right:24px}
 .band-title{font-size:clamp(28px,4vw,40px);line-height:1.12;margin:10px 0 14px;letter-spacing:-.025em}
 .opt{color:var(--dim);font-weight:500}
 .note.flat{margin:0}
 .btn svg{width:18px;height:18px;flex:none}
 .menu-toggle svg{width:22px;height:22px}
 .logo sup{align-self:flex-start;margin-top:6px}
-.downloads .card{display:flex;flex-direction:column}.downloads .card p{flex:1}.dl-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:16px}.dl-actions .more{margin-top:0}
-.downloads .card>.tag,.downloads .card>.icon{align-self:flex-start}
+.downloads .card p{flex:1}.dl-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:16px}.dl-actions .more{margin-top:0}
+@media(min-width:1001px){.downloads{grid-template-columns:repeat(6,minmax(0,1fr))}.downloads .card{grid-column:span 2}.downloads .card:nth-child(n+4){grid-column:span 3}}
+@media(min-width:641px) and (max-width:1000px){.downloads .card:last-child:nth-child(odd){grid-column:1/-1}}
+.card-quote{border-color:rgba(242,181,29,.5);background:radial-gradient(90% 90% at 100% 0%,rgba(242,181,29,.16),transparent 70%),var(--panel)}
+h1,h2,h3{text-wrap:balance}
+p{text-wrap:pretty}
+.form-msg:empty{min-height:0}
 
 /* Unified brand: the Aadhi tree mark, the same one the desktop and mobile apps use. */
 .logo img{width:34px;height:34px;object-fit:contain}

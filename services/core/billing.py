@@ -1,36 +1,23 @@
-"""Plans, orders, payments and invoices.
+"""Plans, quote requests, payments and invoices.
 
-Payment routes, in order of preference:
-1. Razorpay Payment Links (UPI, cards, net banking, wallets). Needs RAZORPAY_KEY_ID and
-   RAZORPAY_KEY_SECRET; RAZORPAY_WEBHOOK_SECRET enables the `payment_link.paid` webhook so a
-   payment is applied even if the payer closes the browser before returning.
-2. Direct UPI to the company's UPI ID (AADHI_UPI_VPA, AADHI_UPI_NAME): the page shows a UPI QR
-   code and app link; the payer enters the UTR reference and an Aadhi operator confirms it.
-3. Request an invoice: for purchase orders, bank transfer or GST invoices before payment. The
-   operator is emailed and marks the order paid when the money arrives.
+Aadhi shows no prices. A customer asks for a quote for a plan; the operator is emailed, agrees the
+amount with the customer, and marks the order paid with the amount received. That activates the plan
+and numbers the invoice.
+
+Orders placed while prices were public can still be settled: a Razorpay payment link through its
+signed return URL or webhook, and a direct UPI payment through its reference (UTR).
 """
-import base64
 import hashlib
 import hmac
+import html
 import json
 import os
 import time
 import urllib.parse
-import urllib.request
 import uuid
 
 from . import accounts, identity, mailer, notifications
 from .storage import connection
-
-GATEWAY_API = "https://api.razorpay.com/v1"
-
-
-def _price(name, default):
-    try:
-        return int(float(os.environ.get(name, default)) * 100)
-    except ValueError:
-        return int(float(default) * 100)
-
 
 def gst_percent():
     try:
@@ -40,37 +27,24 @@ def gst_percent():
 
 
 def catalogue():
-    """Plans and prices in paise (excluding GST). Prices come from the environment so they can change without a release."""
+    """The plans on offer. They carry no price: customers request a quote."""
     return {
         "pro": {
-            "name": "Aadhi Professional", "for": "Teams",
-            "monthly": _price("AADHI_PRICE_PRO_MONTHLY", "2499"), "yearly": _price("AADHI_PRICE_PRO_YEARLY", "24990"),
+            "name": "Aadhi Professional", "for": "Teams", "tagline": "Put agents on your team.",
             "features": ["Premium models (Claude, GPT, DeepSeek) through Aadhi", "5,000 AI requests a day",
                          "Unlimited agents, schedules and apps", "Dev, test and production environments", "Email support"],
         },
         "business": {
-            "name": "Aadhi Business", "for": "Growing companies",
-            "monthly": _price("AADHI_PRICE_BUSINESS_MONTHLY", "7999"), "yearly": _price("AADHI_PRICE_BUSINESS_YEARLY", "79990"),
+            "name": "Aadhi Business", "for": "Growing companies", "tagline": "Run every department.",
             "features": ["Everything in Professional", "25 team members with roles", "Custom domains for published apps",
                          "Priority builds and agent runs", "Priority support"],
         },
         "enterprise": {
-            "name": "Aadhi Enterprise", "for": "Large organizations", "monthly": None, "yearly": None,
+            "name": "Aadhi Enterprise", "for": "Large organizations", "tagline": "Make Aadhi your own.",
             "features": ["Dedicated or private models", "Single sign-on and data residency", "SLA and named support engineer",
                          "Invoice billing and purchase orders"],
         },
     }
-
-
-def gateway_configured():
-    return bool(os.environ.get("RAZORPAY_KEY_ID") and os.environ.get("RAZORPAY_KEY_SECRET"))
-
-
-def gateway_mode():
-    """'test' for rzp_test_ keys (no real money moves), 'live' otherwise, None when not configured."""
-    if not gateway_configured():
-        return None
-    return "test" if os.environ["RAZORPAY_KEY_ID"].startswith("rzp_test_") else "live"
 
 
 def upi_details():
@@ -122,70 +96,41 @@ def overview(uid, tenant):
     for order in orders:
         if order["status"] != "pending" or order["method"] != "gateway":
             order["payment_url"] = None
-    return {"subscription": accounts.describe(tenant), "plans": catalogue(), "gst_percent": gst_percent(),
-            "gateway": "razorpay" if gateway_configured() else None, "gateway_mode": gateway_mode(), "upi": bool(upi_details()),
+    return {"subscription": accounts.describe(tenant), "plans": catalogue(),
             "can_manage": identity.can(role, "billing"), "orders": orders,
             "contact": os.environ.get("AADHI_BILLING_CONTACT", "admin@aadhi.io")}
 
 
-def _amounts(plan, cycle):
-    plans = catalogue()
-    if plan not in plans or cycle not in ("monthly", "yearly"):
-        raise ValueError("Choose a plan and billing cycle")
-    amount = plans[plan][cycle]
-    if amount is None:
-        raise ValueError("Enterprise is billed by invoice. Use Request an invoice.")
-    tax = round(amount * gst_percent() / 100)
-    return amount, tax, amount + tax
-
-
-def create_order(uid, tenant, plan, cycle, method, billing=None):
-    """Create an order and, for the gateway, its hosted payment link."""
-    if method not in ("gateway", "upi", "invoice"):
-        raise ValueError("Unknown payment method")
+def request_quote(uid, tenant, plan, cycle, billing=None):
+    """Record a customer's request for a quote and tell the operator. The amount is agreed with the customer."""
+    if plan not in catalogue() or cycle not in ("monthly", "yearly"):
+        raise ValueError("Choose a plan and billing period")
     billing = billing or {}
-    if method == "invoice" and plan == "enterprise":
-        amount = tax = total = 0
-    else:
-        amount, tax, total = _amounts(plan, cycle)
-    if method == "gateway" and not gateway_configured():
-        raise LookupError("Online payment is not set up yet. Use UPI or request an invoice.")
-    if method == "upi" and not upi_details():
-        raise LookupError("UPI payment is not set up yet. Request an invoice instead.")
     order_id = "AAD" + time.strftime("%y%m%d") + uuid.uuid4().hex[:8].upper()
     now = int(time.time())
     with connection() as db:
         _require(db, uid, tenant)
         email = db.execute("SELECT email FROM users WHERE id=?", (uid,)).fetchone()["email"]
         org = db.execute("SELECT name FROM tenants WHERE id=?", (tenant,)).fetchone()["name"]
-        status = "invoice_requested" if method == "invoice" else "pending"
         db.execute("""INSERT INTO billing_orders(id,tenant_id,plan,cycle,amount,tax,total,method,status,billing_name,billing_gstin,
-                      billing_address,note,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                   (order_id, tenant, plan, cycle, amount, tax, total, method, status,
+                      billing_address,note,created_by,created_at) VALUES (?,?,?,?,0,0,0,'quote','quote_requested',?,?,?,?,?,?)""",
+                   (order_id, tenant, plan, cycle,
                     (billing.get("name") or org)[:200], (billing.get("gstin") or "")[:20] or None,
                     (billing.get("address") or "")[:500] or None, (billing.get("note") or "")[:1000] or None, uid, now))
-        accounts.record(db, tenant, uid, "order_created", f"{order_id} {plan} {cycle} {method}")
-    result = {"id": order_id, "plan": plan, "cycle": cycle, "amount": amount, "tax": tax, "total": total, "method": method, "status": status}
-    if method == "gateway":
-        link = _create_payment_link(order_id, total, f"{catalogue()[plan]['name']} ({cycle}) for {org}", email)
-        with connection() as db:
-            db.execute("UPDATE billing_orders SET gateway_ref=?,payment_url=? WHERE id=?", (link["id"], link["short_url"], order_id))
-        result["payment_url"] = link["short_url"]
-    elif method == "upi":
-        result["upi"] = upi_payload(order_id, total)
-    else:
-        contact = os.environ.get("AADHI_BILLING_CONTACT", "admin@aadhi.io")
-        if contact:
-            mailer.send(contact, f"Invoice requested: {org} ({plan}, {cycle})", "Invoice requested", [
-                f"<b>{org}</b> ({email}) asked for an invoice for <b>{plan}</b>, billed {cycle}.",
-                f"Order {order_id}. Billing name: {billing.get('name') or org}. GSTIN: {billing.get('gstin') or 'not given'}.",
-                f"Note: {billing.get('note') or 'none'}",
-            ], ("Open billing admin", f"{mailer.public_url()}/admin"), kind="invoice_request", tenant=tenant)
-        mailer.send(email, "We received your invoice request", "Invoice request received", [
-            f"Thanks. Our team will send an invoice for order <b>{order_id}</b> within one business day.",
-            "Your workspace stays as it is meanwhile. If your trial is about to end, we will extend it while the invoice is processed.",
-        ], kind="invoice_request_ack", tenant=tenant)
-    return result
+        accounts.record(db, tenant, uid, "quote_requested", f"{order_id} {plan} {cycle}")
+    name = catalogue()[plan]["name"]
+    contact = os.environ.get("AADHI_BILLING_CONTACT", "admin@aadhi.io")
+    if contact:
+        mailer.send(contact, f"Quote requested: {' '.join(org.split())} ({name}, {cycle})", "Quote requested", [
+            f"<b>{html.escape(org)}</b> ({html.escape(email)}) asked for a quote for <b>{name}</b>, billed {cycle}.",
+            f"Request {order_id}. Billing name: {html.escape(billing.get('name') or org)}. GSTIN: {html.escape(billing.get('gstin') or 'not given')}.",
+            f"Note: {html.escape(billing.get('note') or 'none')}",
+        ], ("Open billing admin", f"{mailer.public_url()}/admin"), kind="quote_request", tenant=tenant)
+    mailer.send(email, "We received your request for a quote", "Quote request received", [
+        f"Thanks. Our team will email you a quote for <b>{name}</b> within one business day. Your request number is <b>{order_id}</b>.",
+        "Your workspace stays as it is meanwhile. If your trial is about to end, we will extend it while we prepare the quote.",
+    ], kind="quote_request_ack", tenant=tenant)
+    return {"id": order_id, "plan": plan, "cycle": cycle, "method": "quote", "status": "quote_requested"}
 
 
 def upi_payload(order_id, total):
@@ -219,32 +164,6 @@ def submit_upi_reference(uid, tenant, order_id, reference):
             "Check your bank statement, then mark the order paid in the billing admin.",
         ], ("Open billing admin", f"{mailer.public_url()}/admin"), kind="upi_confirm", tenant=tenant)
     return {"status": "verifying"}
-
-
-def _gateway_request(path, payload):
-    key, secret = os.environ["RAZORPAY_KEY_ID"], os.environ["RAZORPAY_KEY_SECRET"]
-    request = urllib.request.Request(GATEWAY_API + path, data=json.dumps(payload).encode(), method="POST", headers={
-        "Content-Type": "application/json",
-        "Authorization": "Basic " + base64.b64encode(f"{key}:{secret}".encode()).decode(),
-    })
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return json.loads(response.read())
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode(errors="replace")[:300]
-        raise ConnectionError(f"Payment gateway refused the request: {detail}") from exc
-    except OSError as exc:
-        raise ConnectionError("Payment gateway unreachable. Try again shortly.") from exc
-
-
-def _create_payment_link(order_id, total, description, email):
-    return _gateway_request("/payment_links", {
-        "amount": total, "currency": "INR", "accept_partial": False, "reference_id": order_id,
-        "description": description[:2048], "customer": {"email": email},
-        "notify": {"email": True, "sms": False}, "reminder_enable": True,
-        "callback_url": f"{mailer.public_url()}/api/billing/razorpay/return", "callback_method": "get",
-        "expire_by": int(time.time()) + 7 * 86400,
-    })
 
 
 def verify_return(params):
@@ -335,7 +254,7 @@ def admin_orders(admin_email):
         rows = db.execute("""SELECT o.id,o.tenant_id,t.name AS organization,o.plan,o.cycle,o.total,o.method,o.status,
                                     o.payment_ref,o.invoice_no,o.billing_gstin,o.note,o.created_at,o.paid_at,u.email AS requested_by
                              FROM billing_orders o JOIN tenants t ON t.id=o.tenant_id JOIN users u ON u.id=o.created_by
-                             ORDER BY CASE o.status WHEN 'verifying' THEN 0 WHEN 'invoice_requested' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,
+                             ORDER BY CASE o.status WHEN 'verifying' THEN 0 WHEN 'quote_requested' THEN 1 WHEN 'invoice_requested' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,
                                       o.created_at DESC LIMIT 300""").fetchall()
     return [dict(r) for r in rows]
 
@@ -343,8 +262,11 @@ def admin_orders(admin_email):
 def admin_mark_paid(admin_email, order_id, reference, amount=None):
     if not accounts.is_platform_admin(admin_email):
         raise PermissionError("Platform administrator required")
-    if amount is not None:
-        with connection() as db:
+    with connection() as db:
+        order = db.execute("SELECT total,status FROM billing_orders WHERE id=?", (order_id,)).fetchone()
+        if order and order["status"] != "paid" and not order["total"] and amount is None:
+            raise ValueError("Enter the amount received, including GST")
+        if amount is not None:
             db.execute("UPDATE billing_orders SET total=?,amount=?,tax=? WHERE id=? AND status!='paid'",
                        (amount, round(amount / (1 + gst_percent() / 100)), amount - round(amount / (1 + gst_percent() / 100)), order_id))
     return mark_paid(order_id, reference or "manual", confirmed_by=admin_email)
@@ -353,7 +275,7 @@ def admin_mark_paid(admin_email, order_id, reference, amount=None):
 def cancel_order(uid, tenant, order_id):
     with connection() as db:
         _require(db, uid, tenant)
-        changed = db.execute("UPDATE billing_orders SET status='cancelled' WHERE id=? AND tenant_id=? AND status IN ('pending','invoice_requested')",
+        changed = db.execute("UPDATE billing_orders SET status='cancelled' WHERE id=? AND tenant_id=? AND status IN ('pending','quote_requested','invoice_requested')",
                              (order_id, tenant)).rowcount
     if not changed:
         raise LookupError("Order not found or already settled")

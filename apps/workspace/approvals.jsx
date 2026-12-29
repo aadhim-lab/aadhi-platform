@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {api, Empty, toMs, useRoute, useSession, useTenantData, when, workTitle} from './ui.jsx';
+import {PageHeader, api, Empty, toMs, useRoute, useSession, useTenantData, when, workTitle} from './ui.jsx';
 
 const KIND = {plan: 'Plan', agent_run: 'Your agent', action: 'Connected system', social: 'Posts'};
 
@@ -91,10 +91,11 @@ export function ControlTowerApprovals() {
   const {ready} = useSession();
   const [version, setVersion] = useState(0);
   if (!ready) return null;
-  return <section className="ax-panel ax-ct-approvals" aria-labelledby="ct-approvals">
-    <div className="ax-panel-head"><h1 id="ct-approvals">Approvals</h1>
-      <p>Everything your agents want to do that needs a yes from you. Open an item to check it, then approve or reject it. Nothing happens until you do.</p></div>
-    <ApprovalsInbox onChange={() => setVersion(v => v + 1)} />
-    <AlwaysAllowed version={version} />
+  return <section className="ax-page ax-ct-approvals" aria-label="Approvals">
+    <PageHeader title="Approvals">Everything your agents want to do that needs a yes from you. Open an item to check it, then approve or reject it. Nothing happens until you do.</PageHeader>
+    <div className="ax-panel">
+      <ApprovalsInbox onChange={() => setVersion(v => v + 1)} />
+      <AlwaysAllowed version={version} />
+    </div>
   </section>;
 }

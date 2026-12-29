@@ -3,11 +3,14 @@
 Only packages whose workspace experience is implemented are installable ("available").
 Everything else is listed honestly as "preview" and can only collect an access request.
 """
+import html
+import os
 import re
 import time
 import uuid
 from collections import defaultdict, deque
 
+from . import accounts, mailer
 from .identity import require_membership
 from .storage import connection
 
@@ -258,7 +261,7 @@ def request_access(body, client="anonymous", now=None):
         raise OverflowError("Too many requests. Try again in a few minutes.")
     if _clean(body.get("website"), "website", 200, required=False):
         raise ValueError("Request rejected")  # honeypot field filled in by bots
-    kind = body.get("kind") if body.get("kind") in ("demo", "early_access", "contact") else "demo"
+    kind = body.get("kind") if body.get("kind") in ("demo", "early_access", "contact", "quote") else "demo"
     name = _clean(body.get("name"), "name", 120)
     email = _clean(body.get("email"), "email", 254)
     if not EMAIL.match(email):
@@ -273,14 +276,24 @@ def request_access(body, client="anonymous", now=None):
         db.execute("INSERT INTO access_requests VALUES (?,?,?,?,?,?,?,?)",
                    (request_id, kind, name, email.lower(), company, interest, message, now))
     window.append(now)
+    contact = os.environ.get("AADHI_BILLING_CONTACT", "admin@aadhi.io")
+    if kind == "quote" and contact:
+        mailer.send(contact, f"Quote requested: {' '.join(company.split())} ({' '.join(interest.split())})", "Quote requested on the website", [
+            f"<b>{html.escape(name)}</b> of <b>{html.escape(company)}</b> ({html.escape(email)}) asked for a quote for <b>{html.escape(interest)}</b>.",
+            html.escape(message or "No details given."),
+        ], kind="website_quote_request")
     return {"id": request_id, "received": True}
 
 
 def list_requests(user_id, tenant_id):
-    """Platform operators read requests through their own tenant's owner role (single-operator MVP)."""
+    """Demo and quote requests hold other companies' contact details, so only Aadhi operators read them."""
     with connection() as db:
         if require_membership(db, user_id, tenant_id) != "owner":
             raise PermissionError("Owner only")
+        email = db.execute("SELECT email FROM users WHERE id=?", (user_id,)).fetchone()["email"]
+    if not accounts.is_platform_admin(email):
+        raise PermissionError("Platform administrator required")
+    with connection() as db:
         rows = db.execute("SELECT id,kind,name,email,company,interest,message,created_at FROM access_requests "
                           "ORDER BY created_at DESC LIMIT 200").fetchall()
     return [dict(r) for r in rows]

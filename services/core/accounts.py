@@ -510,21 +510,21 @@ def sweep(now=None):
             if claimed:
                 what = "free trial" if row["status"] == "trial" else "paid plan"
                 notifications.notify(db, row["tenant_id"], "info", f"Your {what} ends on {_date(row['ends_at'])}",
-                                     "Choose a plan to keep your agents and data running.", "/billing")
+                                     "Request a quote for a plan to keep your agents and data running.", "/billing")
         if not claimed:
             continue
         done["reminded"] += 1
         for email in contacts:
             if row["status"] == "trial":
                 paragraphs = [f"The free Aadhi trial for <b>{name}</b> ends on <b>{_date(row['ends_at'])}</b>.",
-                              "To keep your agents, apps and data, choose a plan and pay online by UPI, card or net banking. "
-                              "If your company needs a GST invoice or a purchase order first, use <i>Request an invoice</i> on the billing page and our team will contact you.",
+                              "To keep your agents, apps and data, choose a plan and select <i>Request for quote</i> on the billing page. "
+                              "Our team will email you a quote within one business day.",
                               f"If you do nothing, the workspace becomes read-only on that date and its data is reset {reset_grace_days()} days later."]
             else:
                 paragraphs = [f"The Aadhi plan for <b>{name}</b> renews on <b>{_date(row['ends_at'])}</b>.",
-                              "Pay the next period online, or request an invoice from the billing page, to avoid interruption."]
+                              "Request a quote for the next period from the billing page to avoid interruption."]
             mailer.send(email, f"Your Aadhi {'trial' if row['status'] == 'trial' else 'plan'} ends on {_date(row['ends_at'])}",
-                        "Keep your Aadhi workspace running", paragraphs, ("Choose a plan", billing_link),
+                        "Keep your Aadhi workspace running", paragraphs, ("Request for quote", billing_link),
                         kind="trial_reminder", tenant=row["tenant_id"])
     for row in expiring:
         with connection() as db:
@@ -534,7 +534,7 @@ def sweep(now=None):
             if claimed:
                 record(db, row["tenant_id"], None, "subscription_expired", row["plan"])
                 notifications.notify(db, row["tenant_id"], "failure", "Your workspace is read-only",
-                                     "The trial or plan has ended. Choose a plan to continue.", "/billing")
+                                     "The trial or plan has ended. Request a quote for a plan to continue.", "/billing")
         if not claimed:
             continue
         done["expired"] += 1
@@ -542,14 +542,14 @@ def sweep(now=None):
         for email in contacts:
             if row["plan"] == "trial":
                 paragraphs = [f"The free trial for <b>{name}</b> has ended and the workspace is now read-only.",
-                              f"Pay for a plan before <b>{reset_date}</b> to continue where you left off. After that date the workspace data "
+                              f"Start a plan before <b>{reset_date}</b> to continue where you left off. After that date the workspace data "
                               "(tasks, runs, agents, connections and apps) is reset; your account and team stay.",
-                              "Need an invoice, a quote or more time? Reply to this email or request an invoice from the billing page."]
+                              "Request a quote from the billing page and our team will email you within one business day. Need more time? Reply to this email."]
             else:
                 paragraphs = [f"The paid period for <b>{name}</b> has ended and the workspace is read-only until it is renewed.",
-                              "Your data is kept. Renew online or request an invoice from the billing page."]
+                              "Your data is kept. Request a quote from the billing page to renew."]
             mailer.send(email, "Your Aadhi workspace is read-only", "Your workspace is paused", paragraphs,
-                        ("Renew now", billing_link), kind="trial_expired", tenant=row["tenant_id"])
+                        ("Request for quote", billing_link), kind="trial_expired", tenant=row["tenant_id"])
     for row in resets:
         with connection() as db:
             claimed = db.execute("UPDATE subscriptions SET reset_at=?,updated_at=? WHERE tenant_id=? AND reset_at IS NULL",
@@ -564,8 +564,8 @@ def sweep(now=None):
         for email in contacts:
             mailer.send(email, "Your Aadhi trial workspace was reset", "Trial workspace reset", [
                 f"As announced, the trial data for <b>{name}</b> has been reset.",
-                "Your account and team are still here. Choose a plan any time to start again, or contact us for an invoice.",
-            ], ("Choose a plan", billing_link), kind="trial_reset", tenant=row["tenant_id"])
+                "Your account and team are still here. Request a quote for a plan any time to start again.",
+            ], ("Request for quote", billing_link), kind="trial_reset", tenant=row["tenant_id"])
     return done
 
 
