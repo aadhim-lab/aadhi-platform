@@ -169,6 +169,10 @@ class VideoApiTests(unittest.TestCase):
         self.plan, self.answer = json.dumps({**PLAN, "script": True}), [json.dumps(copy)]
         self.assertEqual(self.make().json()["board"]["scenes"][0]["line"], "Asha's Bakery feeds 300 homes every morning")
 
+    def test_a_title_that_repeats_the_text_becomes_the_title_of_the_idea(self):
+        self.answer = json.dumps({**BOARD, "title": "Asha's Bakery feeds 300 homes every"})
+        self.assertEqual(self.make().json()["title"], "Follow the smell")
+
     def test_a_video_is_made_when_only_the_plan_fails(self):
         self.plan = OSError("busy")
         video = self.make().json()
