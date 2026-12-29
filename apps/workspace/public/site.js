@@ -42,6 +42,23 @@
  window.aadhiSubmitRequest=submitRequest;
  const demo=document.getElementById('demo-form');
  if(demo)demo.addEventListener('submit',e=>{e.preventDefault();submitRequest(demo,'demo');});
+
+ // "Request for quote" opens the quote form with that plan chosen. Without this script the link goes to the demo form.
+ const quote=document.getElementById('quote-dialog'),quoteForm=document.getElementById('quote-form');
+ if(quote&&quoteForm&&quote.showModal){
+  document.querySelectorAll('[data-quote]').forEach(link=>link.addEventListener('click',e=>{
+   e.preventDefault();
+   quoteForm.querySelector('.form-msg').textContent='';
+   quoteForm.querySelector(`[name=interest][value="${link.dataset.quote}"]`).checked=true;
+   quote.showModal();
+  }));
+  quote.querySelector('[data-close]').addEventListener('click',()=>quote.close());
+  quoteForm.addEventListener('submit',e=>{
+   e.preventDefault();
+   const team=quoteForm.elements.team.value,need=quoteForm.elements.message.value.trim();
+   submitRequest(quoteForm,'quote',{message:'Team size: '+team+(need?'\n'+need:'')});
+  });
+ }
 })();
 
 // /privacy, /data-policy, /terms, /refunds and /acceptable-use all serve the policies page: open the right section.

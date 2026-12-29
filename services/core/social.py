@@ -831,7 +831,7 @@ def tick():
         if row["status"] == "approved" and row["publish_at"] < now - LATE_MS:
             _settle(row, "failed", "A post missed its time", error="Aadhi was stopped at the time of this post. Choose a new time and approve it again.")
         elif row["status"] == "approved" and not accounts.writable(row["tenant_id"]):
-            _settle(row, "failed", "A post was not sent", error="Your trial or plan has ended. Choose a plan under Plan & billing, then approve this post again.")
+            _settle(row, "failed", "A post was not sent", error="Your trial or plan has ended. Request a quote under Plan & billing, then approve this post again.")
         else:
             try:
                 _publish(row)

@@ -21,6 +21,13 @@ class WorkspaceBrowserTests(unittest.TestCase):
                             page.goto(BASE+"/", wait_until="domcontentloaded")
                             expect(page.locator("#hero-title")).to_contain_text("Everything connected.")
                             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                            self.assertNotIn("₹", page.locator("#pricing").inner_text())  # plans carry a quote, not a price
+                            page.get_by_role("link", name="Request for quote: Business").click()
+                            quote = page.get_by_role("dialog", name="Let's build your quote.")
+                            expect(quote.get_by_role("radio", name="Business")).to_be_checked()
+                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                            quote.get_by_role("button", name="Close").click()
+                            expect(quote).to_be_hidden()
                             page.goto(BASE+"/overview", wait_until="domcontentloaded")
                             expect(page.locator("#landing-title")).to_be_visible()
                             landing = page.locator("#overview")

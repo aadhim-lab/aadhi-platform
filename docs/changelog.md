@@ -3,6 +3,14 @@
 Changes merged into `claude/monday-demo-erp-appfactory`, the branch deployed on
 vps1. Newest first. Each entry links its pull request.
 
+## 29 December 2026
+
+**Request for quote replaces prices**
+- The website, Plan & billing, emails and terms show no amounts. Each paid plan has a **Request for quote** button, and the request is emailed to `AADHI_BILLING_CONTACT`. See [accounts and billing](accounts-and-billing.md).
+- Every page was checked for alignment on desktop, tablet and phone: page titles start at the same edge, buttons in a row of cards share one line, and status labels sit at the right of their heading.
+- The `AADHI_PRICE_*` settings are no longer used. New Razorpay and UPI orders cannot be created; open ones can still be paid.
+- The list of demo and quote requests is for Aadhi operators only. Before, the owner of any organization could read it.
+
 ## 28 December 2026
 
 **Video Maker thinks first**

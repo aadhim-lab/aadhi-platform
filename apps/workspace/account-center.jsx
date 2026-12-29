@@ -85,9 +85,9 @@ export function AccountBanner() {
   } else if (sub?.status === 'expired') {
     notices.push(<div key="expired" className="acct-banner" data-tone="bad" role="alert">
       <Icon name="tower" /><p><strong>This workspace is read-only.</strong> {sub.plan === 'trial'
-        ? (sub.reset_on ? `The trial has ended. Choose a plan before ${day(sub.reset_on)} or the workspace data will be reset.` : 'The trial has ended. Choose a plan to start again.')
+        ? (sub.reset_on ? `The trial has ended. Start a plan before ${day(sub.reset_on)} or the workspace data will be reset.` : 'The trial has ended. Request a quote for a plan to start again.')
         : 'The paid period has ended. Renew to continue; your data is kept.'}</p>
-      <a className="ax-primary acct-cta" href="/billing" data-page>Choose a plan</a>
+      <a className="ax-primary acct-cta" href="/billing" data-page>Request for quote</a>
     </div>);
   } else if (sub?.status === 'trial') {
     notices.push(<div key="trial" className="acct-banner acct-trial" data-tone={sub.days_left <= 2 ? 'warn' : 'info'} role="status">
@@ -102,24 +102,22 @@ export function AccountBanner() {
   </div>;
 }
 
-/** Plan & billing: status, plans, online/UPI payment, invoice requests and invoices. */
+/** Plan & billing: status, plans, quote requests, payments and invoices. */
 export function Billing() {
   const path = useRoute();
   const {ready, tenant} = useSession();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [cycle, setCycle] = useState('monthly');
-  const [busy, setBusy] = useState('');
+  const [busy, setBusy] = useState(false);
   const [upi, setUpi] = useState(null);
-  const [invoiceFor, setInvoiceFor] = useState('');
+  const [quoteFor, setQuoteFor] = useState('');
+  const [quoteError, setQuoteError] = useState('');
   const [invoice, setInvoice] = useState(null);
   const [notice, setNotice] = useState('');
   const top = useRef(null);
-  const form = useRef(null);
   const active = path === '/billing';
-  // Messages and the invoice form open away from the button that was pressed, so bring them into view.
+  // Messages appear away from the button that was pressed, so bring them into view.
   useEffect(() => { if (notice) top.current?.scrollIntoView({block: 'center', behavior: 'smooth'}); }, [notice]);
-  useEffect(() => { if (invoiceFor) { form.current?.scrollIntoView({block: 'center', behavior: 'smooth'}); form.current?.querySelector('input')?.focus({preventScroll: true}); } }, [invoiceFor]);
   const load = useCallback(async () => {
     if (!ready || !tenant || !active) return;
     try { setData(await api(tenant, '/billing')); setError(''); } catch (e) { setError(e.message); }
@@ -134,16 +132,14 @@ export function Billing() {
   }, [active]);
   if (!active || !ready) return null;
 
-  async function order(plan, method, extra = {}) {
-    setBusy(plan + method); setNotice('');
+  async function requestQuote(fields) {
+    setBusy(true); setNotice(''); setQuoteError('');
     try {
-      const result = await api(tenant, '/billing/orders', 'POST', {plan, cycle, method, ...extra});
-      if (method === 'gateway' && result.payment_url) { location.href = result.payment_url; return; }
-      if (method === 'upi') setUpi(result);
-      if (method === 'invoice') { setInvoiceFor(''); setNotice('Invoice requested. We will email it within one business day; your workspace stays as it is meanwhile.'); }
+      await api(tenant, '/billing/orders', 'POST', {method: 'quote', ...fields});
+      setQuoteFor(''); setNotice('Quote requested. We will email it within one business day; your workspace stays as it is meanwhile.');
       await load();
-    } catch (e) { setNotice(e.message); }
-    finally { setBusy(''); }
+    } catch (e) { setQuoteError(e.message); }
+    finally { setBusy(false); }
   }
 
   async function openUpi(row) {
@@ -164,9 +160,7 @@ export function Billing() {
 
   return <div className="ax-page">
     <PageHeader title="Plan & billing">
-      See your plan, choose a new one, and find your invoices. {data && (data.gateway || data.upi)
-        ? `Pay ${data.gateway ? 'online by UPI, card or net banking' : 'by UPI'}, or ask for a GST invoice to pay by bank transfer.`
-        : data ? 'To buy a plan, request an invoice and pay by bank transfer or UPI.' : ''}
+      See your plan, request a quote for a new one, and find your invoices.
     </PageHeader>
     {error && <p role="alert" className="ax-error">{error}</p>}
     {notice && <p role="status" className="acct-notice" ref={top}>{notice}</p>}
@@ -183,77 +177,94 @@ export function Billing() {
           {' '}<a href="https://aadhi.io/data-policy" target="_blank" rel="noopener">Data policy</a> · <a href="https://aadhi.io/refunds" target="_blank" rel="noopener">Refunds &amp; cancellation</a></p>
       </section>
 
-      <div className="acct-cycle" role="group" aria-label="Billing cycle">
-        <button type="button" aria-pressed={cycle === 'monthly'} onClick={() => setCycle('monthly')}>Monthly</button>
-        <button type="button" aria-pressed={cycle === 'yearly'} onClick={() => setCycle('yearly')}>Yearly <small>2 months free</small></button>
-      </div>
+      <section className="quote-hero" aria-labelledby="quote-hero-title">
+        <h2 id="quote-hero-title">Tell us the work. <span>We’ll send the quote.</span></h2>
+        <ol className="quote-steps" aria-label="How a quote works">
+          <li><strong>Tell us what you need</strong><span>Pick a plan and your team size.</span></li>
+          <li><strong>Get your quote</strong><span>We email it within one business day.</span></li>
+          <li><strong>Go live</strong><span>Your plan starts once the payment arrives.</span></li>
+        </ol>
+      </section>
       <div className="ax-plan-grid">
         {Object.entries(data.plans).map(([id, plan]) => {
-          const price = plan[cycle];
           const current = sub.plan === id && sub.status === 'active';
-          return <article key={id} className="ax-plan-card" data-current={current}>
-            <div className="ax-plan-top"><h3>{plan.name}</h3><strong>{price == null ? 'Custom' : rupees(price)}<small>{price == null ? '' : cycle === 'monthly' ? ' / month' : ' / year'}</small></strong></div>
-            <p className="ax-plan-engine">For {plan.for.toLowerCase()}{price != null && ` · plus ${data.gst_percent}% GST`}</p>
-            <ul>{plan.features.map(f => <li key={f}>{f}</li>)}</ul>
-            {!data.can_manage ? <p className="ax-note">Ask an owner, admin or billing contact to change the plan.</p>
-              : <div className="acct-pay">
-                {price != null && data.gateway && <button type="button" className="ax-primary" disabled={!!busy} onClick={() => order(id, 'gateway')}>
-                  {busy === id + 'gateway' ? 'Opening payment…' : current ? 'Renew online' : 'Pay online'}</button>}
-                {price != null && data.upi && <button type="button" className={data.gateway ? '' : 'ax-primary'} disabled={!!busy} onClick={() => order(id, 'upi')}>
-                  {busy === id + 'upi' ? 'Preparing…' : 'Pay by UPI'}</button>}
-                <button type="button" className={price != null && !data.gateway && !data.upi ? 'ax-primary' : ''} disabled={!!busy} onClick={() => setInvoiceFor(id)}>{id === 'enterprise' ? 'Contact us for a quote' : 'Request an invoice'}</button>
-              </div>}
+          return <article key={id} className="ax-plan-card quote-card" data-current={current} data-featured={id === 'pro'}>
+            <div className="ax-plan-top"><h3>{plan.name}</h3>{current ? <span className="at-status" data-tone="good">Your plan</span>
+              : id === 'pro' && <span className="quote-tag">Recommended</span>}</div>
+            <p className="ax-plan-engine">For {plan.for.toLowerCase()}</p>
+            <p className="quote-pitch">{plan.tagline}</p>
+            <ul>{plan.features.map(f => <li key={f}><Icon name="check" />{f}</li>)}</ul>
+            {!data.can_manage ? <p className="ax-note">Ask an owner, admin or billing contact to request a quote.</p>
+              : <button type="button" className={id === 'pro' ? 'ax-primary' : ''} aria-label={'Request for quote: ' + plan.name} onClick={() => setQuoteFor(id)}>Request for quote</button>}
           </article>;
         })}
       </div>
-      {data.gateway_mode === 'test' && <p className="acct-notice" role="status"><strong>Test mode.</strong> Payments go through Razorpay's test environment; no real money moves. Use Razorpay's test UPI ID or test cards.</p>}
-      {!data.gateway && !data.upi && <p className="ax-note">How to pay: select <strong>Request an invoice</strong>. We email the invoice and payment details from {data.contact} within one business day, and your plan starts once the payment arrives. Paying online opens soon.</p>}
-
-      {invoiceFor && <div ref={form}><InvoiceRequest plan={data.plans[invoiceFor]} busy={!!busy} onCancel={() => setInvoiceFor('')}
-        onSubmit={fields => order(invoiceFor, 'invoice', fields)} contact={data.contact} /></div>}
 
       <section className="ax-panel" aria-labelledby="billing-history">
-        <h2 id="billing-history">Payments and invoices</h2>
-        {!data.orders.length ? <Empty title="No payments yet">Your invoices appear here after each payment.</Empty>
+        <h2 id="billing-history">Quotes, payments and invoices</h2>
+        {!data.orders.length ? <Empty title="Nothing here yet">Your quote requests appear here, and your invoices after each payment.</Empty>
           : <div className="acct-table-wrap"><table className="acct-table">
             <thead><tr><th scope="col">Order</th><th scope="col">Plan</th><th scope="col">Amount</th><th scope="col">Status</th><th scope="col">Date</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
             <tbody>{data.orders.map(row => <tr key={row.id}>
               <td><code>{row.id}</code>{row.invoice_no && <small>Invoice {row.invoice_no}</small>}</td>
               <td>{data.plans[row.plan]?.name || row.plan} · {row.cycle}</td>
               <td>{row.total ? rupees(row.total) : 'Quote'}</td>
-              <td><span className="at-status" data-tone={{paid: 'good', verifying: 'info', pending: 'warn', invoice_requested: 'info', cancelled: 'muted'}[row.status]}>
-                {{paid: 'Paid', verifying: 'Confirming', pending: 'Awaiting payment', invoice_requested: 'Invoice requested', cancelled: 'Cancelled'}[row.status] || row.status}</span></td>
+              <td><span className="at-status" data-tone={{paid: 'good', verifying: 'info', pending: 'warn', quote_requested: 'info', invoice_requested: 'info', cancelled: 'muted'}[row.status]}>
+                {{paid: 'Paid', verifying: 'Confirming', pending: 'Awaiting payment', quote_requested: 'Quote requested', invoice_requested: 'Invoice requested', cancelled: 'Cancelled'}[row.status] || row.status}</span></td>
               <td>{day(row.paid_at || row.created_at)}</td>
               <td className="acct-actions">
                 {row.status === 'paid' && <button type="button" onClick={() => showInvoice(row.id)}>Invoice</button>}
                 {row.status === 'pending' && row.method === 'gateway' && row.payment_url && <a className="ax-button" href={row.payment_url}>Pay now</a>}
                 {['pending', 'verifying'].includes(row.status) && row.method === 'upi' && <button type="button" onClick={() => openUpi(row)}>UPI details</button>}
-                {['pending', 'invoice_requested'].includes(row.status) && data.can_manage && <button type="button" onClick={async () => {
+                {['pending', 'quote_requested', 'invoice_requested'].includes(row.status) && data.can_manage && <button type="button" onClick={async () => {
                   try { await api(tenant, `/billing/orders/${encodeURIComponent(row.id)}/cancel`, 'POST'); await load(); } catch (e) { setNotice(e.message); }
                 }}>Cancel</button>}
               </td>
             </tr>)}</tbody></table></div>}
       </section>
     </>}
+    {quoteFor && data && <QuoteDialog plans={data.plans} initial={quoteFor} busy={busy} error={quoteError} contact={data.contact}
+      onClose={() => { setQuoteFor(''); setQuoteError(''); }} onSubmit={requestQuote} />}
     {upi && <UpiDialog order={upi} tenant={tenant} onClose={() => { setUpi(null); load(); }} />}
     {invoice && <InvoiceDialog invoice={invoice} onClose={() => setInvoice(null)} />}
   </div>;
 }
 
-function InvoiceRequest({plan, busy, onCancel, onSubmit, contact}) {
-  const [fields, setFields] = useState({name: '', gstin: '', address: '', note: ''});
-  const set = key => e => setFields({...fields, [key]: e.target.value});
-  return <form className="ax-panel acct-form" method="post" aria-labelledby="invoice-request-title" onSubmit={e => { e.preventDefault(); onSubmit(fields); }}>
-    <h2 id="invoice-request-title">Request an invoice for {plan.name}</h2>
-    <p className="ax-note">For bank transfer, purchase orders or a GST invoice before payment. We reply from {contact} within one business day.</p>
-    <div className="acct-grid">
-      <label>Billing name<input value={fields.name} onChange={set('name')} maxLength={200} placeholder="Company name on the invoice" /></label>
-      <label>GSTIN (optional)<input value={fields.gstin} onChange={set('gstin')} maxLength={15} pattern="[0-9]{2}[A-Za-z0-9]{13}" title="15 characters, for example 29ABCDE1234F1Z5" placeholder="29ABCDE1234F1Z5" /></label>
-    </div>
-    <label>Billing address<textarea rows="2" value={fields.address} onChange={set('address')} maxLength={500} /></label>
-    <label>Anything else? (optional)<textarea rows="2" value={fields.note} onChange={set('note')} maxLength={1000} placeholder="Number of users, PO number, preferred billing date…" /></label>
-    <div className="ax-row"><button className="ax-primary" disabled={busy}>{busy ? 'Sending…' : 'Send request'}</button><button type="button" onClick={onCancel}>Cancel</button></div>
-  </form>;
+const TEAM_SIZES = ['1–10', '11–50', '51–200', 'More than 200'];
+
+function Chips({legend, name, options, value, onChange}) {
+  return <fieldset className="quote-chips"><legend>{legend}</legend>
+    {options.map(([id, label]) => <label key={id}><input type="radio" name={name} value={id} checked={value === id} onChange={() => onChange(id)} /><span>{label}</span></label>)}
+  </fieldset>;
+}
+
+function QuoteDialog({plans, initial, busy, error, contact, onClose, onSubmit}) {
+  const [fields, setFields] = useState({plan: initial, cycle: 'monthly', team: TEAM_SIZES[0], name: '', gstin: '', address: '', need: ''});
+  const put = key => value => setFields(old => ({...old, [key]: value}));
+  const set = key => e => put(key)(e.target.value);
+  function submit(e) {
+    e.preventDefault();
+    const {team, need, ...rest} = fields;
+    onSubmit({...rest, note: `Team size: ${team}` + (need.trim() ? '\n' + need.trim() : '')});
+  }
+  return <Modal title="Let’s build your quote" onClose={onClose} wide>
+    <form className="acct-form" method="post" onSubmit={submit}>
+      <Chips legend="Plan" name="quote-plan" value={fields.plan} onChange={put('plan')} options={Object.entries(plans).map(([id, p]) => [id, p.name.replace('Aadhi ', '')])} />
+      <Chips legend="How many people will use it?" name="quote-team" value={fields.team} onChange={put('team')} options={TEAM_SIZES.map(size => [size, size])} />
+      <Chips legend="Billing period" name="quote-cycle" value={fields.cycle} onChange={put('cycle')} options={[['monthly', 'Monthly'], ['yearly', 'Yearly']]} />
+      <label>What should Aadhi do for you? (optional)<textarea rows="3" value={fields.need} onChange={set('need')} maxLength={900} placeholder="For example: enter supplier invoices in our ERP and chase late payments" /></label>
+      <details><summary>Add company and GST details (optional)</summary>
+        <div className="acct-grid">
+          <label>Company name<input value={fields.name} onChange={set('name')} maxLength={200} placeholder="As it should appear on the quote" /></label>
+          <label>GSTIN<input value={fields.gstin} onChange={set('gstin')} maxLength={15} pattern="[0-9]{2}[A-Za-z0-9]{13}" title="15 characters, for example 29ABCDE1234F1Z5" placeholder="29ABCDE1234F1Z5" /></label>
+        </div>
+        <label>Billing address<textarea rows="2" value={fields.address} onChange={set('address')} maxLength={500} /></label>
+      </details>
+      {error && <p role="alert" className="ax-error">{error}</p>}
+      <button className="ax-primary" disabled={busy}>{busy ? 'Sending…' : 'Request for quote'}</button>
+      <p className="ax-note">Your quote comes from {contact} within one business day.</p>
+    </form>
+  </Modal>;
 }
 
 function Modal({title, onClose, children, wide}) {
@@ -420,7 +431,7 @@ export function OperatorAdmin() {
     {me.operator_pending && <button type="button" onClick={() => session().api('verify-email/resend', 'POST').then(r => setMessage(r.sent ? 'Link sent to ' + me.email + '.' : 'Email delivery is not set up yet; the link is recorded but cannot be sent.')).catch(e => setMessage(e.message))}>Email me the link</button>}
     {message && <p role="status" className="acct-notice">{message}</p>}</div>;
   async function act(fn) { setMessage(''); try { const r = await fn(); setMessage(r?.invoice_no ? 'Marked paid. Invoice ' + r.invoice_no : 'Saved.'); await load(); } catch (e) { setMessage(e.message); } }
-  const pending = orders?.filter(o => ['verifying', 'invoice_requested', 'pending'].includes(o.status)).length || 0;
+  const pending = orders?.filter(o => ['verifying', 'quote_requested', 'invoice_requested', 'pending'].includes(o.status)).length || 0;
   return <div className="ax-page">
     <PageHeader title="Operator admin" actions={<button type="button" onClick={() => act(() => session().api('admin/lifecycle/run', 'POST'))}>Run trial checks now</button>}>
       Support back office: look up any customer, reset passwords, confirm emails, review an organization's usage and activity, confirm payments and extend trials.
@@ -438,7 +449,7 @@ export function OperatorAdmin() {
           const reference = prompt('Bank or UPI reference for ' + o.id, o.payment_ref || '');
           if (!reference) return;
           let amount = null;
-          if (!o.total) { const value = prompt('Amount received in rupees, including GST'); if (!value) return; amount = Math.round(parseFloat(value) * 100); }
+          if (!o.total) { const value = prompt('Amount received in rupees, including GST'); if (!value) return; amount = Math.round(Number(value.replace(/[₹,\s]/g, '')) * 100); if (!(amount > 0)) { setMessage('Enter the amount as a number, for example 29,488.20.'); return; } }
           act(() => session().api(`admin/orders/${encodeURIComponent(o.id)}/paid`, 'POST', {reference, amount}));
         }}>Mark paid</button>}</td></tr>)}</tbody></table></div>}
     {tab === 'orgs' && orgs && <div className="acct-table-wrap"><table className="acct-table">

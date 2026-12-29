@@ -4,7 +4,7 @@
 
 | Host | Serves |
 |---|---|
-| `aadhi.io` | Company site: product, pricing, downloads, policies (canonical URL for the marketing pages) |
+| `aadhi.io` | Company site: product, plans, downloads, policies (canonical URL for the marketing pages) |
 | `aadhi.online` | The workspace. `/` redirects to `/workspace` (`AADHI_APP_HOSTS`) |
 | `aadhi.shop` | Marketplace (`AADHI_SHOP_HOSTS`) |
 
@@ -70,22 +70,21 @@ use `/admin`. An address only gets operator rights after its owner confirms the 
 (or for an account that existed before this release), so nobody can claim operator access by registering one of
 these addresses while email delivery is off.
 
-## Payments
+## Quotes and payments
+
+Aadhi shows no prices, on the website or in the workspace. Each plan has a **Request for quote** button.
+
+* **In the workspace** (**Plan & billing**): the request is stored as a billing order with the status `quote_requested`.
+  The operator (`AADHI_BILLING_CONTACT`) and the customer each get an email.
+* **On aadhi.io**: the request is stored in `access_requests` with the kind `quote`, and the operator gets an email.
+  Only operators can list these requests.
+
+The operator emails the quote. When the money arrives, the operator selects **Mark paid** at `/admin` and enters
+the amount received, including GST (`AADHI_BILLING_GST_PERCENT`).
 
 Seller details default to Aadhi Universe and `admin@aadhi.io`; set `AADHI_BILLING_ADDRESS` and
-`AADHI_BILLING_GSTIN` when available. Razorpay `rzp_test_` keys put the billing page in test mode.
-Online and UPI buttons are always shown and read "soon" until their settings are present.
-
-Plans and prices come from the environment (see `deploy/vps1/platform.env.example`); GST is added at
-`AADHI_BILLING_GST_PERCENT`. Three ways to pay, shown when configured:
-
-* **Online (Razorpay Payment Links)**: UPI, cards, net banking, wallets. The return URL
-  `/api/billing/razorpay/return` and the webhook `/api/billing/razorpay/webhook` (event `payment_link.paid`)
-  both verify Razorpay's HMAC signature before a payment is applied. Applying is idempotent.
-* **Direct UPI**: a UPI QR code and app link for `AADHI_UPI_VPA`; the payer enters the UTR and an
-  operator marks the order paid at `/admin`.
-* **Invoice request**: for purchase orders, bank transfer and Enterprise quotes. The operator is emailed
-  (`AADHI_BILLING_CONTACT`) and marks the order paid with the amount received.
+`AADHI_BILLING_GSTIN` when available. Razorpay links and UPI orders created while prices were public can still
+be settled; new ones cannot be created.
 
 A paid order activates or extends the plan (30 or 365 days), switches the organization's AI plan to
 premium routing, numbers the invoice (`AADHI/<year>/<n>`) and emails the payer. Invoices can be

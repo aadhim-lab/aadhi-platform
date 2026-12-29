@@ -32,7 +32,7 @@ export function ModelPlans() {
           <span className="at-status" data-tone="good">{data.plan === 'free' ? 'Free' : 'Active'}</span></div>
         <div className="ax-meter" role="meter" aria-valuemin={0} aria-valuemax={usage.limit} aria-valuenow={usage.used} aria-label="AI requests used today">
           <span style={{width: pct + '%'}} /></div>
-        <p className="ax-note">{usage.used} of {usage.limit} AI assistant requests used today · starts again at 5:30 am India time · <a href="/billing" data-page>See plans and prices</a></p>
+        <p className="ax-note">{usage.used} of {usage.limit} AI assistant requests used today · starts again at 5:30 am India time · <a href="/billing" data-page>See plans</a></p>
       </section>
 
       <section className="ax-panel" aria-labelledby="plan-modes">
@@ -60,7 +60,7 @@ export function ModelPlans() {
             <small>When on, what you write and the information a request needs can go to DeepSeek, OpenAI or Anthropic, under their own terms. Most requests go to DeepSeek. Turn it off to keep the AI on Aadhi's own servers; it is much slower then.</small></span>
         </label>
         {message && <p className="ax-note" role="status">{message}</p>}
-        {data.modes.some(m => !m.included) && <p className="ax-note">Always using one provider, such as Claude or GPT, comes with a paid plan. Auto can already use them. <a href="/billing" data-page>See plans and prices</a></p>}
+        {data.modes.some(m => !m.included) && <p className="ax-note">Always using one provider, such as Claude or GPT, comes with a paid plan. Auto can already use them. <a href="/billing" data-page>See plans</a></p>}
         {!data.can_manage && <p className="ax-note">Only an owner or admin can change these settings.</p>}
       </section>
 

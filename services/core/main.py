@@ -117,7 +117,7 @@ def _account_guard(request):
     if unconfirmed:
         return JSONResponse({"detail": unconfirmed, "code": "email_unverified"}, status_code=403)
     if not accounts.writable(tenant):
-        return JSONResponse({"detail": "This workspace is read-only because the trial or plan has ended. Choose a plan on the Billing page to continue.", "code": "subscription_expired"}, status_code=402)
+        return JSONResponse({"detail": "This workspace is read-only because the trial or plan has ended. Request a quote on the Plan & billing page to continue.", "code": "subscription_expired"}, status_code=402)
     return None
 
 def _app_host(request):
@@ -1449,7 +1449,7 @@ def billing_overview(tenant_id:str,uid=Depends(current_user)):
 class OrderRequest(BaseModel):
     plan: Literal["pro","business","enterprise"]
     cycle: Literal["monthly","yearly"] = "monthly"
-    method: Literal["gateway","upi","invoice"]
+    method: Literal["quote","invoice"] = "quote"  # "invoice": pages opened before quotes replaced prices
     name: str | None = Field(default=None,max_length=200)
     gstin: str | None = Field(default=None,max_length=20)
     address: str | None = Field(default=None,max_length=500)
@@ -1457,7 +1457,7 @@ class OrderRequest(BaseModel):
 
 @app.post("/api/tenants/{tenant_id}/billing/orders",status_code=201)
 def billing_order(tenant_id:str,body:OrderRequest,uid=Depends(current_user)):
-    return account_call(billing.create_order,uid,tenant_id,body.plan,body.cycle,body.method,body.model_dump(include={"name","gstin","address","note"}))
+    return account_call(billing.request_quote,uid,tenant_id,body.plan,body.cycle,body.model_dump(include={"name","gstin","address","note"}))
 
 class UpiReference(BaseModel):
     reference: str = Field(min_length=6,max_length=40)
