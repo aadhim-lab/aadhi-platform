@@ -149,7 +149,7 @@ Set in the API and worker environment file (never in code):
 | `AADHI_OLLAMA_WARM_SECONDS` | The worker re-loads the local model(s) this often if Ollama dropped them (default 240; `0` turns it off). |
 | `AADHI_AI_DEFAULT_MODE` | Mode used by agents and planning when cloud keys exist (default `auto`). |
 | `AADHI_ASSISTANT_CONCURRENCY` | Parallel AI requests per API process (default 32). |
-| `AADHI_ASSISTANT_DAILY_LIMIT` | Requests per organization per day (default 100). |
+| `AADHI_ASSISTANT_DAILY_LIMIT` | Requests per organization per day (default 100). The steps of Aadhi's own helpers do not count. |
 | `AADHI_CLOUD_TIMEOUT_SECONDS`, `AADHI_LOCAL_TIMEOUT_SECONDS` | Per-provider timeouts (60 s / 180 s). |
 | `AADHI_SEARCH_URL` | SearXNG base URL for Aadhi Search. |
 | `AADHI_BRAVE_API_KEY` | Brave Search API, if SearXNG is not used. |

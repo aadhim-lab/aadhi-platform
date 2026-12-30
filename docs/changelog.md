@@ -13,6 +13,13 @@ vps1. Newest first. Each entry links its pull request.
 
 ## 28 December 2026
 
+**A goal that waits for you no longer uses AI**
+- When a step had failed in a connected system or a built agent and the goal asked the person what to do, the same check was made again every one or two minutes, with a new AI call and a new notification each time, until the person answered. It is now made once. If the work succeeds later, the goal still goes on by itself.
+- Research by Hermes and OpenClaw no longer counts against the 100 AI requests that an organization has per day. One task takes dozens, so the third task of a day said that the AI limit was used up while money was left. The limits in dollars still apply, and a task ends after 25 steps or 40 lookups.
+- Checking the work of a goal is no longer mistaken for programming, which sent it to the slowest models.
+
+## 28 December 2026
+
 **Video Maker thinks first**
 - People said that it only repeated what they typed. It did so when the AI did not answer in time: it then cut the typed text into scenes. It no longer does that by itself.
 - It now works out what the person wants and finds three story ideas before it writes, shows this on the page, and lets the person choose another idea. Lines that only repeat the typed text are sent back.

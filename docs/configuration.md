@@ -47,7 +47,7 @@ marked 🔒 are secrets.
 |---|---|---|
 | `AADHI_ASSISTANT_ENABLED` | off | `1` turns on the assistant (on in production). |
 | `AADHI_ASSISTANT_CONCURRENCY` | `32` | Parallel AI requests per API process |
-| `AADHI_ASSISTANT_DAILY_LIMIT` | `100` | AI requests per organization per day |
+| `AADHI_ASSISTANT_DAILY_LIMIT` | `100` | AI requests per organization per day; the steps of Aadhi's own helpers do not count |
 | `AADHI_ASSISTANT_MAX_TOKENS` | `8000` | Answer length cap |
 | `AADHI_SEARCH_URL` | unset | SearXNG for Aadhi Search (`infra/search`). DuckDuckGo results are used when unset. |
 | `AADHI_BRAVE_API_KEY` 🔒 | unset | Brave Search API, if SearXNG isn't used |
