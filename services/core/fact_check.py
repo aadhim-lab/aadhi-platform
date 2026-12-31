@@ -186,7 +186,7 @@ def check(text, tenant, also=()):
     if open_:
         note += ["", "Not confirmed by these pages, so check it yourself:"] + [f"- {x}" for x in open_]
     if sites:
-        note += ["", "Could not be opened again: " + ", ".join(sites) + "."]
+        note += ["", "Could not be opened again: pages of " + ", ".join(sites) + "."]
     return {"text": done + "\n\n---\n" + "\n".join(note), "corrected": [c["fact"] for c in fixed]}
 
 

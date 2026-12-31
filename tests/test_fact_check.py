@@ -75,7 +75,7 @@ class FactCheckTests(unittest.TestCase):
             return PAGES[url]
         with patch.object(fact_check, "_read", side_effect=read):
             done = self.check(RIGHT)["text"]
-        self.assertIn("Could not be opened again: busy.example.", done)
+        self.assertIn("Could not be opened again: pages of busy.example.", done)
         self.assertIn(BUSY, self.asked[0][0].split("could not be opened")[1])
         self.assertEqual(fact_check.without_note(done), ANSWER)
 
