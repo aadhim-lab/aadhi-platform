@@ -10,8 +10,9 @@ import re
 import smtplib
 import socket
 import ssl
+from datetime import datetime, timezone
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid
+from email.utils import format_datetime, formataddr, make_msgid
 from urllib.parse import urlsplit
 
 from . import browser_egress, connector_http
@@ -135,6 +136,7 @@ def send(url, username, password, arguments, sender_name="Aadhi agent"):
     if arguments.get("reply_to"):
         message["Reply-To"] = _recipients(arguments["reply_to"])[0]
     message["Subject"] = subject.replace("\n", " ")
+    message["Date"] = format_datetime(datetime.now(timezone.utc))  # smtplib does not add one, and spam filters mark down mail without it
     message["Message-ID"] = make_msgid(domain=username.split("@")[-1] if "@" in username else None)
     message.set_content(body)
     client = _open(url, username, password)

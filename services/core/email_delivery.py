@@ -368,7 +368,7 @@ def send(uid, tenant, to, content, *, key=None, via=None):
         tables = content.get("table")
         status = mailer.send(to, subject, content.get("title") or subject, [html.escape(p) for p in content.get("paragraphs") or []],
                              kind="agent", tenant=tenant, table=tables,
-                             footer=f"Sent by an Aadhi agent on behalf of {_org_name(tenant)}. Reply to this email to reach them.")
+                             footer=f"Sent by an Aadhi agent on behalf of {_org_name(tenant)}. Replies to this email go to the Aadhi team.")
         ok = status == "sent"
         result = {"ok": ok, "status": "sent" if ok else "failed", "via": "platform",
                   "message": f"Sent to {to} via Aadhi mail" if ok else f"Could not send to {to}: the mail server refused it"}
