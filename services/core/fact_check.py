@@ -156,7 +156,8 @@ def check(text, tenant, also=()):
     if not urls:
         return {"text": f"{text}\n\n---\n{HEADING}: this answer names no pages, so nothing could be compared. Please check prices and numbers yourself.", "corrected": []}
     if not ai_router.tenant_policy(tenant)["allow_cloud"] or ai_budget.used_up(tenant):
-        return same  # Aadhi's own small model is too slow and too unsure for this
+        # Aadhi's own small model is too slow and too unsure for this, and the person should know that nobody looked.
+        return {"text": f"{text}\n\n---\n{HEADING}: not this time. Please check prices and numbers yourself.", "corrected": []}
     started = time.monotonic()
     try:
         pages = _pages(urls)
@@ -167,7 +168,7 @@ def check(text, tenant, also=()):
         checks = [c for c in (_believe(c, text, pages) for c in (data.get("checks") or [])[:25] if isinstance(c, dict)) if c]
     except Exception:  # noqa: BLE001 - the answer is there; only its check is not
         _log.info("An answer could not be checked", exc_info=True)
-        return same
+        return {"text": f"{text}\n\n---\n{HEADING}: the check did not work this time. Please check prices and numbers yourself.", "corrected": []}
     fixed, done = [], text
     for c in checks:
         if c["verdict"] != "right" and c["quote"] in done:

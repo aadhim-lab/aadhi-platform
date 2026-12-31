@@ -55,14 +55,15 @@ class FactCheckTests(unittest.TestCase):
 
     def test_an_answer_is_never_lost(self):
         with patch.object(fact_check, "_ask", side_effect=ValueError("unreadable")):
-            self.assertEqual(self.check()["text"], ANSWER)
+            self.assertIn("did not work", self.check()["text"])
+            self.assertEqual(fact_check.without_note(self.check()["text"]), ANSWER)
         with patch.object(fact_check, "_read", side_effect=OSError("closed")):
             self.assertTrue(self.check()["text"].startswith(ANSWER + "\n\n---\n"))
             self.assertIn("could be opened again", self.check()["text"])
         with patch.object(ai_budget, "used_up", return_value=True):
-            self.assertEqual(self.check(WRONG)["text"], ANSWER)
+            self.assertIn("not this time", self.check(WRONG)["text"])
         with patch.object(ai_router, "tenant_policy", return_value={"allow_cloud": False}):  # nothing leaves Aadhi's servers
-            self.assertEqual(self.check(WRONG)["text"], ANSWER)
+            self.assertIn("not this time", self.check(WRONG)["text"])
         self.asked.clear()
         self.assertIn("names no pages", self.check(text="Three suppliers, 12 boxes.")["text"])
         self.assertEqual(self.check(text="Three suppliers.")["text"], "Three suppliers.")
