@@ -11,8 +11,9 @@ import smtplib
 import ssl
 import time
 import uuid
+from datetime import datetime, timezone
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid
+from email.utils import format_datetime, formataddr, make_msgid
 
 from .storage import connection
 
@@ -121,7 +122,10 @@ def _deliver(recipient, subject, text, markup):
     message["From"] = formataddr((os.environ.get("AADHI_MAIL_FROM_NAME", "Aadhi"), sender))
     message["To"] = recipient
     message["Subject"] = subject
+    # smtplib does not add a Date, and spam filters mark down mail without one.
+    message["Date"] = format_datetime(datetime.now(timezone.utc))
     message["Message-ID"] = make_msgid(domain=sender.split("@")[-1])
+    message["Auto-Submitted"] = "auto-generated"
     reply_to = os.environ.get("AADHI_MAIL_REPLY_TO", "admin@aadhi.io")
     if reply_to:
         message["Reply-To"] = reply_to
