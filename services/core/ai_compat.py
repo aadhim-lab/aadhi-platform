@@ -127,6 +127,8 @@ def _tool_messages(raw):
 # A helper of Aadhi sends its whole conversation again with every step. After this many steps it has to answer.
 # The same goes for this many answers from its tools: it can ask for several in one step.
 HELPER_STEPS, HELPER_LOOKUPS = 25, 40
+# About 45,000 tokens. A helper works with 65,536, and without room for the answer it breaks off in the middle.
+HELPER_CHARS = 140_000
 ANSWER_NOW = "You have used all the steps for this task. Write the best final answer now from what you found, and say what is missing."
 
 
@@ -163,7 +165,7 @@ def prepare(ctx, body):
     if ctx.get("helper"):
         task = "research"  # the words of the task say nothing about the step; the low-cost models do these well
         since = [m["role"] for m in messages[max(i for i, m in enumerate(messages) if m["role"] == "user"):]]
-        if tools and (since.count("assistant") >= HELPER_STEPS or since.count("tool") >= HELPER_LOOKUPS):
+        if tools and (since.count("assistant") >= HELPER_STEPS or since.count("tool") >= HELPER_LOOKUPS or len(json.dumps(messages, ensure_ascii=False)) >= HELPER_CHARS):
             messages, body = messages + [{"role": "user", "content": ANSWER_NOW}], {**body, "tool_choice": "none"}
         if ai_budget.used_up(tenant):
             raise RuntimeError("Daily AI quota reached")  # Aadhi's own small model would take hours for these long conversations

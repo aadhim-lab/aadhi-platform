@@ -8,6 +8,9 @@ vps1. Newest first. Each entry links its pull request.
 **Research is checked against its sources**
 - A person asked whether the results are accurate. A check by hand found wrong facts in good-looking answers: a tax label, a price that "could not be found" but was on the page, and a free plan that has more than was said. Aadhi now opens the source pages again before it shows an answer, corrects such mistakes, and lists what no page confirms. See [ready-made helpers](ready-helpers.md).
 - When an expert's text rests on a wrong fact, the expert writes it again with the right one, because the advice may change too.
+- Helpers are told to give the web address of the page for every price and key fact. An answer without any says that nothing could be compared.
+- A long comparison was cut off when the helper had no room left, and was still called finished. The helper now has to answer earlier, and the coordinator sees when an answer is not complete.
+- Research after a quick look at a website by the n8n workflow no longer asks for approval.
 - A tool call that a model wrote as text is no longer taken as the answer of a helper. The next model answers instead.
 
 ## 29 December 2026
