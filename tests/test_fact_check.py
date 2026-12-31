@@ -48,6 +48,13 @@ class FactCheckTests(unittest.TestCase):
             self.assertEqual(self.check({**WRONG, **bad}), {"text": ANSWER, "corrected": []}, bad)
         self.assertEqual(self.check({**RIGHT, "quote": "3 users", "page": 2, "found": "SMART"})["text"], ANSWER)  # the figure is not there
 
+    def test_a_silent_page_corrects_nothing(self):
+        for fact in ("The page lists Busy Smart's GST features, but does not confirm a POS counter screen.", "The page does not state the GST treatment.",
+                     "The page does not show it commented out.", "Barcode scanning is unconfirmed for Smart.", "The page doesn't explicitly mention it."):
+            self.assertEqual(self.check({**WRONG, "fact": fact}), {"text": ANSWER, "corrected": []}, fact)
+        self.assertEqual(self.check({**WRONG, "correct": "GST filing: not confirmed"})["corrected"], [])
+        self.assertEqual(self.check({**WRONG, "fact": "GST filing is not limited to paid plans."})["corrected"], ["GST filing is not limited to paid plans."])
+
     def test_numbers_are_the_same_in_every_way_to_write_them(self):
         page = PAGES[ZOHO]
         for number, there in (("1000", True), ("749", True), ("49", False), ("8047641512", True), ("918047641512", True), ("74", False)):
@@ -92,6 +99,9 @@ class FactCheckTests(unittest.TestCase):
         part = fact_check._part(page, "Busy Smart is ₹8,000")
         self.assertIn("SMART\n₹8,000/360 days", part)
         self.assertLess(len(part), fact_check.PAGE_CHARS + 2000)
+        self.assertIn(f"{fact_check._GAP}\n", part)
+        self.assertTrue(fact_check._on_page(f"SMART\n{fact_check._GAP}\n₹8,000/360 days", page))
+        self.assertIn("POS for speed", fact_check._part(page.replace("SMART", "POS for speed"), "It has a POS screen"))
 
     def test_header_and_footer_are_read_for_phone_numbers(self):
         html = b"<title>Box shop</title><header>Call 07942708678</header><script>var x=1</script><footer>Pune 411033</footer>"
