@@ -23,7 +23,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from . import agent_actions, agent_builder, ai_budget, ai_plans, connectors, notifications, scheduling, social
+from . import agent_actions, agent_builder, ai_budget, ai_plans, connectors, fact_check, notifications, scheduling, social
 from .connector_catalogue import BY_ID, OUTSIDE
 from .identity import require_membership
 from .storage import connection
@@ -336,7 +336,7 @@ def _run_step(mission, step, steps):
         if kind == "ask":
             raise NeedsYou("answer", _question(mission, step, context))
         if kind == "expert":
-            _set_step(sid, "done", result=_expert(target, mission, step, context))
+            _set_step(sid, "done", result=_checked_expert(target, mission, step, context, steps))
         elif kind == "agent":
             run = agent_builder.start_run(uid, tenant, target, trigger="orchestration", channel="workspace", background=True)
             _set_step(sid, "running", ref="run:" + run["id"], lease=_now() + LEASE_MS)
@@ -418,6 +418,24 @@ def _expert(aid, mission, step, context):
         if text:
             return _short(text, 20000)
     raise RuntimeError("empty answer")
+
+
+def _checked_expert(aid, mission, step, context, steps):
+    """What an expert writes from research is compared with the pages of that research. If something was wrong,
+    the expert writes it again, because a wrong price also makes the advice wrong."""
+    text, tenant = _expert(aid, mission, step, context), mission["tenant_id"]
+    found = "\n".join(s["result"] for s in steps if s["position"] < step["position"] and s["status"] == "done" and s["result"] and _split_ref(s["uses"])[1] in RESEARCH)
+    if not found:
+        return text
+    pages = fact_check.sources(found)
+    checked = fact_check.check(text, tenant, pages)
+    if checked["corrected"]:
+        try:
+            again = _expert(aid, mission, step, context + "\n\n## Corrections from the source pages. They are right where they differ from the results above\n" + "\n".join("- " + c for c in checked["corrected"]))
+            checked = fact_check.check(again, tenant, pages)
+        except Exception:  # noqa: BLE001 - the corrected first version is there
+            _log.info("A corrected text could not be written again", exc_info=True)
+    return _short(checked["text"], 20000)
 
 
 def _make(uid, tenant, what, mission, step, context):
@@ -524,6 +542,8 @@ def _outside(uid, tenant, mission, step, option, context, steps=()):
         raise _limit_reached()
     if outcome.get("is_error"):
         raise ValueError(f"{option['group']} answered with an error: {_short(text, 300)}")
+    if place in RESEARCH and tool == "give_task":
+        text = fact_check.check(_short(text, 18000), tenant)["text"]
     _set_step(step["id"], "done", result=_short(text, 20000) or f"{option['group']} finished and sent no answer.")
 
 

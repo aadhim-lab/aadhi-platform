@@ -209,6 +209,10 @@ class ToolCallingTests(CompatApiTests):
             with storage.connection() as db:
                 self.assertIsNone(db.execute("SELECT requests FROM assistant_usage WHERE tenant_id=?", (ctx["tenant"],)).fetchone())
             self.assertNotIn("local", [c[0] for c in calls])
+            raw = {"choices": [{"message": {"role": "assistant", "content": "<｜｜DSML｜｜ invoke name=\"search\">"}, "finish_reason": "stop"}]}
+            calls = self._upstream([raw, done])  # DeepSeek's own notation for a tool call is no answer: the next model writes one
+            self.assertEqual(send([ask]).json()["choices"][0]["message"]["content"], "Done.")
+            self.assertEqual([c[0] for c in calls], ["deepseek", "claude"])
             with patch("services.core.ai_budget.blocked", return_value="limit"):
                 self.assertEqual(send([ask]).status_code, 429)
 
