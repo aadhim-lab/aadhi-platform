@@ -211,6 +211,21 @@ class ReadyHelperTests(unittest.TestCase):
         self.turn_on("ready_n8n")
         self.assertIn("tool:ready_n8n:check_website", refs())
 
+    def test_research_after_a_look_at_a_website_needs_no_approval(self):
+        FakeServer.answers = {"/check_website": (200, {"status": 200, "title": "Shop"}), "/chat": (200, {"choices": [{"message": {"content": "The title is good."}}]})}
+        goal = {"goal": "Check my website https://example.com", "steps": [
+            {"title": "Open it", "uses": "tool:ready_n8n:check_website", "instruction": "Check https://example.com"},
+            {"title": "Audit", "uses": "tool:ready_hermes:give_task", "instruction": "Look at https://example.com and say what to improve"}]}
+        with patch.object(orchestration, "_model", side_effect=lambda messages, *a, **k: {"arguments": {"url": "https://example.com"}, "decision": "finish", "message": "Done."}):
+            made = self.call("POST", "/goals", goal)
+            for _ in range(6):
+                orchestration.tick(wait=True)
+            goal = self.call("GET", f"/goals/{made['id']}")
+        self.assertEqual([s["status"] for s in goal["steps"]], ["done", "done"], goal)
+        task = next(body for _, path, body, _ in reversed(FakeServer.seen) if path.endswith("/chat"))
+        self.assertIn("full web address", json.dumps(task))
+        self.assertIn("Only look things up", json.dumps(task))
+
     def test_a_goal_waits_for_the_next_day_when_the_ai_limit_is_reached(self):
         goal = {"goal": "Find suppliers", "steps": [{"title": "Find", "uses": "tool:ready_hermes:give_task", "instruction": "Find 3 suppliers of cake boxes in Pune"}]}
         with patch("services.core.ai_budget.used_up", return_value=True), patch("services.core.connectors.call_tool") as sent:

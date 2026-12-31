@@ -55,17 +55,37 @@ class FactCheckTests(unittest.TestCase):
 
     def test_an_answer_is_never_lost(self):
         with patch.object(fact_check, "_ask", side_effect=ValueError("unreadable")):
-            self.assertEqual(self.check()["text"], ANSWER)
+            self.assertIn("did not work", self.check()["text"])
+            self.assertEqual(fact_check.without_note(self.check()["text"]), ANSWER)
         with patch.object(fact_check, "_read", side_effect=OSError("closed")):
             self.assertTrue(self.check()["text"].startswith(ANSWER + "\n\n---\n"))
             self.assertIn("could be opened again", self.check()["text"])
         with patch.object(ai_budget, "used_up", return_value=True):
-            self.assertEqual(self.check(WRONG)["text"], ANSWER)
+            self.assertIn("not this time", self.check(WRONG)["text"])
         with patch.object(ai_router, "tenant_policy", return_value={"allow_cloud": False}):  # nothing leaves Aadhi's servers
-            self.assertEqual(self.check(WRONG)["text"], ANSWER)
+            self.assertIn("not this time", self.check(WRONG)["text"])
         self.asked.clear()
-        self.assertEqual(self.check(text="Three suppliers, 12 boxes.")["text"], "Three suppliers, 12 boxes.")
+        self.assertIn("names no pages", self.check(text="Three suppliers, 12 boxes.")["text"])
+        self.assertEqual(self.check(text="Three suppliers.")["text"], "Three suppliers.")
         self.assertEqual(self.asked, [])  # nothing to compare with
+
+    def test_a_page_that_does_not_open_is_named(self):
+        def read(url):
+            if url == BUSY:
+                raise OSError("closed")
+            return PAGES[url]
+        with patch.object(fact_check, "_read", side_effect=read):
+            done = self.check(RIGHT)["text"]
+        self.assertIn("Could not be opened again: pages of busy.example.", done)
+        self.assertIn(BUSY, self.asked[0][0].split("could not be opened")[1])
+        self.assertEqual(fact_check.without_note(done), ANSWER)
+
+    def test_a_cut_off_answer_says_so_to_the_coordinator(self):
+        cut = "| Zoho | \u20b9749 " + "x" * 3000 + "\n\n\u26a0\ufe0f **Context window full.** The prompt used 71,876 tokens.\n\nTo fix this: use /compress"
+        text = orchestration.CUT_OFF.sub("\n\n(The answer was cut off here. The rest is missing.)", cut, count=1)
+        self.assertNotIn("compress", text)
+        facts = orchestration._facts([{"title": "Compare", "status": "done", "result": text, "error": None}])[0]["result"]
+        self.assertTrue(facts.startswith("| Zoho") and facts.endswith("The rest is missing.)") and len(facts) < 2000)
 
     def test_the_useful_part_of_a_long_page_is_shown(self):
         page = "Title of the page: Plans\n" + "Words about nothing in particular\n" * 2000 + "SMART\n₹8,000/360 days\n" + "Other words\n" * 2000

@@ -49,6 +49,10 @@ ACTS = re.compile(r"(?:^|[.,;:!?(\n\u2022*-]\s*|\b(?:and|then|or|please|kindly|t
                   r"(?!me\b|numbers?\b|details?\b|address|info|persons?\b|pages?\b|forms?\b|cent|and\b|or\b|if\b|is\b|as\b)\w|whatsapp (them|him|her|each|every|all|the|a|my|our|\+?\d))", re.I)
 HOW_TO = re.compile(r"\bhow to \w+( (or|and) (order|buy|contact|call|book|reach|email|message|register))?( it| them)?\b", re.I)  # asks for advice, does nothing
 LOOK_ONLY = "\n\nOnly look things up and write the answer. Do not contact anyone, sign in, fill in or send forms, buy or publish anything. If the task needs that, say so in your answer."
+SOURCES = ("\n\nWrite the full web address of its page next to every price, phone number and key fact, because each one is compared with that page afterwards. "
+           "Answer in at most 1,200 words, and put the answer or the recommendation first.")
+# Hermes writes this below an answer that it could not finish.
+CUT_OFF = re.compile(r"\s*\W*\**Context window full\b.*", re.S)
 TO_ME = re.compile(r"\b(e-?mail|mail)\s+(it\s+|them\s+|this\s+)?(to\s+)?me\b|\bto my (e-?mail|mail|inbox)\b", re.I)
 TELL_ME = re.compile(r"\b(send|tell|give|show|remind|notify|alert|message)\s+(it\s+to\s+)?me\b", re.I)
 APP_WANTED = re.compile(r"\b(need|want|make|build|create|develop|design)\b.{0,60}\b(app|application|website|web ?site|landing page|online (store|shop)|portal|software)\b", re.I | re.S)
@@ -310,7 +314,7 @@ def _context(steps, before):
     """What earlier steps found, newest last, short enough for the next member."""
     parts, left = [], CONTEXT_CHARS
     for s in reversed([s for s in steps if s["position"] < before and s["result"] and s["status"] == "done"]):
-        text = f"## {s['title']}\n{_short(s['result'], min(4000, left))}"
+        text = f"## {s['title']}\n{_short(fact_check.without_note(s['result']), min(4000, left))}"
         parts.append(text)
         left -= len(text)
         if left < 400:
@@ -431,7 +435,7 @@ def _checked_expert(aid, mission, step, context, steps):
     checked = fact_check.check(text, tenant, pages)
     if checked["corrected"]:
         try:
-            again = _expert(aid, mission, step, context + "\n\n## Corrections from the source pages. They are right where they differ from the results above\n" + "\n".join("- " + c for c in checked["corrected"]))
+            again = _expert(aid, mission, step, context + "\n\n## Corrections from the source pages. They are right where they differ from the results above. Use them without mentioning a correction\n" + "\n".join("- " + c for c in checked["corrected"]))
             checked = fact_check.check(again, tenant, pages)
         except Exception:  # noqa: BLE001 - the corrected first version is there
             _log.info("A corrected text could not be written again", exc_info=True)
@@ -495,7 +499,7 @@ def _only_research(uid, tenant, step, place, steps):
         return False
     for s in steps:
         if s["position"] < step["position"] and s["status"] == "done" and s["result"]:
-            if s["uses"].startswith("agent:") or s["uses"].startswith("tool:") and _split_ref(s["uses"])[1] not in RESEARCH:
+            if s["uses"].startswith("agent:") or s["uses"].startswith("tool:") and _split_ref(s["uses"])[1] not in (*RESEARCH, "ready_n8n"):  # Aadhi's own workflows only read public pages
                 return False
             if s["uses"] == "ask" and (EMAIL.search(s["result"]) or re.search(r"\d[\d\s-]{7,}\d", s["result"])):
                 return False
@@ -518,13 +522,15 @@ def _outside(uid, tenant, mission, step, option, context, steps=()):
             arguments = {"input": {"request": step["instruction"], **given, **({"context": context} if context else {})}}
         else:
             arguments = _fill_arguments(mission, step, option, arguments, context)
+        if place in RESEARCH and tool == "give_task":
+            arguments["task"] = arguments["task"][:14000] + SOURCES
         if len(json.dumps(arguments)) > 60_000:
             raise ValueError("There is too much information to hand over in one step")
         with connection() as db:
             db.execute("UPDATE mission_steps SET arguments=? WHERE id=?", (json.dumps(arguments), step["id"]))
         if option["access"] != "read" and not agent_actions.standing_for(tenant, cid, tool, option["name"]):
             if tool == "give_task" and _only_research(uid, tenant, step, place, steps):
-                arguments["task"] = arguments["task"][:14000] + LOOK_ONLY
+                arguments["task"] += LOOK_ONLY
                 with connection() as db:
                     db.execute("UPDATE mission_steps SET arguments=? WHERE id=?", (json.dumps(arguments), step["id"]))
             else:
@@ -543,6 +549,7 @@ def _outside(uid, tenant, mission, step, option, context, steps=()):
     if outcome.get("is_error"):
         raise ValueError(f"{option['group']} answered with an error: {_short(text, 300)}")
     if place in RESEARCH and tool == "give_task":
+        text = CUT_OFF.sub("\n\n(The answer was cut off here. The rest is missing.)", text, count=1)
         text = fact_check.check(_short(text, 18000), tenant)["text"]
     _set_step(step["id"], "done", result=_short(text, 20000) or f"{option['group']} finished and sent no answer.")
 
@@ -649,10 +656,16 @@ You are now checking on the work. "done so far" shows each step with its result 
 - "ask": only the person can solve it, and there is nothing useful to hand over yet. Never ask whether they want more, or for details that would only improve a finished result. "message" is one clear question or what they must do."""
 
 
+def _both_ends(text):
+    """The start and the end of a long result: an answer that was cut off shows it only at the end."""
+    text = fact_check.without_note(text).strip()
+    return text if len(text) <= 1800 else text[:1200].rstrip() + "\n[...]\n" + text[-600:].lstrip()
+
+
 def _facts(steps):
     out = []
     for s in steps:
-        out.append({"step": s["title"], "status": s["status"], **({"result": _short(s["result"], 1500)} if s["result"] else {}), **({"error": s["error"]} if s["error"] and s["status"] == "failed" else {})})
+        out.append({"step": s["title"], "status": s["status"], **({"result": _both_ends(s["result"])} if s["result"] else {}), **({"error": s["error"]} if s["error"] and s["status"] == "failed" else {})})
     return out
 
 
