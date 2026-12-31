@@ -17,6 +17,7 @@ the same ordered model plan, but through each provider's own OpenAI-compatible
 import json
 import os
 import queue
+import re
 import threading
 import time
 import uuid
@@ -233,6 +234,10 @@ def with_keepalive(chunks, interval=None):
         yield item
 
 
+# DeepSeek does this now and then when it is told to answer without tools: <｜｜DSML｜｜ invoke name="...">
+_RAW_CALL = re.compile(r"<\s*[｜|]+\s*(DSML|tool)", re.I)
+
+
 def tool_completion(request):
     """Run an agent turn with tools on the first healthy model in the plan. Returns OpenAI's chat.completion."""
     try:
@@ -255,6 +260,9 @@ def tool_completion(request):
                 continue
             ai_router.health.success(provider, time.monotonic() - started)
             choice = result["choices"][0]
+            if not choice["message"].get("tool_calls") and _RAW_CALL.search(str(choice["message"].get("content") or "")):
+                errors.append(f"{provider}/{model}: wrote a tool call as text")  # nobody can use that as an answer
+                continue
             message = {k: v for k, v in choice["message"].items() if k in ("role", "content", "tool_calls")}
             message["role"] = "assistant"
             message.setdefault("content", None)
