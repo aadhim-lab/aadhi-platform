@@ -54,12 +54,44 @@ function mockModel() {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
+// Passes everything to the real API and adds the trial or plan the live server reports in
+// /api/me, so each state can be shown. Like the live server, it refuses changes once ended.
+function planProxy(plan) {
+  const target = new URL(API);
+  const server = http.createServer((req, res) => {
+    if (plan.now.read_only && req.method !== 'GET' && req.url.startsWith('/api/tenants/')) {
+      plan.refused++;
+      res.writeHead(402, {'Content-Type': 'application/json'}).end(JSON.stringify({detail: 'read-only', code: 'subscription_expired'}));
+      return;
+    }
+    const me = req.url === '/api/me';
+    const headers = {...req.headers, host: target.host};
+    if (me) delete headers['accept-encoding'];
+    const upstream = http.request({host: target.hostname, port: target.port, path: req.url, method: req.method, headers}, reply => {
+      if (!me || reply.statusCode !== 200) { res.writeHead(reply.statusCode, reply.headers); reply.pipe(res); return; }
+      let text = '';
+      reply.on('data', c => text += c);
+      reply.on('end', () => {
+        const data = JSON.parse(text);
+        data.organizations = Object.fromEntries(data.tenants.map(t => [t.id, {subscription: plan.now, permissions: ['billing']}]));
+        res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(data));
+      });
+    });
+    upstream.on('error', () => res.writeHead(502).end());
+    req.pipe(upstream);
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
 async function main() {
+  const inDays = n => Math.floor(Date.now() / 1000) + n * 86400;
+  const plan = {now: {plan: 'trial', status: 'trial', days_left: 7, ends_at: inDays(7), read_only: false}, refused: 0};
+  const proxy = await planProxy(plan);
   const model = await mockModel();
   const base = `http://127.0.0.1:${model.address().port}`;
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'aadhi-profile-'));
   fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
-    workspaceUrl: API, folders: [PROJECT],
+    workspaceUrl: `http://127.0.0.1:${proxy.address().port}`, folders: [PROJECT],
     model: {provider: 'compatible', compatibleBaseUrl: base + '/v1', compatibleModel: 'mock-model'},
     mcpServer: {enabled: true, port: PORT, exposeConnectors: true},
   }));
@@ -83,19 +115,31 @@ async function main() {
     catch (error) { results.push(['FAIL', name, error.message]); console.log('FAIL', name, error.message); await shot('fail-' + name.replace(/\W+/g, '-')).catch(() => {}); }
   };
 
-  await page.waitForSelector('.hero');
-  await step('home renders', async () => { await page.waitForSelector('text=AI workforce'); await shot('01-home'); });
+  await page.waitForSelector('.nav-item');
+  await step('browser is the first page, Home is next', async () => {
+    await page.waitForSelector('.start-page');
+    assert.equal(await page.getAttribute('.nav-item.active', 'data-view'), 'browser');
+    assert.deepEqual(await page.$$eval('.nav-item', els => els.slice(0, 2).map(e => e.dataset.view)), ['browser', 'home']);
+    await page.waitForSelector('.start-page .access-note:has-text("free for 7 days")');
+    await shot('00-first-page');
+  });
+  await step('home renders', async () => { await nav('home'); await page.waitForSelector('text=AI workforce'); await shot('01-home'); });
 
   const email = `demo${Date.now()}@aadhi.test`;
   await step('workspace account + sign in', async () => {
     await nav('settings');
     await page.click('.tabs-inline button:has-text("Workspace")');
     await page.waitForSelector('text=Server address');
+    await page.click('.tabs-inline button:has-text("Create free account")');
+    await page.waitForSelector('input[name=terms]');
     await page.fill('input[type=email]', email);
     await page.fill('input[type=password]', 'Demo-Passw0rd!2026');
-    await page.fill('input[placeholder="Only for new accounts"]', 'Aadhi Demo Co');
+    await page.fill('input[placeholder="Optional"]', 'Aadhi Demo Co');
+    await page.check('input[name=terms]');
     await page.click('button:has-text("Create account")');
     await page.waitForSelector('text=Sign out', {timeout: 15000});
+    await page.waitForSelector('select.field option:has-text("Aadhi Demo Co")', {state: 'attached'});
+    assert.ok(!/null|\[object/.test(await page.textContent('#view')));
     await shot('02-workspace');
   });
 
@@ -282,6 +326,30 @@ async function main() {
     await client.close();
   });
 
+  await step('trial days show; an ended trial explains itself', async () => {
+    await nav('agents');
+    await page.waitForSelector('.access-note:has-text("Free trial · 7 days left")');
+    await page.waitForSelector('.plan-line:has-text("7 days left")');
+    await nav('browser');
+    await page.click('.tabstrip .new-tab');
+    await page.waitForSelector('.start-page .access-note:has-text("7 days left")');
+    await shot('17-trial');
+    plan.now = {plan: 'trial', status: 'expired', days_left: null, ends_at: inDays(-1), read_only: true, reset_on: inDays(2)};
+    // The server refuses a change first; the app then refreshes the plan and explains it.
+    await page.evaluate(() => window.aadhi.invoke('workspace:create-task', {description: 'late task'}).catch(() => {}));
+    await page.evaluate(() => window.aadhi.invoke('app:info'));
+    await page.waitForSelector('.start-page .access-note.bad:has-text("Free trial ended")', {timeout: 10000});
+    await shot('18-trial-ended');
+    const refused = plan.refused;
+    await nav('tasks');
+    await page.waitForSelector('.access-note.bad button:has-text("Request for quote")');
+    await page.click('button:has-text("New task")');
+    await page.waitForSelector('.modal:has-text("This needs a plan")');
+    await shot('19-needs-plan');
+    await page.click('.modal button:has-text("Not now")');
+    assert.equal(plan.refused, refused, 'the app does not send a change the server would refuse');
+  });
+
   await step('command palette + settings', async () => {
     await page.keyboard.press('Control+k');
     await page.waitForSelector('.palette input');
@@ -294,6 +362,7 @@ async function main() {
 
   await app.close();
   model.close();
+  proxy.close();
   const failed = results.filter(r => r[0] === 'FAIL');
   console.log(`\n${results.length - failed.length}/${results.length} steps passed. Screenshots: ${SHOTS}`);
   process.exit(failed.length ? 1 : 0);

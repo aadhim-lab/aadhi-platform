@@ -89,6 +89,7 @@ class WorkspaceClient {
       if (detail && typeof detail === 'object' && !Array.isArray(detail)) detail = detail.message || detail.detail || detail.code || detail;
       const error = new Error(`Aadhi ${response.status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail) || response.statusText}`);
       error.code = data?.code || data?.detail?.code;
+      if (error.code === 'subscription_expired') this.meAt = 0;
       throw error;
     }
     return data;
@@ -115,9 +116,9 @@ class WorkspaceClient {
     return this.status();
   }
 
-  async register(email, password, tenantName, url, remember = true) {
+  async register(email, password, tenantName, url, remember = true, acceptTerms = undefined) {
     if (url) this.store.set('workspaceUrl', url);
-    await this.request('POST', '/api/register', {email, password, tenant_name: tenantName}, {auth: false});
+    await this.request('POST', '/api/register', {email, password, tenant_name: tenantName, accept_terms: acceptTerms}, {auth: false});
     return this.login(email, password, undefined, remember);
   }
 
@@ -126,6 +127,7 @@ class WorkspaceClient {
     this.store.setSecret('workspace.token', '');
     this.store.setSecret('workspace.password', '');
     this.me = null;
+    this.meAt = 0;
     return this.status();
   }
 
@@ -133,12 +135,37 @@ class WorkspaceClient {
 
   async profile() {
     this.me = await this.request('GET', '/api/me');
+    this.meAt = Date.now();
     return this.me;
+  }
+
+  // Keeps the plan and trial days current. Asks at most every 5 minutes, or every
+  // minute while something is waiting on the person (an ended plan, an unconfirmed
+  // email). Resolves to true when what the app shows has changed.
+  async refreshProfile() {
+    if (!this.token || this.refreshing) return false;
+    const waiting = this.access()?.readOnly || this.me?.email_verified === false;
+    if (this.me && Date.now() - (this.meAt || 0) < (waiting ? 60000 : 300000)) return false;
+    const before = JSON.stringify(this.status());
+    this.refreshing = true;
+    try { await this.profile(); } catch { this.meAt = Date.now(); } finally { this.refreshing = false; }
+    return JSON.stringify(this.status()) !== before;
+  }
+
+  // The organization's trial or plan, or null when the server does not report one.
+  // The server enforces it (402 on changes); the app only explains it.
+  access() {
+    const org = this.me?.organizations?.[this.tenant];
+    const sub = org?.subscription;
+    if (!sub?.status) return null;
+    return {status: sub.status, plan: sub.plan, daysLeft: sub.days_left ?? null, endsAt: sub.ends_at || null, resetOn: sub.reset_on || null,
+      readOnly: Boolean(sub.read_only), canBuy: !org.permissions || org.permissions.includes('billing')};
   }
 
   status() {
     return {url: this.base, email: this.store.get('workspaceEmail'), signedIn: Boolean(this.token || this.store.getSecret('workspace.password')), remembered: Boolean(this.store.getSecret('workspace.password')),
-      tenantId: this.tenant, tenants: this.me?.tenants || [], emailVerified: this.me ? this.me.email_verified !== false : true};
+      tenantId: this.tenant, tenants: this.me?.tenants || [], emailVerified: this.me ? this.me.email_verified !== false : true,
+      confirmEmailBy: this.me?.organizations?.[this.tenant]?.confirm_email_by || null, access: this.access()};
   }
 
   t(route) {

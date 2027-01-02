@@ -18,6 +18,10 @@ function h(tag, attrs, ...children) {
     else if (value === true) el.setAttribute(key, '');
     else el.setAttribute(key, value);
   }
+  return add(el, ...children);
+}
+// Appends like h() does: skips empty values and flattens lists, which Element.append does not.
+function add(el, ...children) {
   for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     el.append(child instanceof Node ? child : document.createTextNode(String(child)));
@@ -42,7 +46,7 @@ const ago = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'just now'
 
 // ---------- state ----------
 const state = {
-  view: 'home', info: null, settings: null, chats: [], chatId: null, chat: null, streaming: new Set(),
+  view: 'browser', info: null, settings: null, chats: [], chatId: null, chat: null, streaming: new Set(),
   browser: {tabs: [], selected: null}, browserChatId: null, aiPanel: true, connectors: [], presets: [], downloads: [],
   files: {dir: null, selected: null}, editor: {file: null, dirty: false, instance: null}, overlays: 0, termHistory: [],
   pendingApprovals: [],
@@ -50,9 +54,9 @@ const state = {
 
 const NAV = [
   {group: 'Workspace'},
+  {id: 'browser', icon: '◎', label: 'AI Browser'},
   {id: 'home', icon: '⌂', label: 'Home'},
   {id: 'chat', icon: '✦', label: 'Chat'},
-  {id: 'browser', icon: '◎', label: 'AI Browser'},
   {id: 'agents', icon: '◇', label: 'Agents'},
   {id: 'tasks', icon: '☑', label: 'Tasks & Approvals'},
   {group: 'Build'},
@@ -142,11 +146,12 @@ function renderConnection() {
   if (!info) return;
   const ws = info.workspace;
   const model = info.model;
-  $('#connection-card').replaceChildren(
+  $('#connection-card').replaceChildren(...[
     h('div', {class: 'row'}, h('span', {class: 'dot ' + (model.provider === 'none' ? 'bad' : 'ok')}), h('span', {class: 'label'}, h('b', {}, model.provider === 'none' ? 'No model' : 'AI ready'))),
     h('div', {class: 'faint label', style: {margin: '2px 0 8px 18px'}}, model.label),
     h('div', {class: 'row'}, h('span', {class: 'dot ' + (ws.signedIn ? 'ok' : 'warn')}), h('span', {class: 'label'}, ws.signedIn ? 'Aadhi workspace' : 'Workspace offline')),
-    h('div', {class: 'faint label', style: {margin: '2px 0 0 18px', overflow: 'hidden', textOverflow: 'ellipsis'}}, ws.signedIn ? ws.email : 'Sign in from Settings'));
+    h('div', {class: 'faint label', style: {margin: '2px 0 0 18px', overflow: 'hidden', textOverflow: 'ellipsis'}}, ws.signedIn ? ws.email : 'Sign in from Settings'),
+    ws.signedIn && planLabel(ws.access) ? h('button', {class: 'plan-line' + (ws.access.readOnly ? ' bad' : ws.access.status === 'trial' && ws.access.daysLeft <= 2 ? ' warn' : ''), title: 'Plan & billing', onclick: openPlans}, planLabel(ws.access)) : null].filter(Boolean));
   $('#titlebar-status').replaceChildren(
     h('span', {class: 'pill ' + (info.mcp.running ? 'brand' : '')}, h('span', {class: 'dot ' + (info.mcp.running ? 'ok' : '')}), 'MCP ' + (info.mcp.running ? 'on :' + info.mcp.port : 'off')));
 }
@@ -158,6 +163,51 @@ async function refreshInfo() {
   const theme = state.settings.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : state.settings.theme;
   if (document.documentElement.dataset.theme !== theme || !state.overlaySynced) { document.documentElement.dataset.theme = theme; state.overlaySynced = true; setChromeOverlay(); }
   renderConnection();
+  const account = JSON.stringify([state.info.workspace.signedIn, state.info.workspace.access]);
+  if (account !== state.account) { state.account = account; state.onAccount?.(); }
+}
+
+// ---------- free trial and plans ----------
+// Browsing is free and needs no account. Agents, tasks and approvals run on the
+// Aadhi server, which gives a new account a free trial and then needs a plan.
+const TRIAL_DAYS = 7;
+const PLAN_NAME = {pro: 'Professional', business: 'Business', enterprise: 'Enterprise'};
+const dayOf = seconds => new Date(seconds * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'});
+const daysLeft = n => `${n} ${n === 1 ? 'day' : 'days'} left`;
+function planLabel(access) {
+  if (!access) return '';
+  if (access.readOnly) return access.plan === 'trial' ? 'Free trial ended' : 'Plan ended';
+  if (access.status === 'trial') return access.daysLeft === null ? 'Free trial' : `Free trial · ${daysLeft(access.daysLeft)}`;
+  if (access.status === 'active') return `${PLAN_NAME[access.plan] || 'Paid'} plan`;
+  return '';
+}
+const openPlans = () => api('workspace:open-web', '/billing').catch(fail);
+const openAccount = mode => go('settings', {tab: 'workspace', mode});
+const planEnded = access => `${access.plan === 'trial' ? 'Your free trial has ended.' : 'Your plan has ended.'} You can still browse and see your past work. Running agents, new tasks and approvals need a plan.`
+  + (access.resetOn ? ` Workspace data is kept until ${dayOf(access.resetOn)}.` : '');
+const planButton = access => access.canBuy ? h('button', {class: 'btn sm primary', onclick: openPlans}, 'Request for quote') : h('span', {class: 'faint small'}, 'Ask your organization owner to request a plan.');
+
+// One line that says what the person can use now and what comes next, or null when there is nothing to say.
+function accessNotice() {
+  const ws = state.info.workspace;
+  if (!ws.signedIn) return h('div', {class: 'access-note'},
+    h('div', {}, h('b', {}, `Agents, tasks and approvals: free for ${TRIAL_DAYS} days`), h('span', {}, 'Browsing is always free. Create an account to start the trial. No card needed.')),
+    h('button', {class: 'btn sm primary', onclick: () => openAccount('register')}, 'Create free account'), h('button', {class: 'btn sm', onclick: () => openAccount('login')}, 'Sign in'));
+  const access = ws.access;
+  if (access?.readOnly) return h('div', {class: 'access-note bad', role: 'alert'}, h('div', {}, h('b', {}, planLabel(access)), h('span', {}, planEnded(access))), planButton(access));
+  if (access?.status === 'trial') return h('div', {class: 'access-note' + (access.daysLeft <= 2 ? ' warn' : '')},
+    h('div', {}, h('b', {}, planLabel(access)), h('span', {}, `Agents, tasks and approvals are included${access.endsAt ? ` until ${dayOf(access.endsAt)}` : ''}. After that they need a plan. Browsing stays free.`)),
+    access.canBuy ? h('button', {class: 'btn sm', onclick: openPlans}, 'See plans') : null);
+  return null;
+}
+
+// Stops an action the server would refuse, and says why. Returns true when it was stopped.
+function needsPlan() {
+  const access = state.info.workspace.access;
+  if (!access?.readOnly) return false;
+  const m = overlay(h('div', {class: 'stack'}, h('h2', {}, 'This needs a plan'), h('p', {class: 'muted'}, planEnded(access)),
+    h('div', {class: 'row'}, planButton(access), h('button', {class: 'btn sm ghost', onclick: () => m.close()}, 'Not now'))));
+  return true;
 }
 
 let cleanupView = null;
@@ -165,6 +215,7 @@ async function go(view, options = {}) {
   if (state.view === 'code' && view !== 'code' && state.editor.dirty && !confirmLeave()) return;
   cleanupView?.();
   cleanupView = null;
+  state.onAccount = null;
   tourCleanup?.();
   state.view = view;
   renderNav();
@@ -643,6 +694,8 @@ async function viewBrowser(main) {
       h('div', {class: 'ntp-search'}, icon('search', 20), q,
         h('button', {class: 'ntp-ai', title: 'Ask Aadhi AI (Shift+Enter)', onclick: ask}, icon('sparkle', 16), 'Ask AI')),
       h('div', {class: 'shortcuts'}, shortcuts.map(tile)),
+      h('div', {class: 'ntp-work'}, ['home', 'agents', 'tasks'].map(id => NAV.find(n => n.id === id)).map(n => h('button', {class: 'btn', onclick: () => go(n.id)}, h('span', {}, n.icon), n.label))),
+      accessNotice(),
       h('p', {class: 'faint small', style: {marginTop: '26px'}}, `Trackers blocked: ${s.blocked || 0} · Press Enter to search, Shift+Enter to ask Aadhi AI`)));
   }
   address.addEventListener('focus', () => address.select());
@@ -679,6 +732,7 @@ async function viewBrowser(main) {
     api('browser:bounds', {bounds: null, visible: false});
   };
   render(await api('browser:state'));
+  state.onAccount = () => { if (viewport.querySelector('.start-page')) render(state.browser); };
 }
 
 // Keep the native window buttons the same colour as the title bar.
@@ -714,6 +768,7 @@ async function viewAgents(main, options) {
   main.append(h('div', {class: 'page'},
     h('div', {class: 'page-head'}, h('div', {}, h('h1', {}, 'Agents'), h('p', {}, 'Aadhi business and engineering agents. Run them from your workspace with plan review and approval.')),
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => api('workspace:open-web', '/agents')}, '↗ Agent Studio'))),
+    accessNotice(),
     h('div', {class: 'row wrap', style: {marginBottom: '16px'}}, search, filter, h('label', {class: 'row small muted'}, onlyReady, 'Executable now')),
     grid));
   let data;
@@ -803,7 +858,7 @@ function parseAgentInput(agentId, raw) {
 }
 
 async function runAgent(agent) {
-  if (!state.info.workspace.signedIn) { toast('Sign in to your Aadhi workspace to run agents.', 'bad'); return go('settings', {tab: 'workspace'}); }
+  if (!state.info.workspace.signedIn) { toast(`Create a free account or sign in to run agents. The first ${TRIAL_DAYS} days are free.`); return openAccount('register'); }
   const id = String(agent.id);
   if (!state.supportedAgents) { try { state.supportedAgents = new Set((await api('workspace:agents')).supported.map(String)); } catch { state.supportedAgents = new Set(); } }
   const executable = state.supportedAgents.has(id);
@@ -817,6 +872,7 @@ async function runAgent(agent) {
         h('button', {class: 'btn ghost', onclick: () => m.close()}, 'Cancel'))));
     return;
   }
+  if (needsPlan()) return;
   const guide = AGENT_GUIDE[id];
   const input = h('textarea', {class: 'field mono', rows: guide ? 9 : 6, placeholder: guide ? guide.hint : `Describe what you need, for example: "${ADVISORY[id] === 'UI/UX design' ? 'Design a simple dashboard page for purchase approvals' : 'Plan a customer onboarding portal'}"`}, guide ? guide.sample : '');
   const error = h('div', {class: 'pill bad', hidden: true, style: {whiteSpace: 'normal'}});
@@ -906,10 +962,11 @@ async function viewTasks(main, options) {
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => go('tasks')}, '↻ Refresh'), h('button', {class: 'btn primary', onclick: newTask}, '＋ New task'))),
     body));
   if (!state.info.workspace.signedIn) {
-    body.append(h('div', {class: 'card empty'}, h('div', {class: 'big'}, '☑'), h('p', {}, 'Sign in to your Aadhi workspace to see tasks, approvals and runs.'),
-      h('button', {class: 'btn primary', onclick: () => go('settings', {tab: 'workspace'})}, 'Sign in')));
+    body.append(h('div', {class: 'card empty'}, h('div', {class: 'big'}, '☑'), h('p', {}, 'Your tasks, approvals and results show here.'), accessNotice()));
     return;
   }
+  const notice = accessNotice();
+  if (notice) body.append(notice);
   const [jobs, runs, catalogue] = await Promise.all([api('workspace:jobs').catch(e => { fail(e); return []; }), api('workspace:runs').catch(() => []), api('workspace:agents').catch(() => ({agents: []}))]);
   const agentName = id => (Array.isArray(catalogue.agents) ? catalogue.agents : []).find(a => String(a.id) === String(id))?.name || `Agent ${id}`;
   const planRows = h('tbody');
@@ -931,8 +988,8 @@ async function viewTasks(main, options) {
       h('td', {}, statusPill(status)),
       h('td', {}, h('div', {class: 'row'},
         plan && status === 'requires_review' ? [h('button', {class: 'btn sm primary', onclick: () => review(plan.id, 'approved')}, 'Approve'), h('button', {class: 'btn sm', onclick: () => review(plan.id, 'rejected')}, 'Reject')] : null,
-        plan && status === 'approved' ? h('button', {class: 'btn sm primary', onclick: () => api('workspace:execute', plan.id).then(() => { toast('Queued for execution', 'ok'); go('tasks'); }).catch(fail)}, '▷ Run') : null,
-        !plan ? h('button', {class: 'btn sm', onclick: () => api('workspace:create-task', {description: job.description}).then(() => go('tasks')).catch(fail)}, 'Plan') : null))));
+        plan && status === 'approved' ? h('button', {class: 'btn sm primary', onclick: () => needsPlan() || api('workspace:execute', plan.id).then(() => { toast('Queued for execution', 'ok'); go('tasks'); }).catch(fail)}, '▷ Run') : null,
+        !plan ? h('button', {class: 'btn sm', onclick: () => needsPlan() || api('workspace:create-task', {description: job.description}).then(() => go('tasks')).catch(fail)}, 'Plan') : null))));
   }
   if (!runs.length) runRows.append(h('tr', {}, h('td', {colspan: 5, class: 'muted'}, 'No runs yet.')));
   runs.slice(0, 50).forEach(run => runRows.append(h('tr', {},
@@ -944,9 +1001,12 @@ async function viewTasks(main, options) {
     cleanupView = () => clearTimeout(timer);
   }
   async function review(id, decision) {
+    if (needsPlan()) return;
     try { await api('workspace:review', {planId: id, decision}); toast(decision === 'approved' ? 'Plan approved' : 'Plan rejected', 'ok'); go('tasks'); } catch (e) { fail(e); }
   }
   async function newTask() {
+    if (!state.info.workspace.signedIn) return openAccount('register');
+    if (needsPlan()) return;
     const r = await prompt({title: 'New task', body: 'Describe what Aadhi should do. A plan is generated for review.', fields: [{name: 'description', label: 'Task', type: 'textarea', rows: 6}], submit: 'Create'});
     if (r?.description) api('workspace:create-task', {description: r.description}).then(() => go('tasks')).catch(fail);
   }
@@ -1412,15 +1472,17 @@ async function viewSettings(main, options) {
     const url = h('input', {class: 'field', value: st.url || 'https://aadhi.online'});
     const card = h('div', {class: 'card'});
     body.append(card);
-    card.append(h('div', {class: 'row'}, h('h3', {style: {margin: 0}}, 'Aadhi workspace'), h('span', {class: 'spacer'}),
+    add(card, h('div', {class: 'row'}, h('h3', {style: {margin: 0}}, 'Aadhi workspace'), h('span', {class: 'spacer'}),
       h('span', {class: 'pill ' + (st.health.ok ? 'ok' : 'bad')}, st.health.ok ? `Reachable · ${st.health.latency} ms` : 'Unreachable')),
     h('p', {class: 'muted small'}, 'Connect Aadhi Desktop to your Aadhi server to run ERP, CRM, app factory and deployment agents with plan review.'),
     h('label', {class: 'lbl'}, 'Server address'), url,
     !st.health.ok ? h('p', {class: 'faint small'}, st.health.error || '', ' For a local preview server use http://127.0.0.1:18080.') : null);
     if (st.signedIn) {
-      card.append(h('div', {class: 'row', style: {marginTop: '14px'}}, h('span', {class: 'dot ok'}), h('b', {}, st.email)),
+      const notice = accessNotice();
+      if (notice) body.prepend(notice);
+      add(card, h('div', {class: 'row', style: {marginTop: '14px'}}, h('span', {class: 'dot ok'}), h('b', {}, st.email)),
         st.emailVerified === false ? h('div', {class: 'card', style: {marginTop: '12px', borderColor: 'var(--warn, #f59e0b)'}},
-          h('b', {}, 'Verify your email'), h('p', {class: 'muted small', style: {margin: '4px 0 10px'}}, 'Chat, uploads and agent tasks on Aadhi Cloud unlock once you confirm your email address. Open the link we sent you, then come back here.'),
+          h('b', {}, 'Verify your email'), h('p', {class: 'muted small', style: {margin: '4px 0 10px'}}, (st.confirmEmailBy ? `You can start now. Open the link we sent you by ${dayOf(st.confirmEmailBy)} to keep access.` : 'Open the link we sent you to keep access to chat, uploads and agent tasks.')),
           h('div', {class: 'row'}, h('button', {class: 'btn sm', onclick: async () => { try { await api('workspace:resend-verification'); toast('Verification email sent', 'ok'); } catch (e) { fail(e); } }}, 'Resend email'),
             h('button', {class: 'btn sm ghost', onclick: async () => { await refreshInfo(); go('settings', {tab: 'workspace'}); }}, 'I have verified'))) : null,
         st.tenants.length ? [h('label', {class: 'lbl'}, 'Organization'), h('select', {class: 'field', onchange: async e => { await api('workspace:set-tenant', e.target.value); await refreshInfo(); toast('Organization switched', 'ok'); }},
@@ -1428,20 +1490,29 @@ async function viewSettings(main, options) {
         h('div', {class: 'row', style: {marginTop: '14px'}}, h('button', {class: 'btn', onclick: () => api('workspace:open-web', '/app')}, '↗ Open web workspace'),
           h('button', {class: 'btn danger', onclick: async () => { await api('workspace:logout'); await refreshInfo(); go('settings', {tab: 'workspace'}); }}, 'Sign out')));
     } else {
+      const register = options.mode ? options.mode === 'register' : !st.email;
       const email = h('input', {class: 'field', type: 'email', placeholder: 'you@company.com', value: st.email || ''});
       const password = h('input', {class: 'field', type: 'password'});
-      const org = h('input', {class: 'field', placeholder: 'Only for new accounts'});
+      const org = h('input', {class: 'field', placeholder: 'Optional'});
       const remember = h('input', {type: 'checkbox', checked: state.info.encryption});
-      const submit = async register => {
+      const terms = h('input', {type: 'checkbox', name: 'terms'});
+      const termsLink = (path, label) => h('a', {href: 'https://aadhi.io' + path, onclick: e => { e.preventDefault(); e.stopPropagation(); api('workspace:open-web', path).catch(fail); }}, label);
+      const submit = async () => {
+        if (register && !terms.checked) return toast('Accept the terms and privacy policy to create an account.', 'bad');
         try {
-          await api(register ? 'workspace:register' : 'workspace:login', {email: email.value.trim(), password: password.value, tenantName: org.value.trim() || 'My organization', url: url.value.trim().replace(/\/+$/, ''), remember: remember.checked});
-          await refreshInfo(); toast('Signed in', 'ok'); go('settings', {tab: 'workspace'});
+          await api(register ? 'workspace:register' : 'workspace:login', {email: email.value.trim(), password: password.value, tenantName: org.value.trim() || 'My organization', url: url.value.trim().replace(/\/+$/, ''), remember: remember.checked, acceptTerms: register || undefined});
+          await refreshInfo(); toast(register ? 'Account created' : 'Signed in', 'ok'); go('settings', {tab: 'workspace'});
         } catch (e) { fail(e); }
       };
-      card.append(h('label', {class: 'lbl'}, 'Email'), email, h('label', {class: 'lbl'}, 'Password'), password, h('label', {class: 'lbl'}, 'Organization name (new account)'), org,
-        state.info.encryption ? h('label', {class: 'row small muted', style: {marginTop: '10px', gap: '8px'}}, remember, 'Stay signed in (kept encrypted by your operating system)') : null,
-        h('div', {class: 'row', style: {marginTop: '14px'}}, h('button', {class: 'btn primary', onclick: () => submit(false)}, 'Sign in'), h('button', {class: 'btn', onclick: () => submit(true)}, 'Create account')));
-      password.addEventListener('keydown', e => { if (e.key === 'Enter') submit(false); });
+      add(card, h('div', {class: 'tabs-inline', style: {margin: '16px 0 0'}},
+        h('button', {class: register ? 'active' : '', onclick: () => openAccount('register')}, 'Create free account'), h('button', {class: register ? '' : 'active', onclick: () => openAccount('login')}, 'Sign in')),
+      register ? h('p', {class: 'muted small'}, `Free for ${TRIAL_DAYS} days, no card needed. Agents, tasks and approvals are included. After that they need a plan; browsing stays free.`) : '',
+      h('label', {class: 'lbl'}, 'Email'), email, h('label', {class: 'lbl'}, register ? 'Choose a password (at least 12 characters)' : 'Password'), password,
+      ...(register ? [h('label', {class: 'lbl'}, 'Organization name'), org,
+        h('label', {class: 'row small muted', style: {marginTop: '10px', gap: '8px'}}, terms, h('span', {}, 'I agree to the ', termsLink('/terms', 'terms'), ', ', termsLink('/privacy', 'privacy policy'), ' and ', termsLink('/data-policy', 'data policy'), ', including the trial and reset rules.'))] : []),
+      state.info.encryption ? h('label', {class: 'row small muted', style: {marginTop: '10px', gap: '8px'}}, remember, 'Stay signed in (kept encrypted by your operating system)') : '',
+      h('div', {class: 'row', style: {marginTop: '14px'}}, h('button', {class: 'btn primary', onclick: submit}, register ? 'Create account' : 'Sign in')));
+      password.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
     }
   }
 
@@ -1561,6 +1632,7 @@ async function boot() {
   window.aadhi.on('app:event', event => {
     if (event.type === 'toast') toast(event.text, 'ok');
     if (event.type === 'settings') go('settings');
+    if (event.type === 'account') refreshInfo().catch(() => {});
     if (event.type === 'navigate') {
       if (event.view === 'browser' && state.view === 'browser') return;
       go(event.view, {newChat: event.newChat, prompt: event.prompt});
@@ -1569,6 +1641,6 @@ async function boot() {
   window.aadhi.on('chat:event', e => { if (e.type === 'done' || e.type === 'error') state.streaming.delete(e.conversationId); });
   window.aadhi.on('connectors:state', list => { state.connectors = list; renderNav(); });
   setInterval(() => refreshInfo().catch(() => {}), 30000);
-  go('home');
+  go('browser');
 }
 boot();
