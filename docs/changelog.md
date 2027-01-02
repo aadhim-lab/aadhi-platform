@@ -7,6 +7,7 @@ vps1. Newest first. Each entry links its pull request.
 
 **Research is checked against its sources**
 - A person asked whether the results are accurate. A check by hand found wrong facts in good-looking answers: a tax label, a price that "could not be found" but was on the page, and a free plan that has more than was said. Aadhi now opens the source pages again before it shows an answer, corrects such mistakes, and lists what no page confirms. See [ready-made helpers](ready-helpers.md).
+- A page that does not mention something no longer "corrects" an answer. The check had changed two right statements, because it saw only parts of long pages. It now sees more of each page, and where lines are left out.
 - When an expert's text rests on a wrong fact, the expert writes it again with the right one, because the advice may change too.
 - Helpers are told to give the web address of the page for every price and key fact. An answer without any says that nothing could be compared.
 - A long comparison was cut off when the helper had no room left, and was still called finished. The helper now has to answer earlier, and the coordinator sees when an answer is not complete.
