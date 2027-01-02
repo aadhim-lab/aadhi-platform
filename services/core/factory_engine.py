@@ -184,6 +184,8 @@ def _stream_once(candidate, messages, max_tokens, deadline, keep=None):
 
 def complete(messages, *, max_tokens=None, continuations=None, step_seconds=None):
     """Return the full answer for ``messages``, continuing cut-off output and falling back across models."""
+    from . import accounts, ai_budget
+    accounts.require_plan(ai_budget.current_tenant())
     plan = candidates()
     continuations = int(_float("AADHI_FACTORY_CONTINUATIONS", "4")) if continuations is None else continuations
     step_seconds = step_seconds or _float("AADHI_FACTORY_STEP_SECONDS", "2400")

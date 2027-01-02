@@ -1024,11 +1024,13 @@ def _recover(db):
 
 def run_due(limit=1):
     """Worker: post approved batches record by record through the connector, one slice at a time."""
+    from . import accounts
+    ended_plans = accounts.paused_tenants()
     now = _now()
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         _recover(db)
-        row = db.execute("""SELECT * FROM agent_actions WHERE status='queued' AND COALESCE(available_at,0)<=? AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop)
+        row = db.execute(f"""SELECT * FROM agent_actions WHERE status='queued' AND COALESCE(available_at,0)<=? AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop) AND tenant_id NOT IN {ended_plans}
                             ORDER BY COALESCE(available_at,decided_at) LIMIT 1""", (now,)).fetchone()
         if not row:
             return False
@@ -1039,7 +1041,7 @@ def run_due(limit=1):
     todo = [i for i in range(len(records)) if i not in done]
     waits, ended, slice_started = row["waits"] or 0, None, time.monotonic()
     for count, index in enumerate(todo):
-        if count >= SLICE_RECORDS or time.monotonic() - slice_started > SLICE_SECONDS:
+        if count >= SLICE_RECORDS or time.monotonic() - slice_started > SLICE_SECONDS or not accounts.writable(row["tenant_id"]):
             _pause(row["id"], results, _now(), 0, None)
             return True
         with connection() as db:

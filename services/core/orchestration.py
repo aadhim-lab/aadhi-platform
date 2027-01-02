@@ -789,12 +789,17 @@ def tick(wait=False):
     if not _tick_lock.acquire(blocking=False):
         return 0
     try:
+        from . import accounts
+        ended = accounts.paused_tenants()
         now, started = _now(), []
         with connection() as db:
-            for due in db.execute("SELECT id FROM missions WHERE status='scheduled' AND next_at<=?", (now,)).fetchall():
+            # Without a trial or plan nothing starts; a repeating goal moves on to its next time.
+            for due in db.execute(f"SELECT id,cadence FROM missions WHERE status='scheduled' AND next_at<=? AND tenant_id IN {ended}", (now,)).fetchall():
+                db.execute("UPDATE missions SET next_at=? WHERE id=?", (int(scheduling.next_time(json.loads(due["cadence"])) * 1000), due["id"]))
+            for due in db.execute(f"SELECT id FROM missions WHERE status='scheduled' AND next_at<=? AND tenant_id NOT IN {ended}", (now,)).fetchall():
                 _new_round(db, due["id"])
-            rows = [dict(r) for r in db.execute("""SELECT m.* FROM missions m LEFT JOIN tenant_stop s ON s.tenant_id=m.tenant_id
-                                                   WHERE s.tenant_id IS NULL AND m.status IN ('planning','active') AND (m.lease IS NULL OR m.lease<?)
+            rows = [dict(r) for r in db.execute(f"""SELECT m.* FROM missions m LEFT JOIN tenant_stop s ON s.tenant_id=m.tenant_id
+                                                   WHERE s.tenant_id IS NULL AND m.tenant_id NOT IN {ended} AND m.status IN ('planning','active') AND (m.lease IS NULL OR m.lease<?)
                                                    ORDER BY m.updated_at LIMIT 40""", (now,)).fetchall()]
         for mission in rows:
             try:

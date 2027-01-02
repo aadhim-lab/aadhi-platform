@@ -855,6 +855,8 @@ def _legacy_model(body):
     return plain and body.model is not None and body.model in ai_gateway.available_models() and body.model not in ai_gateway.ROUTER_MODES
 
 def _assistant_error(exc):
+    if isinstance(exc,accounts.PlanEnded):
+        return HTTPException(402,str(exc))
     if isinstance(exc,PermissionError):
         return HTTPException(403,"Assistant access denied")
     if isinstance(exc,(ai_sources.SourceError,ai_search.SearchError)):
@@ -1730,6 +1732,8 @@ async def mcp_endpoint(request: Request):
     ctx=mcp_server.authenticate(header[7:].strip()) if header[:7].lower()=="bearer " else None
     if not ctx:
         return mcp_unauthorized()
+    if not accounts.writable(ctx["tenant"]):
+        return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32002,"message":accounts.PAUSED_MESSAGE}},status_code=402)
     if not mcp_server.allow_request(ctx["token_id"]):
         return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32000,"message":"Rate limit exceeded"}},status_code=429,headers={"Retry-After":"60"})
     raw=await request.body()
@@ -1770,6 +1774,8 @@ def _compat_auth(request: Request):
     if not ctx:
         return None,_compat_error(401,"Send an Aadhi access token as the API key (Settings > Integrations > Access tokens)","invalid_api_key",
                                   {"WWW-Authenticate":'Bearer realm="aadhi-universe"'})
+    if not accounts.writable(ctx["tenant"]):
+        return None,_compat_error(402,accounts.PAUSED_MESSAGE,"subscription_expired")
     if not mcp_server.allow_request(ctx["token_id"]):
         return None,_compat_error(429,"Too many requests for this token. Try again in a minute.","rate_limit_exceeded",{"Retry-After":"60"})
     return ctx,None

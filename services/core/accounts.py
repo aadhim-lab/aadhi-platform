@@ -21,7 +21,7 @@ import secrets
 import time
 
 from . import identity, mailer
-from .storage import connection
+from .storage import connection, initialize as initialize_storage
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +99,7 @@ def ensure_ready():
     """Create the account tables once per database, for code paths that run before startup finished."""
     key = _database_key()
     if key not in _ready:
+        initialize_storage()  # the organizations it refers to
         initialize()
 
 def initialize():
@@ -356,22 +357,53 @@ def subscription(tenant):
     return dict(row)
 
 
+PAUSED_MESSAGE = "Your trial or plan has ended, so agents and tasks are paused. Request a quote under Plan & billing to continue."
+
+
+class PlanEnded(RuntimeError):
+    """Work was refused because the organization's trial or plan has ended."""
+
+    def __init__(self):
+        super().__init__(PAUSED_MESSAGE)
+
+
+def _lapsed(sub, now):
+    """Ended, also in the minutes before the worker's sweep has marked it."""
+    return sub["status"] == "expired" or bool(sub["status"] in ("trial", "active") and sub.get("ends_at") and sub["ends_at"] <= now)
+
+
+def paused_tenants():
+    """SQL subquery: the organizations whose trial or plan has ended. Nothing of theirs runs in the background.
+    Their work stays where it is and goes on when they have a plan. Call it outside an open transaction."""
+    ensure_ready()
+    return ("(SELECT tenant_id FROM subscriptions WHERE status='expired' OR "
+            f"(status IN ('trial','active') AND ends_at IS NOT NULL AND ends_at<={_now()}))")
+
+
+def require_plan(tenant):
+    """The last guard before something that costs money, such as a call to an AI model."""
+    if tenant:
+        ensure_ready()
+        if not writable(tenant):
+            raise PlanEnded()
+
+
 def describe(tenant):
     """Subscription state with what the workspace may do, for the banner and billing page."""
     sub = subscription(tenant)
     now = _now()
     ends = sub.get("ends_at")
-    status = sub["status"]
+    status = sub["status"] = "expired" if _lapsed(sub, now) else sub["status"]
     days_left = max(0, -(-(ends - now) // DAY)) if ends and status in ("trial", "active") else None
     reset_on = None
     if status == "expired" and not sub.get("reset_at") and sub.get("plan") == "trial":
-        reset_on = (sub.get("expired_at") or now) + reset_grace_days() * DAY
+        reset_on = (sub.get("expired_at") or ends or now) + reset_grace_days() * DAY
     return {**sub, "days_left": days_left, "read_only": status in ("expired",),
             "reset_on": reset_on, "trial_days": trial_days(), "grace_days": reset_grace_days()}
 
 
 def writable(tenant):
-    return subscription(tenant)["status"] not in ("expired",)
+    return not _lapsed(subscription(tenant), _now())
 
 
 def activate_paid(db, tenant, plan, cycle, by=None):
@@ -534,19 +566,19 @@ def sweep(now=None):
             if claimed:
                 record(db, row["tenant_id"], None, "subscription_expired", row["plan"])
                 notifications.notify(db, row["tenant_id"], "failure", "Your workspace is read-only",
-                                     "The trial or plan has ended. Request a quote for a plan to continue.", "/billing")
+                                     "The trial or plan has ended. Agents, schedules and queued work are paused. Request a quote for a plan to continue.", "/billing")
         if not claimed:
             continue
         done["expired"] += 1
         reset_date = _date(now + reset_grace_days() * DAY)
         for email in contacts:
             if row["plan"] == "trial":
-                paragraphs = [f"The free trial for <b>{name}</b> has ended and the workspace is now read-only.",
+                paragraphs = [f"The free trial for <b>{name}</b> has ended and the workspace is now read-only. Agents, schedules and queued work are paused.",
                               f"Start a plan before <b>{reset_date}</b> to continue where you left off. After that date the workspace data "
                               "(tasks, runs, agents, connections and apps) is reset; your account and team stay.",
                               "Request a quote from the billing page and our team will email you within one business day. Need more time? Reply to this email."]
             else:
-                paragraphs = [f"The paid period for <b>{name}</b> has ended and the workspace is read-only until it is renewed.",
+                paragraphs = [f"The paid period for <b>{name}</b> has ended and the workspace is read-only until it is renewed. Agents, schedules and queued work are paused.",
                               "Your data is kept. Request a quote from the billing page to renew."]
             mailer.send(email, "Your Aadhi workspace is read-only", "Your workspace is paused", paragraphs,
                         ("Request for quote", billing_link), kind="trial_expired", tenant=row["tenant_id"])

@@ -247,11 +247,13 @@ def enqueue(uid,tenant,pid,registry=None):
         return {"id":rid,"status":"queued"}
 
 def claim():
+    from . import accounts
+    ended=accounts.paused_tenants()
     now=time.time()
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("UPDATE execution_queue SET status='failed',error='Retry limit reached' WHERE status='running' AND lease_until<=? AND attempts>=3",(now,))
-        row=db.execute("""SELECT * FROM execution_queue WHERE attempts<3 AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop) AND
+        row=db.execute(f"""SELECT * FROM execution_queue WHERE attempts<3 AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop) AND tenant_id NOT IN {ended} AND
         ((status='queued' AND available_at<=?) OR (status='running' AND lease_until<=?))
         ORDER BY available_at,id LIMIT 1""",(now,now)).fetchone()
         if not row:

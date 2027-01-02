@@ -99,12 +99,14 @@ def _update_run(db, row, state, reason):
 
 def _approvals(now):
     """One reminder a day per organization for work that has waited between one day and a week."""
+    from . import accounts
+    ended = accounts.paused_tenants()
     waiting = {}
     with connection() as db:
         for sql, low, high in (
-                ("SELECT tenant_id,COUNT(*) AS n FROM agent_actions WHERE status='awaiting_approval' AND created_at BETWEEN ? AND ? GROUP BY tenant_id",
+                ("SELECT tenant_id,COUNT(*) AS n FROM agent_actions WHERE status='awaiting_approval' AND tenant_id NOT IN " + ended + " AND created_at BETWEEN ? AND ? GROUP BY tenant_id",
                  (now - 7 * DAY) * 1000, (now - DAY) * 1000),
-                ("SELECT tenant_id,COUNT(*) AS n FROM custom_agent_runs WHERE status='awaiting_approval' AND created_at BETWEEN ? AND ? GROUP BY tenant_id",
+                ("SELECT tenant_id,COUNT(*) AS n FROM custom_agent_runs WHERE status='awaiting_approval' AND tenant_id NOT IN " + ended + " AND created_at BETWEEN ? AND ? GROUP BY tenant_id",
                  now - 7 * DAY, now - DAY)):
             for row in db.execute(sql, (low, high)).fetchall():
                 waiting[row["tenant_id"]] = waiting.get(row["tenant_id"], 0) + row["n"]
