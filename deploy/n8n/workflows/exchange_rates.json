@@ -1,0 +1,130 @@
+{
+  "id": "aadhiExchangeRates",
+  "name": "Aadhi: exchange rates",
+  "active": false,
+  "nodes": [
+    {
+      "id": "in",
+      "name": "Request from Aadhi",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "aadhi-exchange-rates",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aadhi/exchange_rates",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "aadhiInboundKey1",
+          "name": "Aadhi"
+        }
+      }
+    },
+    {
+      "id": "get-the-rates",
+      "name": "Get the rates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "url": "https://api.frankfurter.dev/v1/latest",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "base",
+              "value": "={{ $json.body.base }}"
+            },
+            {
+              "name": "symbols",
+              "value": "={{ $json.body.to || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "answer",
+      "name": "Answer",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ base: $json.base, date: $json.date, rates: $json.rates, source: 'European Central Bank reference rates, api.frankfurter.dev' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "say-what-went-wrong",
+      "name": "Say what went wrong",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: \"There is no rate for this currency.\" }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Request from Aadhi": {
+      "main": [
+        [
+          {
+            "node": "Get the rates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the rates": {
+      "main": [
+        [
+          {
+            "node": "Answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Say what went wrong",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 60,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

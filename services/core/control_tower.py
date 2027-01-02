@@ -8,10 +8,12 @@ def summary(uid,tenant):
         require_membership(db,uid,tenant)
         runs={r["status"]:r["total"] for r in db.execute("SELECT status,COUNT(*) AS total FROM execution_queue WHERE tenant_id=? GROUP BY status",(tenant,))}
         attention_runs=[dict(row) for row in db.execute(
-            """SELECT id,status,step FROM execution_queue
-               WHERE tenant_id=? AND status IN ('failed','running','queued')
-               ORDER BY CASE status WHEN 'failed' THEN 0 WHEN 'running' THEN 1 ELSE 2 END,
-                        available_at DESC,id LIMIT 5""",(tenant,)
+            """SELECT q.id,q.status,q.step,j.description
+               FROM execution_queue q JOIN plans p ON q.plan_id=p.id AND q.tenant_id=p.tenant_id
+               JOIN jobs j ON p.job_id=j.id AND p.tenant_id=j.tenant_id
+               WHERE q.tenant_id=? AND q.status IN ('failed','running','queued')
+               ORDER BY CASE q.status WHEN 'failed' THEN 0 WHEN 'running' THEN 1 ELSE 2 END,
+                        q.available_at DESC,q.id LIMIT 5""",(tenant,)
         )]
         recent_runs=[dict(row) for row in db.execute(
             """SELECT q.id,q.status,q.step,j.description
@@ -46,4 +48,6 @@ def summary(uid,tenant):
         assistant_usage={"used":used,"limit":limit,"remaining":max(0,limit-used),"reset_at":(day+1)*86400}
         succeeded=runs.get("succeeded",0)
         outcomes={"succeeded":succeeded,"decided":succeeded+runs.get("failed",0)}
-        return {"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"attention_runs":attention_runs,"recent_runs":recent_runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"pending_approval_count":pending_approval_count,"scope":"tenant","browser_sessions_include_closed":True}
+        from .agent_builder import tower_summary
+        built_agents=tower_summary(db,tenant)
+        return {"built_agents":built_agents,"execution_outcomes":outcomes,"assistant_usage":assistant_usage,"counts":counts,"runs":runs,"attention_runs":attention_runs,"recent_runs":recent_runs,"automation_stopped":stopped,"upcoming_schedules":upcoming,"pending_approvals":pending_approvals,"pending_approval_count":pending_approval_count,"scope":"tenant","browser_sessions_include_closed":True}

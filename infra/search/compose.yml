@@ -1,0 +1,25 @@
+# Aadhi Search backend: self-hosted SearXNG metasearch (no tracking, no per-query fees).
+# Run on VPS4 (or any private host) and point the API at it with AADHI_SEARCH_URL.
+#   docker compose -f infra/search/compose.yml up -d
+#   AADHI_SEARCH_URL=http://<private-ip>:8888
+services:
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    restart: unless-stopped
+    ports:
+      - "${AADHI_SEARCH_BIND:-127.0.0.1}:8888:8080"
+    environment:
+      - SEARXNG_BASE_URL=http://localhost:8888/
+      - SEARXNG_SECRET=${SEARXNG_SECRET:?set a long random SEARXNG_SECRET}
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    read_only: false
+    mem_limit: 768m
+    cpus: 1.0
+  valkey:
+    image: docker.io/valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: valkey-server --save "" --appendonly no
+    mem_limit: 256m

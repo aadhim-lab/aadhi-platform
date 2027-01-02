@@ -3,9 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "esbuild workspace.jsx --bundle --minify --legal-comments=eof --outfile=workspace-react.js"
+    "build": "esbuild workspace.jsx --bundle --minify --legal-comments=eof --outfile=workspace-react.js && esbuild video-engine.jsx --bundle --minify --format=iife --global-name=aadhiVideo --legal-comments=eof --outfile=workspace-video.js"
   },
   "dependencies": {
+    "mediabunny": "1.66.8",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },

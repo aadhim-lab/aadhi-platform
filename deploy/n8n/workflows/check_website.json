@@ -1,0 +1,130 @@
+{
+  "id": "aadhiCheckWebsite",
+  "name": "Aadhi: check a website",
+  "active": false,
+  "nodes": [
+    {
+      "id": "in",
+      "name": "Request from Aadhi",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "aadhi-check-website",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aadhi/check_website",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "aadhiInboundKey1",
+          "name": "Aadhi"
+        }
+      }
+    },
+    {
+      "id": "open-the-page",
+      "name": "Open the page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "url": "={{ $json.body.url }}",
+        "options": {
+          "timeout": 20000,
+          "redirect": {
+            "redirect": {
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "answer",
+      "name": "Answer",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ opens: $json.statusCode < 400, status_code: $json.statusCode, title: ((String($json.data || '').match(/<title[^>]*>([^<]*)/i) || [])[1] || '').trim().slice(0, 200) }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "does-not-open",
+      "name": "Does not open",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ opens: false, status_code: null, title: '' }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Request from Aadhi": {
+      "main": [
+        [
+          {
+            "node": "Open the page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open the page": {
+      "main": [
+        [
+          {
+            "node": "Answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Does not open",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 60,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}
