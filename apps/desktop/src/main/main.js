@@ -186,7 +186,7 @@ app.whenReady().then(async () => {
 
   // ---------- IPC ----------
   const handlers = {
-    'app:info': async () => ({version: VERSION, platform: process.platform, electron: process.versions.electron, userData: app.getPath('userData'),
+    'app:info': async () => (workspace.refreshProfile().then(changed => { if (changed) send('app:event', {type: 'account'}); }).catch(() => {}), {version: VERSION, platform: process.platform, electron: process.versions.electron, userData: app.getPath('userData'),
       model: await models.describe(), workspace: workspace.status(), folders: store.get('folders'), settings: publicSettings(store),
       mcp: mcpServer.status(), encryption: safeStorage.isEncryptionAvailable()}),
     'settings:get': () => publicSettings(store),
@@ -205,7 +205,7 @@ app.whenReady().then(async () => {
       return {...workspace.status(), health: await workspace.health()};
     },
     'workspace:login': ({email, password, url, remember}) => workspace.login(email, password, url, remember !== false),
-    'workspace:register': ({email, password, tenantName, url, remember}) => workspace.register(email, password, tenantName, url, remember !== false),
+    'workspace:register': ({email, password, tenantName, url, remember, acceptTerms}) => workspace.register(email, password, tenantName, url, remember !== false, acceptTerms),
     'workspace:logout': () => workspace.logout(),
     'workspace:resend-verification': () => workspace.resendVerification(),
     'workspace:set-tenant': id => { store.set('tenantId', id); return workspace.status(); },
@@ -272,7 +272,11 @@ app.whenReady().then(async () => {
     'browser:open': ({url, newTab}) => browser.open(url, {newTab}),
     'browser:command': ({name, input}) => browser.command(name, input),
     'browser:bounds': ({bounds, visible}) => { browser.setBounds(bounds, visible); return true; },
-    'browser:state': () => browser.tabsState(),
+    'browser:state': () => {
+      // The browser is the first page: open a tab so it never starts empty.
+      if (!browser.current()) browser.create(store.get('browser').homepage || 'aadhi:start');
+      return browser.tabsState();
+    },
     'browser:read': () => browser.readPage(),
     'browser:screenshot': () => browser.screenshot(),
     'result:save': async ({name, content}) => {
@@ -426,7 +430,7 @@ app.whenReady().then(async () => {
       const target = url.hostname || url.pathname.replace(/^\/+/, '');
       if (target === 'open' && url.searchParams.get('url')) { send('app:event', {type: 'navigate', view: 'browser'}); browser.open(url.searchParams.get('url'), {newTab: true}); }
       else if (target === 'chat') send('app:event', {type: 'navigate', view: 'chat', prompt: url.searchParams.get('q') || ''});
-      else send('app:event', {type: 'navigate', view: target || 'home'});
+      else send('app:event', {type: 'navigate', view: target || 'browser'});
     } catch {}
   }
 
@@ -477,7 +481,7 @@ function truncate(value) {
 function friendlyModelError(error) {
   const message = String(error?.message || error);
   if (/email_unverified|Verify your email/i.test(message)) return 'Verify your email address to use Aadhi Cloud chat and agents. Use the link we emailed you, or resend it from Settings → Workspace.';
-  if (/subscription_expired|402/.test(message)) return 'Your Aadhi plan has expired. Renew it in the web workspace to keep using Aadhi Cloud, or pick another model in Settings → AI models.';
+  if (/subscription_expired|402/.test(message)) return 'Your free trial or plan has ended, so Aadhi Cloud has stopped answering. Request a quote under Plan & billing in the web workspace, or use your own model in Settings → AI models. Browsing stays free.';
   if (/401|invalid x-api-key|incorrect api key|authentication/i.test(message)) return 'The model provider rejected the API key. Check it in Settings → AI models.';
   if (/ECONNREFUSED|fetch failed/i.test(message)) return 'Could not reach the model. Check your connection, or that Ollama is running, then try again.';
   if (/^Aadhi 50[234]/.test(message)) return 'The Aadhi Cloud model is busy or warming up (tried 3 times). Try again in a moment, or add a Claude, OpenAI or DeepSeek key in Settings → AI models for faster answers.';

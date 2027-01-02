@@ -19,6 +19,16 @@ one app. It is built with Electron.
 | Aadhi as an MCP server | Aadhi exposes its tools (agents, AI browser, files, terminal, web, and every connected connector) at `http://127.0.0.1:7821/mcp` with a bearer token. One click adds Aadhi to Claude Desktop (through a bundled stdio bridge); copy-ready config for Claude Code, Cursor/Windsurf and VS Code; ChatGPT developer-mode connectors through an HTTPS tunnel. Every risky call from any app asks for approval in the Aadhi window. |
 | Desktop shell | Tray icon, single instance, notifications, `aadhi://` deep links (`aadhi://chat?q=…`, `aadhi://open?url=…`), Ctrl+K command palette, light/dark/system theme, diagnostics export. |
 
+## First page, free trial and plans
+
+The app opens on the AI Browser; Home is next in the sidebar. Browsing is free and needs no account.
+Agents, tasks and approvals need an account. A new account gets a free trial (7 days), and after that
+the organization needs a plan, which people ask for with **Request for quote**.
+
+The server decides: it answers changes with `402 subscription_expired` once a trial or plan has ended.
+The app reads the state from `/api/me` and shows it on the new-tab page, Agents, Tasks & Approvals, the
+sidebar and Settings → Workspace. Servers that report no plan show nothing.
+
 ## Run from source
 
 ```sh

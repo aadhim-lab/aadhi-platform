@@ -65,3 +65,24 @@ test('new files inside a symlinked shared folder are allowed (macOS /tmp, /var)'
   assert.equal(tools.resolveInside(path.join(link, 'new-file.txt')), path.join(link, 'new-file.txt'));
   assert.throws(() => tools.resolveInside(path.join(link, '..', 'elsewhere.txt')), /outside/);
 });
+
+test('trial and plan come from the selected organization', async () => {
+  const {WorkspaceClient} = require('../src/main/workspace');
+  const values = {tenantId: 'a'};
+  const ws = new WorkspaceClient({get: k => values[k], set: (k, v) => { values[k] = v; }, getSecret: k => k === 'workspace.token' ? 't' : '', setSecret() {}});
+  let calls = 0;
+  let sub = {plan: 'trial', status: 'trial', days_left: 7, ends_at: 10, read_only: false};
+  ws.request = async () => { calls++; return {tenants: [], organizations: {a: {subscription: sub, permissions: ['write']}}}; };
+  assert.equal(ws.access(), null);
+  assert.equal(await ws.refreshProfile(), true);
+  assert.equal(ws.access().daysLeft, 7);
+  assert.equal(ws.access().canBuy, false);
+  assert.equal(await ws.refreshProfile(), false);
+  assert.equal(calls, 1, 'asks again only after a few minutes');
+  sub = {plan: 'trial', status: 'expired', read_only: true};
+  ws.meAt = 0;
+  assert.equal(await ws.refreshProfile(), true);
+  assert.equal(ws.access().readOnly, true);
+  values.tenantId = 'old-server';
+  assert.equal(ws.access(), null, 'servers that report no plan show none');
+});
