@@ -183,7 +183,7 @@ function planLabel(access) {
 }
 const openPlans = () => api('workspace:open-web', '/billing').catch(fail);
 const openAccount = mode => go('settings', {tab: 'workspace', mode});
-const planEnded = access => `${access.plan === 'trial' ? 'Your free trial has ended.' : 'Your plan has ended.'} You can still browse and see your past work. Running agents, new tasks and approvals need a plan.`
+const planEnded = access => `${access.plan === 'trial' ? 'Your free trial has ended.' : 'Your plan has ended.'} Agents, schedules and tasks are paused, so nothing runs or costs money. You can still browse and read past results.`
   + (access.resetOn ? ` Workspace data is kept until ${dayOf(access.resetOn)}.` : '');
 const planButton = access => access.canBuy ? h('button', {class: 'btn sm primary', onclick: openPlans}, 'Request for quote') : h('span', {class: 'faint small'}, 'Ask your organization owner to request a plan.');
 
