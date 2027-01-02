@@ -331,6 +331,8 @@ def _max_attempts():
 
 def run_queued_builds():
     """Worker: restart builds whose process died, and start queued builds (a few in parallel)."""
+    from . import accounts
+    ended = accounts.paused_tenants()
     now = time.time()
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -342,7 +344,7 @@ def run_queued_builds():
                       AND COALESCE(heartbeat,started)<? AND COALESCE(attempts,0)>=?""", (now - 120, limit))
         with _active_lock:
             free = MAX_PARALLEL_BUILDS - len(_active)
-        rows = db.execute("SELECT * FROM artifact_builds WHERE status='queued' ORDER BY started LIMIT ?", (max(0, free),)).fetchall() if free > 0 else []
+        rows = db.execute(f"SELECT * FROM artifact_builds WHERE status='queued' AND tenant_id NOT IN {ended} ORDER BY started LIMIT ?", (max(0, free),)).fetchall() if free > 0 else []
         for row in rows:
             db.execute("UPDATE artifact_builds SET status='running',heartbeat=?,attempts=COALESCE(attempts,0)+1 WHERE id=?", (now, row["id"]))
     for row in rows:

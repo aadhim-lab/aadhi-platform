@@ -169,10 +169,15 @@ def schedule(uid,tenant,pid,seconds=None,cadence=None,label=None):
         return {"id":sid,"next_at":first,"description":describe(cadence)}
 
 def tick():
+    from . import accounts
+    ended=accounts.paused_tenants()
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         now=time.time()
-        rows=db.execute("SELECT * FROM schedules WHERE next_at<=? AND NOT EXISTS (SELECT 1 FROM paused_schedules p WHERE p.schedule_id=schedules.id) AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop) ORDER BY next_at, id LIMIT 20",(now,)).fetchall()
+        # Without a trial or plan nothing starts. The next time moves on, so that a new plan does not start a pile of missed runs.
+        for r in db.execute(f"SELECT * FROM schedules WHERE next_at<=? AND tenant_id IN {ended} ORDER BY next_at,id LIMIT 200",(now,)).fetchall():
+            db.execute("UPDATE schedules SET next_at=? WHERE id=?",(next_time(_cadence_of(r),now),r["id"]))
+        rows=db.execute(f"SELECT * FROM schedules WHERE next_at<=? AND tenant_id NOT IN {ended} AND NOT EXISTS (SELECT 1 FROM paused_schedules p WHERE p.schedule_id=schedules.id) AND tenant_id NOT IN (SELECT tenant_id FROM tenant_stop) ORDER BY next_at, id LIMIT 20",(now,)).fetchall()
         for r in rows:
             try:
                 rid=spawn(db,r["tenant_id"],r["plan_id"],r["owner"])

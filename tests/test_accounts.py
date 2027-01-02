@@ -192,6 +192,70 @@ class AccountTests(unittest.TestCase):
         self.assertTrue({"operator_password_reset", "operator_email_confirmed", "operator_signed_out", "operator_suspended", "operator_restored"} <= actions)
         self.assertIn("ai_requests_30d", detail["usage"])
 
+    def test_nothing_runs_after_the_trial(self):
+        from services.core import agent_actions, agent_builder, ai_plans, ai_router, artifacts, followups, mcp_server, orchestration, runtime, scheduling
+        created, headers = self.signup("ended")
+        tenant, uid = created["tenant_id"], created["user_id"]
+        for part in (agent_actions, agent_builder, artifacts, followups, orchestration, runtime, scheduling):
+            part.initialize()
+        now = int(time.time())
+        cadence = json.dumps({"every": "interval", "seconds": 3600})
+        job = self.client.post(f"/api/tenants/{tenant}/jobs", json={"description": "x"}, headers=headers).json()["id"]
+        token = mcp_server.create_token(uid, tenant, "tool", "write", 30)["token"]
+        with connection() as db:
+            db.execute("INSERT INTO plans(id,job_id,tenant_id,body,status) VALUES ('p',?,?,'[]','approved')", (job, tenant))
+            db.execute("INSERT INTO schedules(id,tenant_id,plan_id,owner,interval_seconds,next_at,cadence) VALUES ('s',?,'p',?,3600,?,?)", (tenant, uid, now - 5, cadence))
+            db.execute("INSERT INTO execution_queue(id,plan_id,tenant_id,body,available_at) VALUES ('q','p',?,'{}',0)", (tenant,))
+            db.execute("""INSERT INTO missions(id,tenant_id,goal,title,status,round,cadence,next_at,created_by,created_at,updated_at)
+                          VALUES ('m',?,'g','g','scheduled',1,?,?,?,1,1)""", (tenant, cadence, now * 1000 - 5000, uid))
+            db.execute("""INSERT INTO missions(id,tenant_id,goal,title,status,round,created_by,created_at,updated_at)
+                          VALUES ('open',?,'g','g','active',1,?,1,1)""", (tenant, uid))
+            db.execute("INSERT INTO artifact_builds(id,tenant_id,plan_id,user_id,status,started,heartbeat) VALUES ('b',?,'p',?,'queued',?,?)", (tenant, uid, now, now))
+            db.execute("""INSERT INTO custom_agents(id,tenant_id,name,purpose,template,blueprint,status,next_run_at,created_by,created_at,updated_at)
+                          VALUES ('a',?,'n','p','custom',?,'active',?,?,1,1)""", (tenant, json.dumps({"schedule": {"kind": "interval", "minutes": 60}}), now - 5, uid))
+            # The second it ends, before the sweep has marked it.
+            db.execute("UPDATE subscriptions SET ends_at=? WHERE tenant_id=?", (now - 1, tenant))
+
+        def work():
+            """Everything the worker starts by itself. Returns what was started."""
+            started = []
+            with patch.object(scheduling, "spawn", side_effect=lambda *a: started.append("schedule") or "r"), \
+                    patch.object(orchestration, "_advance", side_effect=lambda mission, _: started.append("goal " + mission["id"]) or []), \
+                    patch.object(artifacts, "_run_build", side_effect=lambda *a: started.append("build")), \
+                    patch.object(agent_builder, "start_run", side_effect=lambda *a, **k: started.append("agent")):
+                scheduling.tick()
+                orchestration.tick(wait=True)
+                agent_builder.run_due()
+                artifacts.run_queued_builds()
+                if runtime.claim():
+                    started.append("run")
+                time.sleep(0.2)  # builds start in a thread
+            return sorted(started)
+
+        self.assertEqual(work(), [])
+        self.assertTrue(self.client.get("/api/me", headers=headers).json()["organizations"][tenant]["subscription"]["read_only"])
+        self.assertEqual(self.client.post(f"/api/tenants/{tenant}/jobs", json={"description": "x"}, headers=headers).status_code, 402)
+        key = {"Authorization": "Bearer " + token}
+        self.assertEqual(self.client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=key).status_code, 402)
+        self.assertEqual(self.client.post("/api/openai/v1/chat/completions", json={"model": "auto", "messages": [{"role": "user", "content": "hi"}]}, headers=key).status_code, 402)
+        scope = ai_plans.use_tenant(tenant)
+        try:
+            with self.assertRaises(accounts.PlanEnded):
+                ai_router.complete([{"role": "user", "content": "hi"}])
+        finally:
+            ai_plans._tenant.reset(scope)
+        accounts.sweep()
+        self.assertEqual(work(), [])
+        # With a plan, queued work goes on. Missed times are not made up; the next regular time runs.
+        with connection() as db:
+            accounts.activate_paid(db, tenant, "pro", "monthly", None)
+        self.assertEqual(work(), ["build", "goal open", "run"])
+        with connection() as db:
+            db.execute("UPDATE schedules SET next_at=?", (now - 1,))
+            db.execute("UPDATE missions SET next_at=? WHERE id='m'", (now * 1000 - 1,))
+            db.execute("UPDATE custom_agents SET next_run_at=?", (now - 1,))
+        self.assertEqual(work(), ["agent", "goal m", "goal open", "schedule"])
+
     def test_trial_reminder_expiry_and_reset(self):
         created, headers = self.signup("trial")
         tenant = created["tenant_id"]

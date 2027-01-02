@@ -84,7 +84,7 @@ export function AccountBanner() {
     </div>);
   } else if (sub?.status === 'expired') {
     notices.push(<div key="expired" className="acct-banner" data-tone="bad" role="alert">
-      <Icon name="tower" /><p><strong>This workspace is read-only.</strong> {sub.plan === 'trial'
+      <Icon name="tower" /><p><strong>This workspace is read-only, and agents, schedules and queued work are paused.</strong> {sub.plan === 'trial'
         ? (sub.reset_on ? `The trial has ended. Start a plan before ${day(sub.reset_on)} or the workspace data will be reset.` : 'The trial has ended. Request a quote for a plan to start again.')
         : 'The paid period has ended. Renew to continue; your data is kept.'}</p>
       <a className="ax-primary acct-cta" href="/billing" data-page>Request for quote</a>

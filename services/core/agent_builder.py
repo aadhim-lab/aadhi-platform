@@ -1519,6 +1519,8 @@ def get_run_in(db, tenant, run_id, agent_name):
 
 def run_due(now=None):
     """Start scheduled runs that are due. Called from the worker loop. Runs wait for approval."""
+    from . import accounts
+    accounts.ensure_ready()
     now = now if now is not None else _now()
     with connection() as db:
         due = [dict(r) for r in db.execute(
@@ -1528,6 +1530,8 @@ def run_due(now=None):
             db.execute("UPDATE custom_agents SET next_run_at=? WHERE id=?", (next_run(schedule, now), agent["id"]))
     started = 0
     for agent in due:
+        if not accounts.writable(agent["tenant_id"]):
+            continue  # paused until there is a plan; its next time is already set
         try:
             start_run(None, agent["tenant_id"], agent["id"], trigger="schedule", channel="schedule")
             started += 1

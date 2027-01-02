@@ -3,6 +3,11 @@
 Changes merged into `claude/monday-demo-erp-appfactory`, the branch deployed on
 vps1. Newest first. Each entry links its pull request.
 
+## 2 January 2027
+
+**Nothing runs after a trial or plan has ended**
+- The workspace became read-only, but work that was already set up went on: schedules, queued tasks, built agents, repeating goals, app builds and approved batches, and apps connected through an access token. All of it is now paused from the second the trial or plan ends, and no AI model is called. It goes on with a plan; missed times are not made up. See [accounts and billing](accounts-and-billing.md).
+
 ## 31 December 2026
 
 **Research is checked against its sources**

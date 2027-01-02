@@ -307,6 +307,8 @@ def stream(messages, *, mode="auto", task=None, images=None, max_tokens=8000, de
 
     Tries each candidate until one produces output. Raises ProviderError if all fail.
     """
+    from . import accounts
+    accounts.require_plan(ai_budget.current_tenant(tenant))
     prompt = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
     task = task or classify(prompt)
     if task not in TASKS:

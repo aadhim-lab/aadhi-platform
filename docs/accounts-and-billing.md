@@ -55,6 +55,11 @@ creating an organization; an existing account signs in and joins. Accepting prov
    Accounts from before this change that are still `pending_verification` start their trial at the next visit.
 2. `AADHI_TRIAL_REMINDER_DAYS` (2) before the end, owners and billing contacts get an email and a notification.
 3. At the end the subscription becomes `expired`: reads work, writes return `402 {"code": "subscription_expired"}`.
+   From that second nothing of the organization runs, so nothing costs money: schedules, queued runs, built agents, goals, app builds,
+   approved batches, MCP and the OpenAI-compatible API are paused (`accounts.paused_tenants()`), and every AI call is refused
+   (`accounts.require_plan()`). Results can still be read, and published sites stay online. With a plan, queued work goes on and
+   schedules start again at their next regular time; missed times are not made up. An app build that was being written has to be
+   started again and keeps its finished steps. The same holds when a paid period lapses.
 4. `AADHI_TRIAL_RESET_GRACE_DAYS` (3) later, workspace data is deleted (`accounts.reset_workspace_data`):
    tasks, plans, runs, schedules, agents, connectors, artifacts, sites and browser sessions. Accounts,
    memberships, subscriptions, billing orders, settings and audit history are kept. An email confirms it.
